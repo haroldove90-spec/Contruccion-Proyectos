@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { useCOD } from '../../context/CODContext';
+import { useCOD, CDONotification } from '../../context/CODContext';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
 import {
   Bell,
   CheckCircle2,
@@ -11,6 +14,10 @@ import {
   CheckCheck,
   ShieldCheck,
   AlertCircle,
+  Eye,
+  Trash2,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -21,6 +28,13 @@ const fmtDate = (ts: number) =>
     dateStyle: 'short',
     timeStyle: 'short',
   });
+
+const notifStatusLabel = (status?: CDONotification['actionStatus']) => {
+  if (status === 'pendiente') return 'Pendiente';
+  if (status === 'autorizado') return 'Autorizado';
+  if (status === 'rechazado') return 'Rechazado';
+  return 'Informativa';
+};
 
 export const CODNotificacionesView: React.FC = () => {
   const {
@@ -33,11 +47,14 @@ export const CODNotificacionesView: React.FC = () => {
     rejectLoanDirect,
     markNotificationRead,
     markAllNotificationsRead,
+    deleteNotification,
   } = useCOD();
 
   const [tab, setTabState] = useState<'all' | 'unread' | 'pending' | 'sent'>(() => {
     try {
-      const saved = localStorage.getItem('pc_cdo_notif_tab') || sessionStorage.getItem('pc_cdo_notif_tab');
+      const saved =
+        localStorage.getItem('pc_cdo_notif_tab') ||
+        sessionStorage.getItem('pc_cdo_notif_tab');
       if (saved === 'all' || saved === 'unread' || saved === 'pending' || saved === 'sent') {
         return saved;
       }
@@ -46,6 +63,7 @@ export const CODNotificacionesView: React.FC = () => {
     }
     return 'all';
   });
+
   const setTab = (next: 'all' | 'unread' | 'pending' | 'sent') => {
     setTabState(next);
     try {
@@ -55,8 +73,11 @@ export const CODNotificacionesView: React.FC = () => {
       // ignore
     }
   };
+
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [viewingNotif, setViewingNotif] = useState<CDONotification | null>(null);
+  const [deletingNotif, setDeletingNotif] = useState<CDONotification | null>(null);
 
   const isAdmin = currentUser?.role === 'admin';
 
@@ -80,7 +101,7 @@ export const CODNotificacionesView: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const handleApprove = (notif: (typeof notifications)[number]) => {
+  const handleApprove = (notif: CDONotification) => {
     if (notif.expenseId) {
       approveExpense(notif.expenseId);
     } else if (notif.loanId) {
@@ -88,7 +109,7 @@ export const CODNotificacionesView: React.FC = () => {
     }
   };
 
-  const handleRejectConfirm = (notif: (typeof notifications)[number]) => {
+  const handleRejectConfirm = (notif: CDONotification) => {
     if (notif.expenseId) {
       rejectExpense(notif.expenseId, rejectionReason);
     } else if (notif.loanId) {
@@ -98,10 +119,42 @@ export const CODNotificacionesView: React.FC = () => {
     setRejectionReason('');
   };
 
+  const buildExportConfig = () => ({
+    filename: 'CDO_Notificaciones',
+    sheetName: 'Notificaciones',
+    title: 'Centro de Notificaciones y Autorizaciones',
+    subtitle: `${visibleNotifications.length} notificación(es) en bandeja`,
+    orientation: 'landscape' as const,
+    columns: [
+      { header: 'Fecha / Hora', key: 'date', width: 18 },
+      { header: 'Estatus', key: 'status', width: 14 },
+      { header: 'Título', key: 'title', width: 30 },
+      { header: 'Mensaje', key: 'message', width: 42 },
+      { header: 'Importe', key: 'amount', format: 'currency' as const, width: 15 },
+      { header: 'Cuenta Origen', key: 'account', width: 20 },
+      { header: 'S.A.', key: 'company', width: 18 },
+      { header: 'Proyecto', key: 'project', width: 20 },
+      { header: 'Enviado Por', key: 'createdBy', width: 18 },
+      { header: 'Motivo Rechazo', key: 'reason', width: 24 },
+    ],
+    rows: visibleNotifications.map((n) => ({
+      date: fmtDate(n.timestamp),
+      status: notifStatusLabel(n.actionStatus),
+      title: n.title,
+      message: n.message,
+      amount: n.amount ?? '',
+      account: n.accountName || '—',
+      company: n.companyName || '—',
+      project: n.projectName || '—',
+      createdBy: n.createdByName,
+      reason: n.rejectionReason || '—',
+    })),
+  });
+
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <Bell className="w-6 h-6 text-amber-500" />
@@ -114,16 +167,35 @@ export const CODNotificacionesView: React.FC = () => {
           </p>
         </div>
 
-        {unreadNotificationsCount > 0 && (
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
           <button
             type="button"
-            onClick={markAllNotificationsRead}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold rounded-xl cursor-pointer self-start"
+            onClick={() => exportTableToExcel(buildExportConfig())}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer"
           >
-            <CheckCheck className="w-4 h-4 text-emerald-600" />
-            <span>Marcar todas como leídas ({unreadNotificationsCount})</span>
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Excel</span>
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => exportTableToPDF(buildExportConfig())}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>PDF</span>
+          </button>
+
+          {unreadNotificationsCount > 0 && (
+            <button
+              type="button"
+              onClick={markAllNotificationsRead}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+            >
+              <CheckCheck className="w-4 h-4 text-emerald-600" />
+              <span>Marcar todas leídas ({unreadNotificationsCount})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filter Tabs */}
@@ -240,16 +312,42 @@ export const CODNotificacionesView: React.FC = () => {
                   )}
                 </div>
 
-                {/* Amount + Admin Action Buttons */}
+                {/* Amount + Action Buttons */}
                 <div className="flex flex-col sm:items-end justify-between gap-3 shrink-0">
-                  {n.amount !== undefined && (
-                    <div className="text-left lg:text-right">
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Importe</div>
-                      <div className="text-lg font-black font-mono tabular-nums text-[#0B2545]">
-                        ${fmt(n.amount)}
+                  <div className="flex items-center gap-2">
+                    {n.amount !== undefined && (
+                      <div className="text-left lg:text-right mr-2">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">Importe</div>
+                        <div className="text-lg font-black font-mono tabular-nums text-[#0B2545]">
+                          ${fmt(n.amount)}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewingNotif(n);
+                      }}
+                      title="Ver detalle y exportar ficha"
+                      className="p-2 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeletingNotif(n);
+                      }}
+                      title="Eliminar notificación"
+                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
 
                   {canApproveReject && (
                     <div className="flex flex-wrap items-center gap-2">
@@ -313,7 +411,7 @@ export const CODNotificacionesView: React.FC = () => {
                         setRejectingId(null);
                         setRejectionReason('');
                       }}
-                      className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-lg cursor-pointer"
+                      className="px-3.5 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-lg cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -336,6 +434,57 @@ export const CODNotificacionesView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Notification Detail Modal */}
+      {viewingNotif && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setViewingNotif(null)}
+          title="Detalle de Notificación"
+          subtitle={viewingNotif.title}
+          filename={`CDO_Notificacion_${viewingNotif.id}`}
+          isActive={true}
+          extraBadge={notifStatusLabel(viewingNotif.actionStatus)}
+          fields={[
+            { label: 'Fecha y Hora', value: fmtDate(viewingNotif.timestamp) },
+            { label: 'Estatus', value: notifStatusLabel(viewingNotif.actionStatus) },
+            {
+              label: 'Importe',
+              value: viewingNotif.amount !== undefined ? `$${fmt(viewingNotif.amount)}` : '—',
+              highlight: viewingNotif.amount !== undefined,
+            },
+            { label: 'Cuenta Origen', value: viewingNotif.accountName || '—' },
+            { label: 'Sociedad Anónima (S.A.)', value: viewingNotif.companyName || '—' },
+            { label: 'Proyecto / Obra', value: viewingNotif.projectName || '—' },
+            { label: 'Cliente', value: viewingNotif.clientName || '—' },
+            { label: 'Solicitó / Envió', value: viewingNotif.createdByName },
+            {
+              label: 'Destinatario',
+              value: viewingNotif.targetRole === 'admin' ? 'Admin' : 'Administración',
+            },
+            { label: 'Motivo de Rechazo', value: viewingNotif.rejectionReason || '—' },
+          ]}
+          notes={viewingNotif.message}
+          onDelete={() => setDeletingNotif(viewingNotif)}
+        />
+      )}
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(deletingNotif)}
+        title="¿Eliminar notificación?"
+        description={
+          deletingNotif
+            ? `Se eliminará permanentemente la notificación "${deletingNotif.title}" de Supabase.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        onConfirm={() => {
+          if (deletingNotif) deleteNotification(deletingNotif.id);
+          setDeletingNotif(null);
+        }}
+        onCancel={() => setDeletingNotif(null)}
+      />
     </div>
   );
 };

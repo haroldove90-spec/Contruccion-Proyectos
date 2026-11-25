@@ -2,8 +2,9 @@
 -- SUPABASE SQL SCHEMA — PROYECTO: projectos_inmobiliarios (qflgjlwfzfqspxvwoegs)
 -- Módulos CDO: Resumen, Ingresos, Egresos (con Autorización), Control Bancario,
 --              Préstamos y Tarjetas Bancarias, Notificaciones, Catálogos y Perfil
+-- Incluye: soporte Activo/Inactivo (is_active) en todas las tablas.
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
--- Es idempotente: puedes ejecutarlo aunque ya hayas corrido la versión anterior.
+-- Es idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
 -- ============================================================================
 
 -- 0. USUARIOS Y ROLES (Admin y Administración)
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_users (
   email TEXT,
   phone TEXT,
   position TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -25,6 +27,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_companies (
   name TEXT NOT NULL,
   short_name TEXT NOT NULL,
   rfc TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -34,6 +37,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_clients (
   name TEXT NOT NULL,
   rfc TEXT,
   contact TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -44,6 +48,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_projects (
   client_id TEXT REFERENCES public.cdo_clients(id) ON DELETE SET NULL,
   client_name TEXT,
   company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -55,6 +60,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_accounts (
   type TEXT NOT NULL CHECK (type IN ('banco', 'efectivo')),
   company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
   initial_balance NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -63,6 +69,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_concepts (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('ingreso', 'egreso')),
+  is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -83,6 +90,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_incomes (
   total NUMERIC(14, 2) NOT NULL CHECK (total >= 0),
   account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
   account_name TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -114,22 +122,10 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   reviewed_by_name TEXT,
   reviewed_at_ms BIGINT,
   rejection_reason TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
--- Migración idempotente por si la tabla cdo_expenses ya existía de la versión anterior
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS client_id TEXT REFERENCES public.cdo_clients(id) ON DELETE SET NULL;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS client_name TEXT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS expense_kind TEXT NOT NULL DEFAULT 'gasto';
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS linked_loan_id TEXT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'autorizado';
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS requested_by_user_id TEXT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS requested_by_name TEXT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS reviewed_by_user_id TEXT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS reviewed_by_name TEXT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS reviewed_at_ms BIGINT;
-ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 
 -- 8. PRÉSTAMOS Y TARJETAS / CRÉDITOS BANCARIOS (Ligados a Proyecto/Cliente y Egresos)
 CREATE TABLE IF NOT EXISTS public.cdo_loans_credits (
@@ -156,6 +152,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_loans_credits (
   notes TEXT,
   requested_by_user_id TEXT,
   requested_by_name TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -185,6 +182,31 @@ CREATE TABLE IF NOT EXISTS public.cdo_notifications (
 );
 
 -- ============================================================================
+-- MIGRACIÓN IDEMPOTENTE (Agrega columna is_active a tablas existentes)
+-- ============================================================================
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_companies ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_clients ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_accounts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_concepts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_loans_credits ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS client_id TEXT REFERENCES public.cdo_clients(id) ON DELETE SET NULL;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS client_name TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS expense_kind TEXT NOT NULL DEFAULT 'gasto';
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS linked_loan_id TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'autorizado';
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS requested_by_user_id TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS requested_by_name TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS reviewed_by_user_id TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS reviewed_by_name TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS reviewed_at_ms BIGINT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+
+-- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA
 -- ============================================================================
 CREATE INDEX IF NOT EXISTS idx_cdo_users_username ON public.cdo_users(username);
@@ -201,7 +223,7 @@ CREATE INDEX IF NOT EXISTS idx_cdo_loans_client ON public.cdo_loans_credits(clie
 CREATE INDEX IF NOT EXISTS idx_cdo_notifications_role ON public.cdo_notifications(target_role);
 
 -- ============================================================================
--- VISTAS EN TIEMPO REAL (SOLO EGRESOS AUTORIZADOS DESCUENTAN DE BANCOS)
+-- VISTAS EN TIEMPO REAL (SOLO REGISTROS ACTIVOS Y EGRESOS AUTORIZADOS)
 -- ============================================================================
 CREATE OR REPLACE VIEW public.cdo_bank_balances_view AS
 SELECT
@@ -219,14 +241,16 @@ LEFT JOIN public.cdo_companies c ON c.id = a.company_id
 LEFT JOIN (
   SELECT account_id, SUM(total) AS total_ingresos
   FROM public.cdo_incomes
+  WHERE is_active = true
   GROUP BY account_id
 ) inc ON inc.account_id = a.id
 LEFT JOIN (
   SELECT account_id, SUM(total) AS total_egresos
   FROM public.cdo_expenses
-  WHERE approval_status = 'autorizado'
+  WHERE approval_status = 'autorizado' AND is_active = true
   GROUP BY account_id
-) egr ON egr.account_id = a.id;
+) egr ON egr.account_id = a.id
+WHERE a.is_active = true;
 
 CREATE OR REPLACE VIEW public.cdo_resumen_sa_view AS
 SELECT
@@ -240,20 +264,23 @@ FROM public.cdo_companies c
 LEFT JOIN (
   SELECT company_id, SUM(total) AS total_ingresos
   FROM public.cdo_incomes
+  WHERE is_active = true
   GROUP BY company_id
 ) inc ON inc.company_id = c.id
 LEFT JOIN (
   SELECT company_id, SUM(total) AS total_egresos
   FROM public.cdo_expenses
-  WHERE approval_status = 'autorizado'
+  WHERE approval_status = 'autorizado' AND is_active = true
   GROUP BY company_id
 ) egr ON egr.company_id = c.id
 LEFT JOIN (
   SELECT a.company_id, SUM(v.saldo_actual) AS saldo_bancos
   FROM public.cdo_accounts a
   JOIN public.cdo_bank_balances_view v ON v.id = a.id
+  WHERE a.is_active = true
   GROUP BY a.company_id
-) b ON b.company_id = c.id;
+) b ON b.company_id = c.id
+WHERE c.is_active = true;
 
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS)
@@ -300,76 +327,24 @@ DROP POLICY IF EXISTS "cdo_notifications_all" ON public.cdo_notifications;
 CREATE POLICY "cdo_notifications_all" ON public.cdo_notifications FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 -- ============================================================================
--- USUARIOS Y CREDENCIALES INICIALES (SHA-256)
+-- USUARIOS BASE (Mantiene tus credenciales sin sobrescribir datos actualizados)
 -- ============================================================================
-INSERT INTO public.cdo_users (id, full_name, username, password_hash, role, position) VALUES
-  ('usr-luis', 'Luis Treviño', 'luis_trevi', encode(sha256(convert_to('Chevropar#1970', 'UTF8')), 'hex'), 'admin', 'Director / Admin'),
-  ('usr-contadora', 'Contadora General', 'contadora', encode(sha256(convert_to('Contadora_123', 'UTF8')), 'hex'), 'administracion', 'Administración y Contabilidad'),
-  ('usr-harold', 'Harold Anguiano', 'haroldo90', encode(sha256(convert_to('Chevropar#1970', 'UTF8')), 'hex'), 'admin', 'Socio / Admin')
-ON CONFLICT (id) DO UPDATE SET
-  full_name = EXCLUDED.full_name,
-  username = EXCLUDED.username,
-  password_hash = EXCLUDED.password_hash,
-  role = EXCLUDED.role,
-  position = EXCLUDED.position;
+INSERT INTO public.cdo_users (id, full_name, username, password_hash, role, position, is_active) VALUES
+  ('usr-luis', 'Luis Treviño', 'luis_trevi', encode(sha256(convert_to('Chevropar#1970', 'UTF8')), 'hex'), 'admin', 'Director / Admin', true),
+  ('usr-contadora', 'Contadora General', 'contadora', encode(sha256(convert_to('Contadora_123', 'UTF8')), 'hex'), 'administracion', 'Administración y Contabilidad', true),
+  ('usr-harold', 'Harold Anguiano', 'haroldo90', encode(sha256(convert_to('Chevropar#1970', 'UTF8')), 'hex'), 'admin', 'Socio / Admin', true)
+ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
--- DATOS INICIALES BASE (OPCIONAL — Puedes limpiarlos desde "Iniciar en Cero")
+-- LIMPIEZA TOTAL DE DATOS DE MUESTRA (OPCIONAL - También disponible desde la app)
+-- Descomenta las siguientes líneas si deseas vaciar todo de inmediato desde SQL:
 -- ============================================================================
-INSERT INTO public.cdo_companies (id, name, short_name, rfc) VALUES
-  ('sa-1', 'S.A. Constructora 1', 'Constructora 1', 'CON200115AB1'),
-  ('sa-2', 'S.A. Inmobiliaria 2', 'Inmobiliaria 2', 'INM190422CD2'),
-  ('sa-3', 'S.A. Fabricación 3', 'Fabricación 3', 'FAB210810EF3')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_clients (id, name, rfc, contact) VALUES
-  ('cli-1', 'Desarrollos Juárez S.A.', 'DJU180312XX1', 'Lic. Mariana Ortiz'),
-  ('cli-2', 'Grupo Corporativo Reforma', 'GCR150908YY2', 'Ing. Arturo Méndez'),
-  ('cli-3', 'Comercializadora del Norte', 'CNO201105ZZ3', 'Arq. Sofía Garza')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_projects (id, name, client_id, client_name, company_id) VALUES
-  ('obra-juarez', 'Obra Juárez 150', 'cli-1', 'Desarrollos Juárez S.A.', 'sa-1'),
-  ('obra-corp', 'Corporativo Reforma', 'cli-2', 'Grupo Corporativo Reforma', 'sa-2'),
-  ('obra-mob', 'Obra Mobiliario Especial', 'cli-3', 'Comercializadora del Norte', 'sa-3'),
-  ('obra-nave', 'Nave Industrial Norte', 'cli-1', 'Desarrollos Juárez S.A.', 'sa-1'),
-  ('obra-plaza', 'Plaza Mirador', 'cli-2', 'Grupo Corporativo Reforma', 'sa-2')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_accounts (id, name, account_number, type, company_id, initial_balance) VALUES
-  ('acc-banorte', 'Banorte', '0184-9921', 'banco', 'sa-1', 200000.00),
-  ('acc-ixe', 'IXE', '4420-1105', 'banco', 'sa-2', 150000.00),
-  ('acc-banregio', 'Banregio', '8871-3044', 'banco', 'sa-3', 80000.00),
-  ('acc-efectivo', 'Caja Chica / Efectivo', 'CAJA-01', 'efectivo', 'sa-1', 0.00)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_concepts (id, name, kind) VALUES
-  ('con-ing-1', 'Anticipo de Obra', 'ingreso'),
-  ('con-ing-2', 'Estimación de Obra', 'ingreso'),
-  ('con-ing-3', 'Finiquito de Contrato', 'ingreso'),
-  ('con-ing-4', 'Venta de Mobiliario / Equipo', 'ingreso'),
-  ('con-ing-5', 'Aditiva / Trabajo Extra', 'ingreso'),
-  ('con-egr-1', 'Materiales de Construcción', 'egreso'),
-  ('con-egr-2', 'Mano de Obra / Nómina', 'egreso'),
-  ('con-egr-3', 'Subcontratos Especializados', 'egreso'),
-  ('con-egr-4', 'Renta de Maquinaria y Equipo', 'egreso'),
-  ('con-egr-5', 'Combustible, Fletes y Viáticos', 'egreso'),
-  ('con-egr-6', 'Gastos Administrativos y Oficina', 'egreso')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_incomes (id, mov_number, concept, date, company_id, company_name, client_id, client_name, project_id, project_name, subtotal, iva, total, account_id, account_name, timestamp_ms) VALUES
-  ('inc-1', 1, 'Anticipo Obra Juárez 150', '2026-11-01', 'sa-1', 'S.A. Constructora 1', 'cli-1', 'Desarrollos Juárez S.A.', 'obra-juarez', 'Obra Juárez 150', 500000.00, 80000.00, 580000.00, 'acc-banorte', 'Banorte', 1793577600000),
-  ('inc-2', 2, 'Estimación 1 - Corporativo', '2026-11-05', 'sa-2', 'S.A. Inmobiliaria 2', 'cli-2', 'Grupo Corporativo Reforma', 'obra-corp', 'Corporativo Reforma', 300000.00, 48000.00, 348000.00, 'acc-ixe', 'IXE', 1793923200000),
-  ('inc-3', 3, 'Venta de Mobiliario Especial', '2026-11-10', 'sa-3', 'S.A. Fabricación 3', 'cli-3', 'Comercializadora del Norte', 'obra-mob', 'Obra Mobiliario Especial', 150000.00, 24000.00, 174000.00, 'acc-banregio', 'Banregio', 1794355200000)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_expenses (id, mov_number, concept, date, project_id, project_name, client_id, client_name, company_id, company_name, subtotal, iva, total, account_id, account_name, captured_via, expense_kind, approval_status, timestamp_ms) VALUES
-  ('egr-1', 1, 'Acero y Varilla · Aceros del Norte', '2026-11-02', 'obra-juarez', 'Obra Juárez 150', 'cli-1', 'Desarrollos Juárez S.A.', 'sa-1', 'S.A. Constructora 1', 45000.00, 7200.00, 52200.00, 'acc-banorte', 'Banorte', 'Manual', 'gasto', 'autorizado', 1793664000000),
-  ('egr-2', 2, 'Concreto Premezclado · Cemex', '2026-11-06', 'obra-corp', 'Corporativo Reforma', 'cli-2', 'Grupo Corporativo Reforma', 'sa-2', 'S.A. Inmobiliaria 2', 120000.00, 19200.00, 139200.00, 'acc-ixe', 'IXE', 'Manual', 'gasto', 'autorizado', 1794009600000),
-  ('egr-3', 3, 'Tablero Melamina y Herrajes · Ticket #4481', '2026-11-11', 'obra-mob', 'Obra Mobiliario Especial', 'cli-3', 'Comercializadora del Norte', 'sa-3', 'S.A. Fabricación 3', 35000.00, 5600.00, 40600.00, 'acc-banregio', 'Banregio', 'WhatsApp OCR', 'gasto', 'autorizado', 1794441600000)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO public.cdo_loans_credits (id, kind, title, institution, card_last4, date, due_date, company_id, company_name, client_id, client_name, project_id, project_name, account_id, account_name, original_amount, paid_amount, remaining_amount, status, notes, timestamp_ms) VALUES
-  ('loan-1', 'prestamo', 'Préstamo Capital de Trabajo · Obra Juárez 150', 'Financiera Regio', NULL, '2026-11-03', '2027-02-03', 'sa-1', 'S.A. Constructora 1', 'cli-1', 'Desarrollos Juárez S.A.', 'obra-juarez', 'Obra Juárez 150', 'acc-banorte', 'Banorte', 50000.00, 10000.00, 40000.00, 'activo', 'Préstamo asignado a arranque de cimentación', 1793750400000),
-  ('loan-2', 'credito_bancario', 'Tarjeta Corporativa Banorte · Materiales', 'Banorte', '4421', '2026-11-08', '2026-12-15', 'sa-2', 'S.A. Inmobiliaria 2', 'cli-2', 'Grupo Corporativo Reforma', 'obra-corp', 'Corporativo Reforma', 'acc-ixe', 'IXE', 85000.00, 25000.00, 60000.00, 'activo', 'Línea revolvente para insumos de obra', 1794182400000)
-ON CONFLICT (id) DO NOTHING;
+-- DELETE FROM public.cdo_notifications;
+-- DELETE FROM public.cdo_loans_credits;
+-- DELETE FROM public.cdo_expenses;
+-- DELETE FROM public.cdo_incomes;
+-- DELETE FROM public.cdo_projects;
+-- DELETE FROM public.cdo_accounts;
+-- DELETE FROM public.cdo_clients;
+-- DELETE FROM public.cdo_concepts;
+-- DELETE FROM public.cdo_companies;

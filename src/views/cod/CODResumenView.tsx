@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useCOD } from '../../context/CODContext';
 import { useERP } from '../../context/ERPContext';
+import { exportTableToExcel, exportTableToPDF, RecordDetailField } from '../../lib/exportUtils';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
 import {
   TrendingUp,
   TrendingDown,
@@ -8,11 +10,14 @@ import {
   Landmark,
   ArrowUpRight,
   ArrowDownLeft,
-  RotateCcw,
   Building2,
   Bell,
   Clock,
   CreditCard,
+  FileSpreadsheet,
+  FileText,
+  Eye,
+  FolderPlus,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -29,24 +34,51 @@ export const CODResumenView: React.FC = () => {
     costCenters,
     pendingApprovalsCount,
     selectedCompanyFilter,
-    resetCODData,
   } = useCOD();
   const { setActiveModule } = useERP();
 
   const [taxMode, setTaxMode] = useState<'con_iva' | 'sin_iva'>('con_iva');
+  const [detailModal, setDetailModal] = useState<{
+    title: string;
+    subtitle?: string;
+    filename: string;
+    isActive: boolean;
+    extraBadge?: string;
+    fields: RecordDetailField[];
+  } | null>(null);
   const isAdmin = currentUser?.role === 'admin';
 
+  const activeCompanies = useMemo(
+    () => companies.filter((c) => c.isActive !== false),
+    [companies]
+  );
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.isActive !== false),
+    [accounts]
+  );
+
+  const activeIncomes = useMemo(
+    () => incomes.filter((i) => i.isActive !== false),
+    [incomes]
+  );
+
   const authorizedExpenses = useMemo(
-    () => expenses.filter((e) => e.approvalStatus === 'autorizado'),
+    () => expenses.filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado'),
     [expenses]
   );
 
-  // Dynamic metrics per S.A.
+  const activeCostCenters = useMemo(
+    () => costCenters.filter((o) => o.isActive !== false),
+    [costCenters]
+  );
+
+  // Dynamic metrics per active S.A.
   const companyColumns = useMemo(() => {
-    return companies.map((co) => {
-      const coIncomes = incomes.filter((i) => i.companyId === co.id);
+    return activeCompanies.map((co) => {
+      const coIncomes = activeIncomes.filter((i) => i.companyId === co.id);
       const coExpenses = authorizedExpenses.filter((e) => e.companyId === co.id);
-      const coAccounts = accounts.filter((a) => a.companyId === co.id);
+      const coAccounts = activeAccounts.filter((a) => a.companyId === co.id);
 
       const totalIngresosConIva = coIncomes.reduce((s, i) => s + i.total, 0);
       const totalIngresosSinIva = coIncomes.reduce((s, i) => s + i.subtotal, 0);
@@ -58,7 +90,7 @@ export const CODResumenView: React.FC = () => {
       const totalEgresos = taxMode === 'con_iva' ? totalEgresosConIva : totalEgresosSinIva;
       const flujoNeto = totalIngresos - totalEgresos;
 
-      // Bank balance always equals Initial + Real Incomes (c/IVA) - Real Authorized Expenses (c/IVA)
+      // Bank balance always equals Initial + Real Active Incomes (c/IVA) - Real Active Authorized Expenses (c/IVA)
       const saldoBancos = coAccounts.reduce((s, a) => s + a.currentBalance, 0);
       const saldoInicial = coAccounts.reduce((s, a) => s + a.initialBalance, 0);
 
@@ -73,7 +105,7 @@ export const CODResumenView: React.FC = () => {
         saldoInicial,
       };
     });
-  }, [companies, incomes, authorizedExpenses, accounts, taxMode]);
+  }, [activeCompanies, activeIncomes, authorizedExpenses, activeAccounts, taxMode]);
 
   const visibleColumns = useMemo(() => {
     if (selectedCompanyFilter === 'ALL') return companyColumns;
@@ -105,15 +137,16 @@ export const CODResumenView: React.FC = () => {
     return loansCredits
       .filter(
         (l) =>
+          l.isActive !== false &&
           (selectedCompanyFilter === 'ALL' || l.companyId === selectedCompanyFilter) &&
           l.status === 'activo'
       )
       .reduce((s, l) => s + l.remainingAmount, 0);
   }, [loansCredits, selectedCompanyFilter]);
 
-  // Gasto acumulado por Obra (Centro de Costos) - only authorized expenses
+  // Gasto acumulado por Obra (Centro de Costos) - only active authorized expenses
   const costCenterSummary = useMemo(() => {
-    return costCenters
+    return activeCostCenters
       .map((obra) => {
         const companyName = companies.find((c) => c.id === obra.companyId)?.name || '';
         const obraExpenses = authorizedExpenses.filter((e) => e.projectId === obra.id);
@@ -129,7 +162,57 @@ export const CODResumenView: React.FC = () => {
         };
       })
       .filter((item) => selectedCompanyFilter === 'ALL' || item.obra.companyId === selectedCompanyFilter);
-  }, [costCenters, companies, authorizedExpenses, selectedCompanyFilter, taxMode]);
+  }, [activeCostCenters, companies, authorizedExpenses, selectedCompanyFilter, taxMode]);
+
+  const buildResumenExportConfig = () => {
+    const columns = [
+      { header: 'Concepto', key: 'concepto', width: 32 },
+      ...visibleColumns.map((col) => ({
+        header: col.company.name,
+        key: col.company.id,
+        format: 'currency' as const,
+        width: 20,
+      })),
+      {
+        header: 'CONSOLIDADO GLOBAL',
+        key: 'consolidado',
+        format: 'currency' as const,
+        width: 22,
+      },
+    ];
+
+    const makeRow = (
+      concepto: string,
+      getter: (col: (typeof visibleColumns)[number]) => number,
+      totalVal: number
+    ) => {
+      const r: Record<string, string | number> = { concepto, consolidado: totalVal };
+      visibleColumns.forEach((col) => {
+        r[col.company.id] = getter(col);
+      });
+      return r;
+    };
+
+    return {
+      filename: 'CDO_Resumen_Consolidado',
+      sheetName: 'Resumen Consolidado',
+      title: 'Resumen Financiero Consolidado',
+      subtitle: `Vista: ${taxMode === 'con_iva' ? 'Montos con IVA 16%' : 'Montos base sin IVA'}`,
+      kpis: [
+        { label: 'Total Ingresos', value: `$${fmt(consolidado.totalIngresos)}` },
+        { label: 'Total Egresos', value: `$${fmt(consolidado.totalEgresos)}` },
+        { label: 'Flujo Neto', value: `$${fmt(consolidado.flujoNeto)}` },
+        { label: 'Saldo Bancos y Efectivo', value: `$${fmt(consolidado.saldoBancos)}` },
+      ],
+      columns,
+      rows: [
+        makeRow('TOTAL DE INGRESOS (Cobros)', (c) => c.totalIngresos, consolidado.totalIngresos),
+        makeRow('TOTAL DE EGRESOS (Gastos / Compras)', (c) => c.totalEgresos, consolidado.totalEgresos),
+        makeRow('FLUJO DE CAJA NETO', (c) => c.flujoNeto, consolidado.flujoNeto),
+        makeRow('SALDO EN BANCOS Y EFECTIVO', (c) => c.saldoBancos, consolidado.saldoBancos),
+      ],
+    };
+  };
 
   return (
     <div className="space-y-5">
@@ -220,18 +303,48 @@ export const CODResumenView: React.FC = () => {
             <span>Catálogos</span>
           </button>
 
-          {isAdmin && (
-            <button
-              onClick={resetCODData}
-              title="Restablecer datos base del ejemplo"
-              className="inline-flex items-center gap-1 px-2.5 py-2 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Restablecer</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => exportTableToExcel(buildResumenExportConfig())}
+            className="inline-flex items-center gap-1 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportTableToPDF(buildResumenExportConfig())}
+            className="inline-flex items-center gap-1 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>PDF</span>
+          </button>
         </div>
       </div>
+
+      {/* Empty State Banner when starting from Zero */}
+      {activeCompanies.length === 0 && (
+        <div className="bg-white border-2 border-dashed border-amber-300 rounded-2xl p-6 text-center space-y-2.5">
+          <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+            <FolderPlus className="w-5 h-5" />
+          </div>
+          <h3 className="text-sm font-black text-slate-900">
+            Sistema listo en cero — sin datos de muestra
+          </h3>
+          <p className="text-xs text-slate-500 max-w-lg mx-auto">
+            Comienza dando de alta tus Empresas S.A., Cuentas Bancarias, Clientes y Proyectos reales desde el módulo de Catálogos. Todo se guardará directamente en Supabase.
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveModule('cdo_catalogos')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+          >
+            <FolderPlus className="w-3.5 h-3.5 text-amber-400" />
+            <span>Ir a Catálogos para comenzar</span>
+          </button>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
@@ -419,7 +532,7 @@ export const CODResumenView: React.FC = () => {
             </button>
           </div>
           <div className="divide-y divide-slate-100">
-            {accounts
+            {activeAccounts
               .filter((a) => selectedCompanyFilter === 'ALL' || a.companyId === selectedCompanyFilter)
               .map((acc) => (
                 <div key={acc.id} className="px-4 py-3 flex items-center justify-between gap-3">
@@ -432,14 +545,47 @@ export const CODResumenView: React.FC = () => {
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">{acc.companyName}</div>
                   </div>
-                  <div className="text-right font-mono tabular-nums">
-                    <div className="text-sm font-black text-[#0B2545]">${fmt(acc.currentBalance)}</div>
-                    <div className="text-[10px] text-slate-500">
-                      +{fmt(acc.totalIncomes)} / -{fmt(acc.totalExpenses)}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right font-mono tabular-nums">
+                      <div className="text-sm font-black text-[#0B2545]">${fmt(acc.currentBalance)}</div>
+                      <div className="text-[10px] text-slate-500">
+                        +{fmt(acc.totalIncomes)} / -{fmt(acc.totalExpenses)}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDetailModal({
+                          title: `Cuenta · ${acc.name}`,
+                          subtitle: acc.companyName,
+                          filename: `CDO_Cuenta_${acc.name.replace(/\s+/g, '_')}`,
+                          isActive: acc.isActive !== false,
+                          extraBadge: acc.type === 'banco' ? 'Banco' : 'Efectivo',
+                          fields: [
+                            { label: 'Nombre de Cuenta', value: acc.name },
+                            { label: 'No. Cuenta / CLABE', value: acc.accountNumber || '—' },
+                            { label: 'Tipo', value: acc.type === 'banco' ? 'Cuenta Bancaria' : 'Efectivo / Caja' },
+                            { label: 'Empresa S.A.', value: acc.companyName },
+                            { label: 'Saldo Inicial', value: `$${fmt(acc.initialBalance)}` },
+                            { label: 'Total Ingresos (+)', value: `+$${fmt(acc.totalIncomes)}` },
+                            { label: 'Total Egresos (−)', value: `-$${fmt(acc.totalExpenses)}` },
+                            { label: 'Saldo Actual', value: `$${fmt(acc.currentBalance)}`, highlight: true },
+                          ],
+                        })
+                      }
+                      title="Ver detalle de cuenta"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               ))}
+            {activeAccounts.filter((a) => selectedCompanyFilter === 'ALL' || a.companyId === selectedCompanyFilter).length === 0 && (
+              <div className="px-4 py-6 text-center text-xs text-slate-400">
+                No hay cuentas bancarias activas registradas.
+              </div>
+            )}
           </div>
         </div>
 
@@ -468,17 +614,63 @@ export const CODResumenView: React.FC = () => {
                     {row.companyName} · {row.count} {row.count === 1 ? 'egreso' : 'egresos'}
                   </div>
                 </div>
-                <div className="text-right font-mono tabular-nums">
-                  <div className="text-sm font-black text-rose-700">${fmt(row.spent)}</div>
-                  <div className="text-[10px] text-slate-500">
-                    {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-sm font-black text-rose-700">${fmt(row.spent)}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDetailModal({
+                        title: `Obra / Proyecto · ${row.obra.name}`,
+                        subtitle: row.companyName,
+                        filename: `CDO_Obra_${row.obra.name.replace(/\s+/g, '_')}`,
+                        isActive: row.obra.isActive !== false,
+                        fields: [
+                          { label: 'Proyecto / Obra', value: row.obra.name },
+                          { label: 'Empresa S.A.', value: row.companyName },
+                          { label: 'Cliente Asociado', value: row.obra.clientName || 'Sin cliente asignado' },
+                          { label: 'Egresos Autorizados', value: String(row.count) },
+                          {
+                            label: `Gasto Acumulado (${taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})`,
+                            value: `$${fmt(row.spent)}`,
+                            highlight: true,
+                          },
+                        ],
+                      })
+                    }
+                    title="Ver detalle de obra"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
+            {costCenterSummary.length === 0 && (
+              <div className="px-4 py-6 text-center text-xs text-slate-400">
+                No hay obras o proyectos activos registrados.
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {detailModal && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setDetailModal(null)}
+          title={detailModal.title}
+          subtitle={detailModal.subtitle}
+          filename={detailModal.filename}
+          isActive={detailModal.isActive}
+          extraBadge={detailModal.extraBadge}
+          fields={detailModal.fields}
+        />
+      )}
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCOD, CODIncome } from '../../context/CODContext';
 import {
   AdvancedFilterBar,
@@ -6,6 +6,9 @@ import {
   INITIAL_ADVANCED_FILTER,
   matchesAdvancedFilter,
 } from '../../components/AdvancedFilterBar';
+import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
   PlusCircle,
   CheckCircle2,
@@ -17,8 +20,11 @@ import {
   HardHat,
   Edit3,
   Plus,
-  Download,
   X,
+  Eye,
+  Power,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -35,6 +41,7 @@ export const CODIngresosView: React.FC = () => {
     selectedCompanyFilter,
     addIncome,
     updateIncome,
+    toggleIncomeActive,
     deleteIncome,
     addClient,
     addCostCenter,
@@ -43,7 +50,7 @@ export const CODIngresosView: React.FC = () => {
   } = useCOD();
 
   const incomeConcepts = useMemo(
-    () => concepts.filter((c) => c.kind === 'ingreso'),
+    () => concepts.filter((c) => c.kind === 'ingreso' && c.isActive !== false),
     [concepts]
   );
 
@@ -53,11 +60,43 @@ export const CODIngresosView: React.FC = () => {
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [clientId, setClientId] = useState('');
   const [projectId, setProjectId] = useState('');
-  const [companyId, setCompanyId] = useState(companies[0]?.id || '');
-  const [accountId, setAccountId] = useState(accounts[0]?.id || '');
+  const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
+  const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [subtotalInput, setSubtotalInput] = useState('');
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [viewingIncome, setViewingIncome] = useState<CODIncome | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<CODIncome | null>(null);
+
+  const selectableCompanies = useMemo(
+    () => companies.filter((c) => c.isActive !== false || c.id === companyId),
+    [companies, companyId]
+  );
+  const selectableAccounts = useMemo(
+    () => accounts.filter((a) => a.isActive !== false || a.id === accountId),
+    [accounts, accountId]
+  );
+  const selectableClients = useMemo(
+    () => clients.filter((c) => c.isActive !== false || c.id === clientId),
+    [clients, clientId]
+  );
+  const selectableProjects = useMemo(
+    () => costCenters.filter((p) => p.isActive !== false || p.id === projectId),
+    [costCenters, projectId]
+  );
+
+  useEffect(() => {
+    if (!companyId && selectableCompanies.length > 0) {
+      setCompanyId(selectableCompanies[0].id);
+    }
+  }, [companyId, selectableCompanies]);
+
+  useEffect(() => {
+    if (!accountId && selectableAccounts.length > 0) {
+      setAccountId(selectableAccounts[0].id);
+    }
+  }, [accountId, selectableAccounts]);
 
   // Quick-add inline drawers
   const [quickAdd, setQuickAdd] = useState<'client' | 'project' | 'account' | 'concept' | null>(null);
@@ -172,6 +211,9 @@ export const CODIngresosView: React.FC = () => {
       if (selectedCompanyFilter !== 'ALL' && item.companyId !== selectedCompanyFilter) {
         return false;
       }
+      const isAct = item.isActive !== false;
+      if (activeFilter === 'active' && !isAct) return false;
+      if (activeFilter === 'inactive' && isAct) return false;
       const searchableText = [
         item.concept,
         item.clientName || '',
@@ -191,42 +233,68 @@ export const CODIngresosView: React.FC = () => {
         filter
       );
     });
-  }, [incomes, selectedCompanyFilter, filter]);
+  }, [incomes, selectedCompanyFilter, activeFilter, filter]);
 
   const totals = useMemo(() => {
-    return filteredIncomes.reduce(
-      (acc, i) => ({
-        subtotal: acc.subtotal + i.subtotal,
-        iva: acc.iva + i.iva,
-        total: acc.total + i.total,
-      }),
-      { subtotal: 0, iva: 0, total: 0 }
-    );
+    return filteredIncomes
+      .filter((i) => i.isActive !== false)
+      .reduce(
+        (acc, i) => ({
+          subtotal: acc.subtotal + i.subtotal,
+          iva: acc.iva + i.iva,
+          total: acc.total + i.total,
+          activeCount: acc.activeCount + 1,
+        }),
+        { subtotal: 0, iva: 0, total: 0, activeCount: 0 }
+      );
   }, [filteredIncomes]);
 
-  const handleExportCSV = () => {
-    const headers = ['No. Mov', 'Concepto', 'Cliente', 'Proyecto', 'Fecha', 'S.A. Facturadora', 'Monto s/IVA', 'IVA (16%)', 'Total c/IVA', 'Cuenta Depósito'];
-    const rows = filteredIncomes.map((r) => [
-      r.movNumber,
-      `"${r.concept.replace(/"/g, '""')}"`,
-      `"${(r.clientName || '').replace(/"/g, '""')}"`,
-      `"${(r.projectName || '').replace(/"/g, '""')}"`,
-      r.date,
-      `"${r.companyName}"`,
-      r.subtotal.toFixed(2),
-      r.iva.toFixed(2),
-      r.total.toFixed(2),
-      `"${r.accountName}"`,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `CDO_Ingresos_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const buildExportConfig = () => ({
+    filename: 'CDO_Ingresos',
+    sheetName: 'Ingresos',
+    title: 'Registro Centralizado de Ingresos',
+    subtitle: `${filteredIncomes.length} movimientos listados (${totals.activeCount} activos)`,
+    kpis: [
+      { label: 'Registros Activos', value: String(totals.activeCount) },
+      { label: 'Subtotal s/IVA', value: `$${fmt(totals.subtotal)}` },
+      { label: 'IVA (16%)', value: `$${fmt(totals.iva)}` },
+      { label: 'Total c/IVA', value: `$${fmt(totals.total)}` },
+    ],
+    columns: [
+      { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
+      { header: 'Fecha', key: 'date', width: 12 },
+      { header: 'Concepto', key: 'concept', width: 28 },
+      { header: 'Cliente', key: 'clientName', width: 22 },
+      { header: 'Proyecto', key: 'projectName', width: 22 },
+      { header: 'S.A. Facturadora', key: 'companyName', width: 20 },
+      { header: 'Monto s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
+      { header: 'IVA (16%)', key: 'iva', format: 'currency' as const, width: 14 },
+      { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 16 },
+      { header: 'Cuenta Depósito', key: 'accountName', width: 18 },
+      { header: 'Estado', key: 'estado', align: 'center' as const, width: 12 },
+    ],
+    rows: filteredIncomes.map((r) => ({
+      movNumber: r.movNumber,
+      date: r.date,
+      concept: r.concept,
+      clientName: r.clientName || '—',
+      projectName: r.projectName || '—',
+      companyName: r.companyName,
+      subtotal: r.subtotal,
+      iva: r.iva,
+      total: r.total,
+      accountName: r.accountName,
+      estado: r.isActive === false ? 'Inactivo' : 'Activo',
+    })),
+    summaryRow: {
+      movNumber: '',
+      concept: `TOTALES ACTIVOS (${totals.activeCount})`,
+      subtotal: totals.subtotal,
+      iva: totals.iva,
+      total: totals.total,
+    },
+    orientation: 'landscape' as const,
+  });
 
   return (
     <div className="space-y-5">
@@ -389,7 +457,7 @@ export const CODIngresosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
               <option value="">-- Seleccionar cliente --</option>
-              {clients.map((cli) => (
+              {selectableClients.map((cli) => (
                 <option key={cli.id} value={cli.id}>
                   {cli.name}
                 </option>
@@ -417,7 +485,7 @@ export const CODIngresosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
               <option value="">-- Sin proyecto específico --</option>
-              {costCenters.map((obra) => (
+              {selectableProjects.map((obra) => (
                 <option key={obra.id} value={obra.id}>
                   {obra.name}
                 </option>
@@ -449,7 +517,8 @@ export const CODIngresosView: React.FC = () => {
               onChange={(e) => handleCompanyChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {companies.map((c) => (
+              {selectableCompanies.length === 0 && <option value="">-- Da de alta una S.A. en Catálogos --</option>}
+              {selectableCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -477,7 +546,8 @@ export const CODIngresosView: React.FC = () => {
               onChange={(e) => setAccountId(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {accounts.map((acc) => (
+              {selectableAccounts.length === 0 && <option value="">-- Da de alta una cuenta bancaria --</option>}
+              {selectableAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} {acc.accountNumber ? `(${acc.accountNumber})` : ''} · Saldo ${fmt(acc.currentBalance)}
                 </option>
@@ -544,13 +614,24 @@ export const CODIngresosView: React.FC = () => {
           <h2 className="text-sm font-black text-[#0B2545] uppercase tracking-wide">
             REGISTRO CENTRALIZADO DE INGRESOS ({filteredIncomes.length})
           </h2>
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold rounded-lg cursor-pointer shrink-0 self-start"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={() => exportTableToExcel(buildExportConfig())}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Exportar Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTableToPDF(buildExportConfig())}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Exportar PDF</span>
+            </button>
+          </div>
         </div>
 
         <AdvancedFilterBar
@@ -559,6 +640,17 @@ export const CODIngresosView: React.FC = () => {
           projects={costCenters}
           clients={clients}
           placeholder="Buscar concepto, cliente, proyecto, S.A., banco..."
+          extraSlot={
+            <select
+              value={activeFilter}
+              onChange={(e) => setActiveFilter(e.target.value as 'ALL' | 'active' | 'inactive')}
+              className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+            >
+              <option value="ALL">Todos (Activos e Inactivos)</option>
+              <option value="active">Solo Activos</option>
+              <option value="inactive">Solo Inactivos</option>
+            </select>
+          }
         />
 
         <div className="overflow-x-auto">
@@ -573,59 +665,96 @@ export const CODIngresosView: React.FC = () => {
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">IVA (16%)</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Total c/IVA</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[130px]">Cuenta Depósito</th>
-                <th className="py-3 px-3 text-center font-bold w-20">Acción</th>
+                <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filteredIncomes.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
-                    {row.movNumber}
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-slate-900">
-                    <div>{row.concept}</div>
-                    {(row.clientName || row.projectName) && (
-                      <div className="text-[10px] text-slate-500 font-normal mt-0.5">
-                        {row.clientName ? `Cliente: ${row.clientName}` : ''}
-                        {row.clientName && row.projectName ? ' · ' : ''}
-                        {row.projectName ? `Proyecto: ${row.projectName}` : ''}
+              {filteredIncomes.map((row) => {
+                const isAct = row.isActive !== false;
+                return (
+                  <tr
+                    key={row.id}
+                    className={`transition-colors ${
+                      isAct ? 'hover:bg-slate-50/80' : 'bg-slate-50/90 opacity-60'
+                    }`}
+                  >
+                    <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
+                      {row.movNumber}
+                    </td>
+                    <td className="py-3 px-3 font-semibold text-slate-900">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={!isAct ? 'line-through text-slate-500' : ''}>{row.concept}</span>
+                        {!isAct && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+                            Inactivo
+                          </span>
+                        )}
                       </div>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
-                    {row.date}
-                  </td>
-                  <td className="py-3 px-3 text-slate-700 font-medium">{row.companyName}</td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
-                    ${fmt(row.subtotal)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
-                    ${fmt(row.iva)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-emerald-700">
-                    ${fmt(row.total)}
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-slate-800">{row.accountName}</td>
-                  <td className="py-3 px-3 text-center">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        onClick={() => handleStartEdit(row)}
-                        title="Editar ingreso"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => deleteIncome(row.id)}
-                        title="Eliminar ingreso"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      {(row.clientName || row.projectName) && (
+                        <div className="text-[10px] text-slate-500 font-normal mt-0.5">
+                          {row.clientName ? `Cliente: ${row.clientName}` : ''}
+                          {row.clientName && row.projectName ? ' · ' : ''}
+                          {row.projectName ? `Proyecto: ${row.projectName}` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
+                      {row.date}
+                    </td>
+                    <td className="py-3 px-3 text-slate-700 font-medium">{row.companyName}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
+                      ${fmt(row.subtotal)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
+                      ${fmt(row.iva)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-emerald-700">
+                      ${fmt(row.total)}
+                    </td>
+                    <td className="py-3 px-3 font-semibold text-slate-800">{row.accountName}</td>
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setViewingIncome(row)}
+                          title="Ver detalle / Exportar ficha"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(row)}
+                          title="Editar ingreso"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleIncomeActive(row.id)}
+                          title={isAct ? 'Desactivar ingreso' : 'Reactivar ingreso'}
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            isAct
+                              ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                              : 'text-emerald-600 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(row)}
+                          title="Eliminar ingreso"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {filteredIncomes.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-8 text-center text-slate-400 text-xs">
@@ -637,7 +766,7 @@ export const CODIngresosView: React.FC = () => {
             <tfoot>
               <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
                 <td colSpan={4} className="py-3 px-3 text-right uppercase text-[11px]">
-                  Totales ({filteredIncomes.length} movimientos)
+                  Totales Activos ({totals.activeCount} de {filteredIncomes.length})
                 </td>
                 <td className="py-3 px-3 text-right font-mono tabular-nums">
                   ${fmt(totals.subtotal)}
@@ -654,6 +783,49 @@ export const CODIngresosView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {viewingIncome && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setViewingIncome(null)}
+          title={`Ingreso #${viewingIncome.movNumber}`}
+          subtitle={viewingIncome.concept}
+          filename={`CDO_Ingreso_${viewingIncome.movNumber}`}
+          isActive={viewingIncome.isActive !== false}
+          fields={[
+            { label: 'No. Movimiento', value: `#${viewingIncome.movNumber}` },
+            { label: 'Fecha', value: viewingIncome.date },
+            { label: 'Concepto', value: viewingIncome.concept },
+            { label: 'Empresa S.A. Facturadora', value: viewingIncome.companyName },
+            { label: 'Cliente', value: viewingIncome.clientName || 'Sin cliente' },
+            { label: 'Proyecto / Obra', value: viewingIncome.projectName || 'Sin proyecto' },
+            { label: 'Cuenta de Depósito', value: viewingIncome.accountName },
+            { label: 'Monto s/IVA', value: `$${fmt(viewingIncome.subtotal)}` },
+            { label: 'IVA (16%)', value: `$${fmt(viewingIncome.iva)}` },
+            { label: 'Total c/IVA', value: `$${fmt(viewingIncome.total)}`, highlight: true },
+          ]}
+          onEdit={() => handleStartEdit(viewingIncome)}
+          onToggleActive={() => toggleIncomeActive(viewingIncome.id)}
+          onDelete={() => setConfirmDelete(viewingIncome)}
+        />
+      )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDelete)}
+        title="Eliminar Ingreso"
+        description={
+          confirmDelete
+            ? `¿Deseas eliminar permanentemente el Ingreso #${confirmDelete.movNumber} ("${confirmDelete.concept}") por $${fmt(confirmDelete.total)} de Supabase?`
+            : ''
+        }
+        onConfirm={() => {
+          if (confirmDelete) {
+            deleteIncome(confirmDelete.id);
+            setConfirmDelete(null);
+          }
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

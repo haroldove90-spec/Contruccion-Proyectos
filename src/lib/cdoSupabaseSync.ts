@@ -16,7 +16,7 @@ import type {
 
 export interface CDOHydratedData {
   users: CDOUser[];
-  hasCoreRows: boolean;
+  loaded: boolean;
   loansLoaded: boolean;
   notificationsLoaded: boolean;
   companies: CODCompany[];
@@ -37,6 +37,32 @@ function assertOk(
   if (res.error) {
     throw new Error(`${operation}: ${res.error.message}`);
   }
+}
+
+function isMissingIsActiveError(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  return msg.includes('is_active') && (msg.includes('column') || error.code === 'PGRST204');
+}
+
+async function upsertRow(
+  table: string,
+  payload: Record<string, unknown>,
+  operation: string
+): Promise<void> {
+  const res = await supabase.from(table).upsert(payload, { onConflict: 'id' });
+  if (res.error && isMissingIsActiveError(res.error)) {
+    if (payload.is_active === false) {
+      throw new Error(
+        `${operation}: Ejecuta el SQL de actualización en Supabase para activar la columna is_active.`
+      );
+    }
+    const { is_active: _omit, ...legacyPayload } = payload;
+    const retry = await supabase.from(table).upsert(legacyPayload, { onConflict: 'id' });
+    assertOk(retry, operation);
+    return;
+  }
+  assertOk(res, operation);
 }
 
 export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null> {
@@ -67,9 +93,6 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       return null;
     }
 
-    const hasCoreRows =
-      (coRes.data?.length || 0) > 0 || (accRes.data?.length || 0) > 0;
-
     return {
       users:
         usrRes.error || !usrRes.data
@@ -83,8 +106,9 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               email: r.email || '',
               phone: r.phone || '',
               position: r.position || '',
+              isActive: r.is_active !== false,
             })),
-      hasCoreRows,
+      loaded: true,
       loansLoaded: !loanRes.error,
       notificationsLoaded: !notifRes.error,
       companies: (coRes.data || []).map((r) => ({
@@ -92,12 +116,14 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         name: r.name,
         shortName: r.short_name,
         rfc: r.rfc || undefined,
+        isActive: r.is_active !== false,
       })),
       clients: (cliRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
         rfc: r.rfc || undefined,
         contact: r.contact || undefined,
+        isActive: r.is_active !== false,
       })),
       costCenters: (projRes.data || []).map((r) => ({
         id: r.id,
@@ -105,6 +131,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         clientId: r.client_id || undefined,
         clientName: r.client_name || undefined,
         companyId: r.company_id || '',
+        isActive: r.is_active !== false,
       })),
       accounts: (accRes.data || []).map((r) => ({
         id: r.id,
@@ -113,11 +140,13 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         type: r.type as 'banco' | 'efectivo',
         companyId: r.company_id || '',
         initialBalance: Number(r.initial_balance) || 0,
+        isActive: r.is_active !== false,
       })),
       concepts: (conRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
         kind: r.kind as 'ingreso' | 'egreso',
+        isActive: r.is_active !== false,
       })),
       incomes: (incRes.data || []).map((r) => ({
         id: r.id,
@@ -135,6 +164,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         total: Number(r.total) || 0,
         accountId: r.account_id || '',
         accountName: r.account_name,
+        isActive: r.is_active !== false,
         timestamp: Number(r.timestamp_ms) || Date.now(),
       })),
       expenses: (expRes.data || []).map((r) => ({
@@ -163,6 +193,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         reviewedByName: r.reviewed_by_name || undefined,
         reviewedAt: r.reviewed_at_ms ? Number(r.reviewed_at_ms) : undefined,
         rejectionReason: r.rejection_reason || undefined,
+        isActive: r.is_active !== false,
         timestamp: Number(r.timestamp_ms) || Date.now(),
       })),
       loansCredits:
@@ -192,6 +223,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               notes: r.notes || undefined,
               requestedByUserId: r.requested_by_user_id || undefined,
               requestedByName: r.requested_by_name || undefined,
+              isActive: r.is_active !== false,
               timestamp: Number(r.timestamp_ms) || Date.now(),
             })),
       notifications:
@@ -226,18 +258,17 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
 }
 
 export async function dbUpsertCompany(c: CODCompany) {
-  const res = await supabase
-    .from('cdo_companies')
-    .upsert(
-      {
-        id: c.id,
-        name: c.name,
-        short_name: c.shortName,
-        rfc: c.rfc || null,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar S.A.');
+  await upsertRow(
+    'cdo_companies',
+    {
+      id: c.id,
+      name: c.name,
+      short_name: c.shortName,
+      rfc: c.rfc || null,
+      is_active: c.isActive !== false,
+    },
+    'Guardar S.A.'
+  );
 }
 
 export async function dbDeleteCompany(id: string) {
@@ -246,18 +277,17 @@ export async function dbDeleteCompany(id: string) {
 }
 
 export async function dbUpsertClient(c: CODClient) {
-  const res = await supabase
-    .from('cdo_clients')
-    .upsert(
-      {
-        id: c.id,
-        name: c.name,
-        rfc: c.rfc || null,
-        contact: c.contact || null,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Cliente');
+  await upsertRow(
+    'cdo_clients',
+    {
+      id: c.id,
+      name: c.name,
+      rfc: c.rfc || null,
+      contact: c.contact || null,
+      is_active: c.isActive !== false,
+    },
+    'Guardar Cliente'
+  );
 }
 
 export async function dbDeleteClient(id: string) {
@@ -266,19 +296,18 @@ export async function dbDeleteClient(id: string) {
 }
 
 export async function dbUpsertProject(p: CODCostCenter) {
-  const res = await supabase
-    .from('cdo_projects')
-    .upsert(
-      {
-        id: p.id,
-        name: p.name,
-        client_id: p.clientId || null,
-        client_name: p.clientName || null,
-        company_id: p.companyId || null,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Proyecto');
+  await upsertRow(
+    'cdo_projects',
+    {
+      id: p.id,
+      name: p.name,
+      client_id: p.clientId || null,
+      client_name: p.clientName || null,
+      company_id: p.companyId || null,
+      is_active: p.isActive !== false,
+    },
+    'Guardar Proyecto'
+  );
 }
 
 export async function dbDeleteProject(id: string) {
@@ -287,20 +316,19 @@ export async function dbDeleteProject(id: string) {
 }
 
 export async function dbUpsertAccount(a: CODAccount) {
-  const res = await supabase
-    .from('cdo_accounts')
-    .upsert(
-      {
-        id: a.id,
-        name: a.name,
-        account_number: a.accountNumber || null,
-        type: a.type,
-        company_id: a.companyId || null,
-        initial_balance: a.initialBalance,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Cuenta Bancaria');
+  await upsertRow(
+    'cdo_accounts',
+    {
+      id: a.id,
+      name: a.name,
+      account_number: a.accountNumber || null,
+      type: a.type,
+      company_id: a.companyId || null,
+      initial_balance: a.initialBalance,
+      is_active: a.isActive !== false,
+    },
+    'Guardar Cuenta Bancaria'
+  );
 }
 
 export async function dbDeleteAccount(id: string) {
@@ -309,17 +337,16 @@ export async function dbDeleteAccount(id: string) {
 }
 
 export async function dbUpsertConcept(c: CODConceptItem) {
-  const res = await supabase
-    .from('cdo_concepts')
-    .upsert(
-      {
-        id: c.id,
-        name: c.name,
-        kind: c.kind,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Concepto');
+  await upsertRow(
+    'cdo_concepts',
+    {
+      id: c.id,
+      name: c.name,
+      kind: c.kind,
+      is_active: c.isActive !== false,
+    },
+    'Guardar Concepto'
+  );
 }
 
 export async function dbDeleteConcept(id: string) {
@@ -328,30 +355,29 @@ export async function dbDeleteConcept(id: string) {
 }
 
 export async function dbUpsertIncome(i: CODIncome) {
-  const res = await supabase
-    .from('cdo_incomes')
-    .upsert(
-      {
-        id: i.id,
-        mov_number: i.movNumber,
-        concept: i.concept,
-        date: i.date,
-        company_id: i.companyId || null,
-        company_name: i.companyName,
-        client_id: i.clientId || null,
-        client_name: i.clientName || null,
-        project_id: i.projectId || null,
-        project_name: i.projectName || null,
-        subtotal: i.subtotal,
-        iva: i.iva,
-        total: i.total,
-        account_id: i.accountId || null,
-        account_name: i.accountName,
-        timestamp_ms: i.timestamp,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Ingreso');
+  await upsertRow(
+    'cdo_incomes',
+    {
+      id: i.id,
+      mov_number: i.movNumber,
+      concept: i.concept,
+      date: i.date,
+      company_id: i.companyId || null,
+      company_name: i.companyName,
+      client_id: i.clientId || null,
+      client_name: i.clientName || null,
+      project_id: i.projectId || null,
+      project_name: i.projectName || null,
+      subtotal: i.subtotal,
+      iva: i.iva,
+      total: i.total,
+      account_id: i.accountId || null,
+      account_name: i.accountName,
+      is_active: i.isActive !== false,
+      timestamp_ms: i.timestamp,
+    },
+    'Guardar Ingreso'
+  );
 }
 
 export async function dbDeleteIncome(id: string) {
@@ -360,40 +386,39 @@ export async function dbDeleteIncome(id: string) {
 }
 
 export async function dbUpsertExpense(e: CODExpense) {
-  const res = await supabase
-    .from('cdo_expenses')
-    .upsert(
-      {
-        id: e.id,
-        mov_number: e.movNumber,
-        concept: e.concept,
-        date: e.date,
-        project_id: e.projectId || null,
-        project_name: e.projectName,
-        client_id: e.clientId || null,
-        client_name: e.clientName || null,
-        company_id: e.companyId || null,
-        company_name: e.companyName,
-        subtotal: e.subtotal,
-        iva: e.iva,
-        total: e.total,
-        account_id: e.accountId || null,
-        account_name: e.accountName,
-        captured_via: e.capturedVia,
-        expense_kind: e.expenseKind || 'gasto',
-        linked_loan_id: e.linkedLoanId || null,
-        approval_status: e.approvalStatus || 'autorizado',
-        requested_by_user_id: e.requestedByUserId || null,
-        requested_by_name: e.requestedByName || null,
-        reviewed_by_user_id: e.reviewedByUserId || null,
-        reviewed_by_name: e.reviewedByName || null,
-        reviewed_at_ms: e.reviewedAt || null,
-        rejection_reason: e.rejectionReason || null,
-        timestamp_ms: e.timestamp,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Egreso');
+  await upsertRow(
+    'cdo_expenses',
+    {
+      id: e.id,
+      mov_number: e.movNumber,
+      concept: e.concept,
+      date: e.date,
+      project_id: e.projectId || null,
+      project_name: e.projectName,
+      client_id: e.clientId || null,
+      client_name: e.clientName || null,
+      company_id: e.companyId || null,
+      company_name: e.companyName,
+      subtotal: e.subtotal,
+      iva: e.iva,
+      total: e.total,
+      account_id: e.accountId || null,
+      account_name: e.accountName,
+      captured_via: e.capturedVia,
+      expense_kind: e.expenseKind || 'gasto',
+      linked_loan_id: e.linkedLoanId || null,
+      approval_status: e.approvalStatus || 'autorizado',
+      requested_by_user_id: e.requestedByUserId || null,
+      requested_by_name: e.requestedByName || null,
+      reviewed_by_user_id: e.reviewedByUserId || null,
+      reviewed_by_name: e.reviewedByName || null,
+      reviewed_at_ms: e.reviewedAt || null,
+      rejection_reason: e.rejectionReason || null,
+      is_active: e.isActive !== false,
+      timestamp_ms: e.timestamp,
+    },
+    'Guardar Egreso'
+  );
 }
 
 export async function dbDeleteExpense(id: string) {
@@ -402,38 +427,37 @@ export async function dbDeleteExpense(id: string) {
 }
 
 export async function dbUpsertLoanCredit(l: CDOLoanCredit) {
-  const res = await supabase
-    .from('cdo_loans_credits')
-    .upsert(
-      {
-        id: l.id,
-        kind: l.kind,
-        title: l.title,
-        institution: l.institution,
-        card_last4: l.cardLast4 || null,
-        date: l.date,
-        due_date: l.dueDate || null,
-        company_id: l.companyId || null,
-        company_name: l.companyName,
-        client_id: l.clientId || null,
-        client_name: l.clientName || null,
-        project_id: l.projectId || null,
-        project_name: l.projectName || null,
-        account_id: l.accountId || null,
-        account_name: l.accountName || null,
-        original_amount: l.originalAmount,
-        paid_amount: l.paidAmount,
-        remaining_amount: l.remainingAmount,
-        source_expense_id: l.sourceExpenseId || null,
-        status: l.status,
-        notes: l.notes || null,
-        requested_by_user_id: l.requestedByUserId || null,
-        requested_by_name: l.requestedByName || null,
-        timestamp_ms: l.timestamp,
-      },
-      { onConflict: 'id' }
-    );
-  assertOk(res, 'Guardar Préstamo / Crédito');
+  await upsertRow(
+    'cdo_loans_credits',
+    {
+      id: l.id,
+      kind: l.kind,
+      title: l.title,
+      institution: l.institution,
+      card_last4: l.cardLast4 || null,
+      date: l.date,
+      due_date: l.dueDate || null,
+      company_id: l.companyId || null,
+      company_name: l.companyName,
+      client_id: l.clientId || null,
+      client_name: l.clientName || null,
+      project_id: l.projectId || null,
+      project_name: l.projectName || null,
+      account_id: l.accountId || null,
+      account_name: l.accountName || null,
+      original_amount: l.originalAmount,
+      paid_amount: l.paidAmount,
+      remaining_amount: l.remainingAmount,
+      source_expense_id: l.sourceExpenseId || null,
+      status: l.status,
+      notes: l.notes || null,
+      requested_by_user_id: l.requestedByUserId || null,
+      requested_by_name: l.requestedByName || null,
+      is_active: l.isActive !== false,
+      timestamp_ms: l.timestamp,
+    },
+    'Guardar Préstamo / Crédito'
+  );
 }
 
 export async function dbDeleteLoanCredit(id: string) {
@@ -471,24 +495,44 @@ export async function dbUpsertNotification(n: CDONotification) {
   assertOk(res, 'Guardar Notificación');
 }
 
+export async function dbDeleteNotification(id: string) {
+  const res = await supabase.from('cdo_notifications').delete().eq('id', id);
+  assertOk(res, 'Eliminar Notificación');
+}
+
 export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
-  const res = await supabase
+  const payload = {
+    id: u.id,
+    full_name: u.fullName,
+    username: u.username,
+    password_hash: u.passwordHash,
+    role: u.role,
+    email: u.email || null,
+    phone: u.phone || null,
+    position: u.position || null,
+    is_active: u.isActive !== false,
+  };
+
+  let res = await supabase
     .from('cdo_users')
-    .upsert(
-      {
-        id: u.id,
-        full_name: u.fullName,
-        username: u.username,
-        password_hash: u.passwordHash,
-        role: u.role,
-        email: u.email || null,
-        phone: u.phone || null,
-        position: u.position || null,
-      },
-      { onConflict: 'id' }
-    )
+    .upsert(payload, { onConflict: 'id' })
     .select()
     .single();
+
+  if (res.error && isMissingIsActiveError(res.error)) {
+    if (payload.is_active === false) {
+      throw new Error(
+        'Guardar Usuario: Ejecuta el SQL de actualización en Supabase para activar la columna is_active.'
+      );
+    }
+    const { is_active: _omit, ...legacyPayload } = payload;
+    res = await supabase
+      .from('cdo_users')
+      .upsert(legacyPayload, { onConflict: 'id' })
+      .select()
+      .single();
+  }
+
   assertOk(res, 'Guardar Usuario');
   const row = res.data;
   return {
@@ -500,6 +544,7 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     email: row.email || '',
     phone: row.phone || '',
     position: row.position || '',
+    isActive: row.is_active !== false,
   };
 }
 
@@ -519,198 +564,27 @@ export async function dbClearMovementsToZero() {
   results.forEach((r, idx) => assertOk(r, `Limpiar movimientos (${idx})`));
 }
 
-export async function dbSyncFullSnapshot(
-  data: Omit<CDOHydratedData, 'users' | 'hasCoreRows' | 'loansLoaded' | 'notificationsLoaded'>
-) {
+export async function dbClearAllDataToZero() {
   const delMovs = await Promise.all([
     supabase.from('cdo_notifications').delete().neq('id', ''),
     supabase.from('cdo_loans_credits').delete().neq('id', ''),
     supabase.from('cdo_incomes').delete().neq('id', ''),
     supabase.from('cdo_expenses').delete().neq('id', ''),
   ]);
-  delMovs.forEach((r, idx) => assertOk(r, `Reiniciar movimientos (${idx})`));
+  delMovs.forEach((r, idx) => assertOk(r, `Eliminar movimientos (${idx})`));
 
   const delRefs = await Promise.all([
     supabase.from('cdo_projects').delete().neq('id', ''),
     supabase.from('cdo_accounts').delete().neq('id', ''),
   ]);
-  delRefs.forEach((r, idx) => assertOk(r, `Reiniciar referencias (${idx})`));
+  delRefs.forEach((r, idx) => assertOk(r, `Eliminar proyectos y cuentas (${idx})`));
 
   const delCats = await Promise.all([
     supabase.from('cdo_clients').delete().neq('id', ''),
     supabase.from('cdo_concepts').delete().neq('id', ''),
   ]);
-  delCats.forEach((r, idx) => assertOk(r, `Reiniciar catálogos (${idx})`));
+  delCats.forEach((r, idx) => assertOk(r, `Eliminar clientes y conceptos (${idx})`));
 
   const delCo = await supabase.from('cdo_companies').delete().neq('id', '');
-  assertOk(delCo, 'Reiniciar empresas');
-
-  if (data.companies.length) {
-    assertOk(
-      await supabase.from('cdo_companies').upsert(
-        data.companies.map((c) => ({
-          id: c.id,
-          name: c.name,
-          short_name: c.shortName,
-          rfc: c.rfc || null,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar empresas'
-    );
-  }
-  if (data.clients.length) {
-    assertOk(
-      await supabase.from('cdo_clients').upsert(
-        data.clients.map((c) => ({
-          id: c.id,
-          name: c.name,
-          rfc: c.rfc || null,
-          contact: c.contact || null,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar clientes'
-    );
-  }
-  if (data.costCenters.length) {
-    assertOk(
-      await supabase.from('cdo_projects').upsert(
-        data.costCenters.map((p) => ({
-          id: p.id,
-          name: p.name,
-          client_id: p.clientId || null,
-          client_name: p.clientName || null,
-          company_id: p.companyId || null,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar proyectos'
-    );
-  }
-  if (data.accounts.length) {
-    assertOk(
-      await supabase.from('cdo_accounts').upsert(
-        data.accounts.map((a) => ({
-          id: a.id,
-          name: a.name,
-          account_number: a.accountNumber || null,
-          type: a.type,
-          company_id: a.companyId || null,
-          initial_balance: a.initialBalance,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar cuentas'
-    );
-  }
-  if (data.concepts.length) {
-    assertOk(
-      await supabase.from('cdo_concepts').upsert(
-        data.concepts.map((c) => ({
-          id: c.id,
-          name: c.name,
-          kind: c.kind,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar conceptos'
-    );
-  }
-  if (data.incomes.length) {
-    assertOk(
-      await supabase.from('cdo_incomes').upsert(
-        data.incomes.map((i) => ({
-          id: i.id,
-          mov_number: i.movNumber,
-          concept: i.concept,
-          date: i.date,
-          company_id: i.companyId || null,
-          company_name: i.companyName,
-          client_id: i.clientId || null,
-          client_name: i.clientName || null,
-          project_id: i.projectId || null,
-          project_name: i.projectName || null,
-          subtotal: i.subtotal,
-          iva: i.iva,
-          total: i.total,
-          account_id: i.accountId || null,
-          account_name: i.accountName,
-          timestamp_ms: i.timestamp,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar ingresos'
-    );
-  }
-  if (data.expenses.length) {
-    assertOk(
-      await supabase.from('cdo_expenses').upsert(
-        data.expenses.map((e) => ({
-          id: e.id,
-          mov_number: e.movNumber,
-          concept: e.concept,
-          date: e.date,
-          project_id: e.projectId || null,
-          project_name: e.projectName,
-          client_id: e.clientId || null,
-          client_name: e.clientName || null,
-          company_id: e.companyId || null,
-          company_name: e.companyName,
-          subtotal: e.subtotal,
-          iva: e.iva,
-          total: e.total,
-          account_id: e.accountId || null,
-          account_name: e.accountName,
-          captured_via: e.capturedVia,
-          expense_kind: e.expenseKind || 'gasto',
-          linked_loan_id: e.linkedLoanId || null,
-          approval_status: e.approvalStatus || 'autorizado',
-          requested_by_user_id: e.requestedByUserId || null,
-          requested_by_name: e.requestedByName || null,
-          reviewed_by_user_id: e.reviewedByUserId || null,
-          reviewed_by_name: e.reviewedByName || null,
-          reviewed_at_ms: e.reviewedAt || null,
-          rejection_reason: e.rejectionReason || null,
-          timestamp_ms: e.timestamp,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar egresos'
-    );
-  }
-  if (data.loansCredits.length) {
-    assertOk(
-      await supabase.from('cdo_loans_credits').upsert(
-        data.loansCredits.map((l) => ({
-          id: l.id,
-          kind: l.kind,
-          title: l.title,
-          institution: l.institution,
-          card_last4: l.cardLast4 || null,
-          date: l.date,
-          due_date: l.dueDate || null,
-          company_id: l.companyId || null,
-          company_name: l.companyName,
-          client_id: l.clientId || null,
-          client_name: l.clientName || null,
-          project_id: l.projectId || null,
-          project_name: l.projectName || null,
-          account_id: l.accountId || null,
-          account_name: l.accountName || null,
-          original_amount: l.originalAmount,
-          paid_amount: l.paidAmount,
-          remaining_amount: l.remainingAmount,
-          source_expense_id: l.sourceExpenseId || null,
-          status: l.status,
-          notes: l.notes || null,
-          requested_by_user_id: l.requestedByUserId || null,
-          requested_by_name: l.requestedByName || null,
-          timestamp_ms: l.timestamp,
-        })),
-        { onConflict: 'id' }
-      ),
-      'Insertar préstamos'
-    );
-  }
+  assertOk(delCo, 'Eliminar empresas');
 }

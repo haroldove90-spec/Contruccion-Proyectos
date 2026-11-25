@@ -1,5 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { useCOD } from '../../context/CODContext';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useCOD, CDOUser } from '../../context/CODContext';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
 import {
   User,
   Lock,
@@ -15,6 +18,10 @@ import {
   Mail,
   Phone,
   Briefcase,
+  Eye,
+  Power,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 
 export const CODPerfilView: React.FC = () => {
@@ -24,6 +31,7 @@ export const CODPerfilView: React.FC = () => {
     updateCurrentUserProfile,
     changeCurrentUserPassword,
     upsertTeamUser,
+    toggleTeamUserActive,
     deleteTeamUser,
   } = useCOD();
 
@@ -56,6 +64,11 @@ export const CODPerfilView: React.FC = () => {
     type: 'ok' | 'error';
     text: string;
   } | null>(null);
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
+
+  // Modals
+  const [viewingUser, setViewingUser] = useState<CDOUser | null>(null);
+  const [deletingUser, setDeletingUser] = useState<CDOUser | null>(null);
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
@@ -70,6 +83,15 @@ export const CODPerfilView: React.FC = () => {
       setPosition(currentUser.position || '');
     }
   }, [currentUser]);
+
+  const filteredUsers = useMemo(() => {
+    return users.filter((u) => {
+      const isAct = u.isActive !== false;
+      if (activeFilter === 'active') return isAct;
+      if (activeFilter === 'inactive') return !isAct;
+      return true;
+    });
+  }, [users, activeFilter]);
 
   if (!currentUser) return null;
 
@@ -154,14 +176,35 @@ export const CODPerfilView: React.FC = () => {
     }
   };
 
-  const handleDeleteTeamUser = async (id: string) => {
-    const res = await deleteTeamUser(id);
-    if (!res.ok) {
+  const handleToggleUserActive = async (u: CDOUser) => {
+    setTeamFeedback(null);
+    const res = await toggleTeamUserActive(u.id);
+    if (res.ok) {
+      setTeamFeedback({
+        type: 'ok',
+        text:
+          u.isActive !== false
+            ? `Usuario @${u.username} desactivado. Ya no podrá iniciar sesión.`
+            : `Usuario @${u.username} reactivado correctamente.`,
+      });
+    } else {
       setTeamFeedback({ type: 'error', text: res.error });
     }
   };
 
-  const startEditUser = (u: (typeof users)[number]) => {
+  const handleDeleteTeamUser = async (id: string) => {
+    const res = await deleteTeamUser(id);
+    if (res.ok) {
+      setTeamFeedback({
+        type: 'ok',
+        text: 'Usuario eliminado permanentemente de Supabase.',
+      });
+    } else {
+      setTeamFeedback({ type: 'error', text: res.error });
+    }
+  };
+
+  const startEditUser = (u: CDOUser) => {
     setEditingUserId(u.id);
     setTeamFullName(u.fullName);
     setTeamUsername(u.username);
@@ -179,6 +222,31 @@ export const CODPerfilView: React.FC = () => {
     setTeamPassword('');
     setTeamPosition('');
   };
+
+  const buildUsersExportConfig = () => ({
+    filename: 'CDO_Usuarios_Equipo',
+    sheetName: 'Usuarios',
+    title: 'Directorio de Usuarios y Roles',
+    subtitle: `${filteredUsers.length} usuario(s)`,
+    columns: [
+      { header: 'Nombre Completo', key: 'fullName', width: 26 },
+      { header: 'Usuario', key: 'username', width: 18 },
+      { header: 'Rol', key: 'role', width: 16 },
+      { header: 'Puesto', key: 'position', width: 24 },
+      { header: 'Correo', key: 'email', width: 26 },
+      { header: 'Teléfono', key: 'phone', width: 16 },
+      { header: 'Estado', key: 'status', width: 12 },
+    ],
+    rows: filteredUsers.map((u) => ({
+      fullName: u.fullName,
+      username: `@${u.username}`,
+      role: u.role === 'admin' ? 'Admin' : 'Administración',
+      position: u.position || '—',
+      email: u.email || '—',
+      phone: u.phone || '—',
+      status: u.isActive !== false ? 'Activo' : 'Inactivo',
+    })),
+  });
 
   return (
     <div className="space-y-6">
@@ -211,9 +279,14 @@ export const CODPerfilView: React.FC = () => {
           </div>
         </div>
 
-        <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
-          Actualiza tus datos personales y credenciales en cualquier momento.
-        </div>
+        <button
+          type="button"
+          onClick={() => setViewingUser(currentUser)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl cursor-pointer self-start sm:self-auto"
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span>Ver / Exportar Mi Ficha</span>
+        </button>
       </div>
 
       {/* Personal Data & Password Grid */}
@@ -431,15 +504,57 @@ export const CODPerfilView: React.FC = () => {
       {/* Admin-only Team & Role Management */}
       {isAdmin && (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-          <div className="px-5 py-4 bg-[#0B2545] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="px-5 py-4 bg-[#0B2545] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-black uppercase tracking-wide flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-400" />
-                Gestión de Usuarios y Roles (Admin / Administración)
+                Gestión de Usuarios y Roles ({filteredUsers.length})
               </h2>
               <p className="text-[11px] text-slate-300 mt-0.5">
-                Exclusivo rol Admin: administra accesos, asigna roles y restablece contraseñas del equipo
+                Exclusivo rol Admin: administra accesos, desactiva/reactiva usuarios, asigna roles y exporta el directorio
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex bg-white/10 border border-white/15 rounded-lg p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'ALL', label: 'Todos' },
+                    { id: 'active', label: 'Activos' },
+                    { id: 'inactive', label: 'Inactivos' },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setActiveFilter(st.id)}
+                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer ${
+                      activeFilter === st.id
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-slate-200 hover:text-white'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => exportTableToExcel(buildUsersExportConfig())}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => exportTableToPDF(buildUsersExportConfig())}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
             </div>
           </div>
 
@@ -564,16 +679,21 @@ export const CODPerfilView: React.FC = () => {
                     <th className="py-2.5 px-4 text-left font-bold">Usuario</th>
                     <th className="py-2.5 px-4 text-left font-bold">Rol</th>
                     <th className="py-2.5 px-4 text-left font-bold">Puesto / Contacto</th>
-                    <th className="py-2.5 px-4 text-center font-bold w-24">Acciones</th>
+                    <th className="py-2.5 px-4 text-center font-bold">Estado</th>
+                    <th className="py-2.5 px-4 text-center font-bold w-36">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {users.map((u) => {
+                  {filteredUsers.map((u) => {
                     const isSelf = u.id === currentUser.id;
+                    const isAct = u.isActive !== false;
                     return (
-                      <tr key={u.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={u.id}
+                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                      >
                         <td className="py-2.5 px-4 font-bold text-slate-900">
-                          {u.fullName}{' '}
+                          <span className={!isAct ? 'line-through' : ''}>{u.fullName}</span>{' '}
                           {isSelf && (
                             <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded ml-1">
                               Tú
@@ -596,7 +716,26 @@ export const CODPerfilView: React.FC = () => {
                           {[u.position, u.email, u.phone].filter(Boolean).join(' · ') || '—'}
                         </td>
                         <td className="py-2.5 px-4 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isAct ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-center">
                           <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingUser(u)}
+                              title="Ver ficha y exportar"
+                              className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => startEditUser(u)}
@@ -608,8 +747,31 @@ export const CODPerfilView: React.FC = () => {
                             <button
                               type="button"
                               disabled={isSelf}
-                              onClick={() => void handleDeleteTeamUser(u.id)}
-                              title={isSelf ? 'No puedes eliminar tu propio usuario' : 'Eliminar usuario'}
+                              onClick={() => void handleToggleUserActive(u)}
+                              title={
+                                isSelf
+                                  ? 'No puedes desactivar tu propio usuario'
+                                  : isAct
+                                  ? 'Desactivar usuario'
+                                  : 'Reactivar usuario'
+                              }
+                              className={`p-1.5 rounded-lg cursor-pointer disabled:opacity-30 ${
+                                isAct
+                                  ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                  : 'text-emerald-600 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSelf}
+                              onClick={() => setDeletingUser(u)}
+                              title={
+                                isSelf
+                                  ? 'No puedes eliminar tu propio usuario'
+                                  : 'Eliminar usuario'
+                              }
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-30"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -619,12 +781,79 @@ export const CODPerfilView: React.FC = () => {
                       </tr>
                     );
                   })}
+                  {filteredUsers.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-400">
+                        No hay usuarios con este filtro.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
         </div>
       )}
+
+      {/* User Detail Modal */}
+      {viewingUser && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setViewingUser(null)}
+          title="Ficha de Usuario"
+          subtitle={`${viewingUser.fullName} (@${viewingUser.username})`}
+          filename={`CDO_Usuario_${viewingUser.username}`}
+          isActive={viewingUser.isActive !== false}
+          extraBadge={viewingUser.role === 'admin' ? 'Admin' : 'Administración'}
+          fields={[
+            { label: 'Nombre Completo', value: viewingUser.fullName, highlight: true },
+            { label: 'Usuario de Acceso', value: `@${viewingUser.username}` },
+            {
+              label: 'Rol',
+              value: viewingUser.role === 'admin' ? 'Admin' : 'Administración',
+            },
+            { label: 'Puesto / Cargo', value: viewingUser.position || '—' },
+            { label: 'Correo Electrónico', value: viewingUser.email || '—' },
+            { label: 'Teléfono', value: viewingUser.phone || '—' },
+            {
+              label: 'Estado de Acceso',
+              value: viewingUser.isActive !== false ? 'Activo' : 'Inactivo (bloqueado)',
+            },
+          ]}
+          onEdit={
+            isAdmin && viewingUser.id !== currentUser.id
+              ? () => startEditUser(viewingUser)
+              : undefined
+          }
+          onToggleActive={
+            isAdmin && viewingUser.id !== currentUser.id
+              ? () => void handleToggleUserActive(viewingUser)
+              : undefined
+          }
+          onDelete={
+            isAdmin && viewingUser.id !== currentUser.id
+              ? () => setDeletingUser(viewingUser)
+              : undefined
+          }
+        />
+      )}
+
+      {/* Delete User Confirmation Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(deletingUser)}
+        title="¿Eliminar usuario permanentemente?"
+        description={
+          deletingUser
+            ? `Se eliminará la cuenta de "${deletingUser.fullName}" (@${deletingUser.username}) de Supabase.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar usuario"
+        onConfirm={() => {
+          if (deletingUser) void handleDeleteTeamUser(deletingUser.id);
+          setDeletingUser(null);
+        }}
+        onCancel={() => setDeletingUser(null)}
+      />
     </div>
   );
 };

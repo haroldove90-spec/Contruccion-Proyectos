@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useCOD, CDOLoanCredit } from '../../context/CODContext';
 import {
   AdvancedFilterBar,
@@ -6,6 +6,9 @@ import {
   INITIAL_ADVANCED_FILTER,
   matchesAdvancedFilter,
 } from '../../components/AdvancedFilterBar';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
 import {
   CreditCard,
   HandCoins,
@@ -18,13 +21,31 @@ import {
   Building2,
   HardHat,
   Users,
-  Download,
   Landmark,
   X,
+  Eye,
+  Edit3,
+  Power,
+  FileSpreadsheet,
+  FileText,
+  Save,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
   n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const statusLabel = (status: CDOLoanCredit['status']) => {
+  switch (status) {
+    case 'activo':
+      return 'Vigente';
+    case 'liquidado':
+      return 'Liquidado';
+    case 'pendiente_autorizacion':
+      return 'Por Autorizar';
+    case 'rechazado':
+      return 'Rechazado';
+  }
+};
 
 export const CODPrestamosView: React.FC = () => {
   const {
@@ -36,6 +57,8 @@ export const CODPrestamosView: React.FC = () => {
     loansCredits,
     selectedCompanyFilter,
     addLoanCredit,
+    updateLoanCredit,
+    toggleLoanCreditActive,
     registerLoanPayment,
     approveLoanDirect,
     rejectLoanDirect,
@@ -44,20 +67,52 @@ export const CODPrestamosView: React.FC = () => {
 
   const isAdmin = currentUser?.role === 'admin';
 
-  // Form state
+  const activeCompanies = useMemo(
+    () => companies.filter((c) => c.isActive !== false),
+    [companies]
+  );
+  const activeClients = useMemo(
+    () => clients.filter((c) => c.isActive !== false),
+    [clients]
+  );
+  const activeProjects = useMemo(
+    () => costCenters.filter((p) => p.isActive !== false),
+    [costCenters]
+  );
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.isActive !== false),
+    [accounts]
+  );
+
+  // Form state (create / edit)
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [kind, setKind] = useState<'prestamo' | 'credito_bancario'>('prestamo');
   const [title, setTitle] = useState('');
   const [institution, setInstitution] = useState('');
   const [cardLast4, setCardLast4] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState('');
-  const [companyId, setCompanyId] = useState(companies[0]?.id || '');
+  const [companyId, setCompanyId] = useState(activeCompanies[0]?.id || '');
   const [clientId, setClientId] = useState('');
   const [projectId, setProjectId] = useState('');
-  const [accountId, setAccountId] = useState(accounts[0]?.id || '');
+  const [accountId, setAccountId] = useState(activeAccounts[0]?.id || '');
   const [originalAmount, setOriginalAmount] = useState('');
+  const [paidAmountInput, setPaidAmountInput] = useState('0');
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Sync defaults when Supabase finishes hydrating
+  useEffect(() => {
+    if (!editingId && !companyId && activeCompanies[0]?.id) {
+      setCompanyId(activeCompanies[0].id);
+    }
+  }, [activeCompanies, companyId, editingId]);
+
+  useEffect(() => {
+    if (!editingId && !accountId && activeAccounts[0]?.id) {
+      setAccountId(activeAccounts[0].id);
+    }
+  }, [activeAccounts, accountId, editingId]);
 
   // Payment inline drawer
   const [payingLoanId, setPayingLoanId] = useState<string | null>(null);
@@ -65,9 +120,50 @@ export const CODPrestamosView: React.FC = () => {
   const [paymentDeductAccountId, setPaymentDeductAccountId] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
 
+  // Detail & Delete modals
+  const [viewingLoan, setViewingLoan] = useState<CDOLoanCredit | null>(null);
+  const [deletingLoan, setDeletingLoan] = useState<CDOLoanCredit | null>(null);
+
   // Filters
   const [kindFilter, setKindFilter] = useState<'ALL' | 'prestamo' | 'credito_bancario'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setKind('prestamo');
+    setTitle('');
+    setInstitution('');
+    setCardLast4('');
+    setDate(new Date().toISOString().split('T')[0]);
+    setDueDate('');
+    setCompanyId(activeCompanies[0]?.id || '');
+    setClientId('');
+    setProjectId('');
+    setAccountId(activeAccounts[0]?.id || '');
+    setOriginalAmount('');
+    setPaidAmountInput('0');
+    setNotes('');
+  };
+
+  const handleStartEdit = (row: CDOLoanCredit) => {
+    setEditingId(row.id);
+    setKind(row.kind);
+    setTitle(row.title);
+    setInstitution(row.institution);
+    setCardLast4(row.cardLast4 || '');
+    setDate(row.date);
+    setDueDate(row.dueDate || '');
+    setCompanyId(row.companyId);
+    setClientId(row.clientId || '');
+    setProjectId(row.projectId || '');
+    setAccountId(row.accountId || '');
+    setOriginalAmount(String(row.originalAmount));
+    setPaidAmountInput(String(row.paidAmount));
+    setNotes(row.notes || '');
+    setFeedback(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleProjectChange = (newProjId: string) => {
     setProjectId(newProjId);
@@ -83,6 +179,42 @@ export const CODPrestamosView: React.FC = () => {
       return;
     }
 
+    const resolvedCompanyId = companyId || activeCompanies[0]?.id || companies[0]?.id || '';
+
+    if (editingId) {
+      const parsedPaid = Math.max(0, parseFloat(paidAmountInput) || 0);
+      const remaining = Math.max(0, parsedAmount - parsedPaid);
+      const companyObj = companies.find((c) => c.id === resolvedCompanyId);
+      const clientObj = clients.find((c) => c.id === clientId);
+      const projectObj = costCenters.find((p) => p.id === projectId);
+      const accountObj = accounts.find((a) => a.id === accountId);
+
+      updateLoanCredit(editingId, {
+        kind,
+        title: title.trim(),
+        institution: institution.trim(),
+        cardLast4: kind === 'credito_bancario' ? cardLast4.trim() || undefined : undefined,
+        date,
+        dueDate: dueDate || undefined,
+        companyId: resolvedCompanyId,
+        companyName: companyObj?.name || 'Sin S.A.',
+        clientId: clientId || undefined,
+        clientName: clientObj?.name,
+        projectId: projectId || undefined,
+        projectName: projectObj?.name,
+        accountId: accountId || undefined,
+        accountName: accountObj?.name,
+        originalAmount: parsedAmount,
+        paidAmount: parsedPaid,
+        remainingAmount: remaining,
+        status: remaining <= 0 ? 'liquidado' : 'activo',
+        notes: notes.trim() || undefined,
+      });
+      setFeedback(`Registro "${title.trim()}" actualizado correctamente en Supabase.`);
+      resetForm();
+      return;
+    }
+
     const created = addLoanCredit({
       kind,
       title,
@@ -90,7 +222,7 @@ export const CODPrestamosView: React.FC = () => {
       cardLast4: kind === 'credito_bancario' ? cardLast4 : undefined,
       date,
       dueDate: dueDate || undefined,
-      companyId: companyId || companies[0]?.id || '',
+      companyId: resolvedCompanyId,
       clientId: clientId || undefined,
       projectId: projectId || undefined,
       accountId: accountId || undefined,
@@ -103,12 +235,7 @@ export const CODPrestamosView: React.FC = () => {
         ? `${created.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta Bancaria'} "${created.title}" registrado por $${fmt(created.originalAmount)}.`
         : `Solicitud de ${created.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'} "${created.title}" enviada al Admin para su autorización.`
     );
-    setTitle('');
-    setInstitution('');
-    setCardLast4('');
-    setOriginalAmount('');
-    setNotes('');
-    setDueDate('');
+    resetForm();
   };
 
   const handleConfirmPayment = (loan: CDOLoanCredit) => {
@@ -140,6 +267,10 @@ export const CODPrestamosView: React.FC = () => {
       if (kindFilter !== 'ALL' && item.kind !== kindFilter) {
         return false;
       }
+      const isAct = item.isActive !== false;
+      if (activeFilter === 'active' && !isAct) return false;
+      if (activeFilter === 'inactive' && isAct) return false;
+
       const searchableText = [
         item.title,
         item.institution,
@@ -163,11 +294,12 @@ export const CODPrestamosView: React.FC = () => {
         filter
       );
     });
-  }, [loansCredits, selectedCompanyFilter, kindFilter, filter]);
+  }, [loansCredits, selectedCompanyFilter, kindFilter, activeFilter, filter]);
 
   const summary = useMemo(() => {
     const activeItems = loansCredits.filter(
       (l) =>
+        l.isActive !== false &&
         (selectedCompanyFilter === 'ALL' || l.companyId === selectedCompanyFilter) &&
         l.status !== 'rechazado'
     );
@@ -191,46 +323,89 @@ export const CODPrestamosView: React.FC = () => {
     };
   }, [loansCredits, selectedCompanyFilter]);
 
-  const handleExportCSV = () => {
-    const headers = [
-      'Tipo',
-      'Concepto',
-      'Banco / Institución',
-      'Tarjeta',
-      'Fecha',
-      'Vencimiento',
-      'S.A.',
-      'Cliente',
-      'Proyecto',
-      'Monto Original',
-      'Abonado',
-      'Saldo Pendiente',
-      'Estatus',
-    ];
-    const rows = filteredLoans.map((r) => [
-      r.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta',
-      `"${r.title.replace(/"/g, '""')}"`,
-      `"${r.institution.replace(/"/g, '""')}"`,
-      r.cardLast4 ? `*${r.cardLast4}` : '',
-      r.date,
-      r.dueDate || '',
-      `"${r.companyName}"`,
-      `"${r.clientName || ''}"`,
-      `"${r.projectName || ''}"`,
-      r.originalAmount.toFixed(2),
-      r.paidAmount.toFixed(2),
-      r.remainingAmount.toFixed(2),
-      r.status,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `CDO_Prestamos_Tarjetas_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const buildExportConfig = () => {
+    const activeFiltered = filteredLoans.filter((r) => r.isActive !== false);
+    const sumOriginal = activeFiltered.reduce((s, r) => s + r.originalAmount, 0);
+    const sumPaid = activeFiltered.reduce((s, r) => s + r.paidAmount, 0);
+    const sumRemaining = activeFiltered.reduce((s, r) => s + r.remainingAmount, 0);
+
+    return {
+      filename: 'CDO_Prestamos_Tarjetas',
+      sheetName: 'Prestamos y Tarjetas',
+      title: 'Préstamos y Tarjetas Bancarias',
+      subtitle: `${filteredLoans.length} registro(s) · Activos incluidos en totales`,
+      orientation: 'landscape' as const,
+      kpis: [
+        { label: 'Saldo Adeudado', value: `$${fmt(summary.totalDebt)}` },
+        { label: 'Préstamos', value: `$${fmt(summary.loansDebt)}` },
+        { label: 'Tarjetas / Créditos', value: `$${fmt(summary.cardsDebt)}` },
+        { label: 'Total Abonado', value: `$${fmt(summary.totalPaid)}` },
+      ],
+      columns: [
+        { header: 'Tipo', key: 'tipo', width: 18 },
+        { header: 'Concepto', key: 'title', width: 28 },
+        { header: 'Banco / Acreedor', key: 'institution', width: 22 },
+        { header: 'Tarjeta', key: 'card', width: 10 },
+        { header: 'Fecha', key: 'date', width: 12 },
+        { header: 'Vencimiento', key: 'dueDate', width: 12 },
+        { header: 'Proyecto', key: 'project', width: 22 },
+        { header: 'Cliente', key: 'client', width: 20 },
+        { header: 'S.A.', key: 'company', width: 18 },
+        { header: 'Original', key: 'originalAmount', format: 'currency' as const, width: 15 },
+        { header: 'Abonado', key: 'paidAmount', format: 'currency' as const, width: 15 },
+        { header: 'Saldo Pendiente', key: 'remainingAmount', format: 'currency' as const, width: 16 },
+        { header: 'Estatus', key: 'status', width: 14 },
+        { header: 'Estado', key: 'activeState', width: 11 },
+      ],
+      rows: filteredLoans.map((r) => ({
+        tipo: r.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito',
+        title: r.title,
+        institution: r.institution,
+        card: r.cardLast4 ? `*${r.cardLast4}` : '—',
+        date: r.date,
+        dueDate: r.dueDate || '—',
+        project: r.projectName || 'General',
+        client: r.clientName || '—',
+        company: r.companyName,
+        originalAmount: r.originalAmount,
+        paidAmount: r.paidAmount,
+        remainingAmount: r.remainingAmount,
+        status: statusLabel(r.status),
+        activeState: r.isActive !== false ? 'Activo' : 'Inactivo',
+      })),
+      summaryRow: {
+        tipo: 'TOTALES (ACTIVOS)',
+        originalAmount: sumOriginal,
+        paidAmount: sumPaid,
+        remainingAmount: sumRemaining,
+      },
+    };
   };
+
+  // Dropdown options include active entries + currently selected (when editing older/inactive records)
+  const companyOptions = useMemo(() => {
+    if (!companyId || activeCompanies.some((c) => c.id === companyId)) return activeCompanies;
+    const extra = companies.find((c) => c.id === companyId);
+    return extra ? [extra, ...activeCompanies] : activeCompanies;
+  }, [activeCompanies, companies, companyId]);
+
+  const clientOptions = useMemo(() => {
+    if (!clientId || activeClients.some((c) => c.id === clientId)) return activeClients;
+    const extra = clients.find((c) => c.id === clientId);
+    return extra ? [extra, ...activeClients] : activeClients;
+  }, [activeClients, clients, clientId]);
+
+  const projectOptions = useMemo(() => {
+    if (!projectId || activeProjects.some((p) => p.id === projectId)) return activeProjects;
+    const extra = costCenters.find((p) => p.id === projectId);
+    return extra ? [extra, ...activeProjects] : activeProjects;
+  }, [activeProjects, costCenters, projectId]);
+
+  const accountOptions = useMemo(() => {
+    if (!accountId || activeAccounts.some((a) => a.id === accountId)) return activeAccounts;
+    const extra = accounts.find((a) => a.id === accountId);
+    return extra ? [extra, ...activeAccounts] : activeAccounts;
+  }, [activeAccounts, accounts, accountId]);
 
   return (
     <div className="space-y-5">
@@ -257,7 +432,7 @@ export const CODPrestamosView: React.FC = () => {
             ${fmt(summary.totalDebt)}
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            Préstamos + Créditos vigentes por liquidar
+            Préstamos + Créditos activos por liquidar
           </div>
         </div>
 
@@ -270,7 +445,7 @@ export const CODPrestamosView: React.FC = () => {
             ${fmt(summary.loansDebt)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            Saldo pendiente en préstamos por obra/cliente
+            Saldo pendiente en préstamos activos
           </div>
         </div>
 
@@ -303,44 +478,65 @@ export const CODPrestamosView: React.FC = () => {
         </div>
       </div>
 
-      {/* Registration Form */}
+      {/* Registration / Edit Form */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4"
+        className={`bg-white border rounded-2xl p-5 shadow-2xs space-y-4 ${
+          editingId ? 'border-amber-400 ring-2 ring-amber-100' : 'border-slate-200'
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
-            <PlusCircle className="w-4 h-4 text-[#0B2545]" />
+            {editingId ? (
+              <Edit3 className="w-4 h-4 text-amber-600" />
+            ) : (
+              <PlusCircle className="w-4 h-4 text-[#0B2545]" />
+            )}
             <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide">
-              Registrar Préstamo o Tarjeta / Crédito Bancario
+              {editingId
+                ? 'Editar Préstamo / Tarjeta Bancaria'
+                : 'Registrar Préstamo o Tarjeta / Crédito Bancario'}
             </h2>
           </div>
 
-          <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-            <button
-              type="button"
-              onClick={() => setKind('prestamo')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer ${
-                kind === 'prestamo'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <HandCoins className="w-3.5 h-3.5" />
-              <span>Préstamo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setKind('credito_bancario')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer ${
-                kind === 'credito_bancario'
-                  ? 'bg-indigo-700 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Tarjeta / Crédito Bancario</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() => setKind('prestamo')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer ${
+                  kind === 'prestamo'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <HandCoins className="w-3.5 h-3.5" />
+                <span>Préstamo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setKind('credito_bancario')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer ${
+                  kind === 'credito_bancario'
+                    ? 'bg-indigo-700 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>Tarjeta / Crédito Bancario</span>
+              </button>
+            </div>
+
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancelar Edición</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -432,9 +628,10 @@ export const CODPrestamosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
               <option value="">-- General / Sin obra --</option>
-              {costCenters.map((p) => (
+              {projectOptions.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
+                  {p.isActive === false ? ' (Inactivo)' : ''}
                 </option>
               ))}
             </select>
@@ -451,9 +648,10 @@ export const CODPrestamosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
               <option value="">-- Sin cliente específico --</option>
-              {clients.map((c) => (
+              {clientOptions.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
+                  {c.isActive === false ? ' (Inactivo)' : ''}
                 </option>
               ))}
             </select>
@@ -470,9 +668,13 @@ export const CODPrestamosView: React.FC = () => {
               onChange={(e) => setCompanyId(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
-              {companies.map((c) => (
+              {companyOptions.length === 0 && (
+                <option value="">-- Da de alta una S.A. en Catálogos --</option>
+              )}
+              {companyOptions.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
+                  {c.isActive === false ? ' (Inactiva)' : ''}
                 </option>
               ))}
             </select>
@@ -489,9 +691,10 @@ export const CODPrestamosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
               <option value="">-- Sin cuenta vinculada --</option>
-              {accounts.map((a) => (
+              {accountOptions.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
+                  {a.isActive === false ? ' (Inactiva)' : ''}
                 </option>
               ))}
             </select>
@@ -513,6 +716,22 @@ export const CODPrestamosView: React.FC = () => {
             />
           </div>
 
+          {editingId && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Monto Ya Abonado (MXN)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={paidAmountInput}
+                onChange={(e) => setPaidAmountInput(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono font-bold bg-emerald-50 border border-emerald-300 rounded-xl focus:outline-hidden focus:border-emerald-500"
+              />
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               Fecha Límite / Vencimiento
@@ -525,7 +744,7 @@ export const CODPrestamosView: React.FC = () => {
             />
           </div>
 
-          <div className={kind === 'credito_bancario' ? 'lg:col-span-2' : 'lg:col-span-1'}>
+          <div className={kind === 'credito_bancario' && !editingId ? 'lg:col-span-2' : 'lg:col-span-1'}>
             <label className="block text-xs font-bold text-slate-700 mb-1">Notas / Condiciones</label>
             <input
               type="text"
@@ -545,7 +764,9 @@ export const CODPrestamosView: React.FC = () => {
             </div>
           ) : (
             <span className="text-[11px] text-slate-500">
-              {isAdmin
+              {editingId
+                ? 'Editando registro existente · Los cambios se guardan directamente en Supabase.'
+                : isAdmin
                 ? 'También puedes registrar préstamos y créditos bancarios directo desde Egresos para sincronización automática.'
                 : 'Al enviar, el Admin recibirá una notificación automática para autorizar esta solicitud.'}
             </span>
@@ -553,11 +774,18 @@ export const CODPrestamosView: React.FC = () => {
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
+            disabled={companyOptions.length === 0}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
           >
-            <PlusCircle className="w-4 h-4 text-amber-400" />
+            {editingId ? (
+              <Save className="w-4 h-4 text-amber-400" />
+            ) : (
+              <PlusCircle className="w-4 h-4 text-amber-400" />
+            )}
             <span>
-              {isAdmin
+              {editingId
+                ? 'Guardar Cambios'
+                : isAdmin
                 ? kind === 'prestamo'
                   ? 'Registrar Préstamo'
                   : 'Registrar Tarjeta / Crédito'
@@ -569,11 +797,12 @@ export const CODPrestamosView: React.FC = () => {
 
       {/* Loans & Credit Cards Table with Advanced Multi-Criteria Search */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-black text-[#0B2545] uppercase tracking-wide">
               CONTROL DE PRÉSTAMOS Y CRÉDITOS ({filteredLoans.length})
             </h2>
+
             <div className="inline-flex bg-white border border-slate-200 rounded-lg p-0.5 text-[11px]">
               {(
                 [
@@ -596,15 +825,49 @@ export const CODPrestamosView: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            <div className="inline-flex bg-white border border-slate-200 rounded-lg p-0.5 text-[11px]">
+              {(
+                [
+                  { id: 'ALL', label: 'Todos' },
+                  { id: 'active', label: 'Activos' },
+                  { id: 'inactive', label: 'Inactivos' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setActiveFilter(st.id)}
+                  className={`px-2.5 py-1 rounded-md font-bold cursor-pointer ${
+                    activeFilter === st.id
+                      ? 'bg-slate-900 text-amber-400'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold rounded-lg cursor-pointer self-start"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+            <button
+              type="button"
+              onClick={() => exportTableToExcel(buildExportConfig())}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTableToPDF(buildExportConfig())}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>PDF</span>
+            </button>
+          </div>
         </div>
 
         <AdvancedFilterBar
@@ -634,216 +897,257 @@ export const CODPrestamosView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filteredLoans.map((row) => (
-                <React.Fragment key={row.id}>
-                  <tr className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
-                          row.kind === 'prestamo'
-                            ? 'bg-blue-50 text-blue-800 border border-blue-200'
-                            : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
-                        }`}
-                      >
-                        {row.kind === 'prestamo' ? (
-                          <HandCoins className="w-3 h-3" />
-                        ) : (
-                          <CreditCard className="w-3 h-3" />
+              {filteredLoans.map((row) => {
+                const isAct = row.isActive !== false;
+                return (
+                  <React.Fragment key={row.id}>
+                    <tr className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                            row.kind === 'prestamo'
+                              ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                              : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                          }`}
+                        >
+                          {row.kind === 'prestamo' ? (
+                            <HandCoins className="w-3 h-3" />
+                          ) : (
+                            <CreditCard className="w-3 h-3" />
+                          )}
+                          {row.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito'}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`font-bold text-slate-900 ${!isAct ? 'line-through' : ''}`}>
+                            {row.title}
+                          </span>
+                          {!isAct && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700">
+                              Inactivo
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {row.institution}
+                          {row.cardLast4 ? ` · Tarjeta *${row.cardLast4}` : ''}
+                          {row.sourceExpenseId ? ' · Sincronizado desde Egresos' : ''}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
+                        <div>{row.date}</div>
+                        {row.dueDate && (
+                          <div className="text-[10px] text-slate-400">Vence: {row.dueDate}</div>
                         )}
-                        {row.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito'}
-                      </span>
-                    </td>
+                      </td>
 
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-slate-900">{row.title}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {row.institution}
-                        {row.cardLast4 ? ` · Tarjeta *${row.cardLast4}` : ''}
-                        {row.sourceExpenseId ? ' · Sincronizado desde Egresos' : ''}
-                      </div>
-                    </td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-amber-800">
+                          {row.projectName || 'General'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {row.clientName || 'Sin cliente asignado'}
+                        </div>
+                      </td>
 
-                    <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
-                      <div>{row.date}</div>
-                      {row.dueDate && (
-                        <div className="text-[10px] text-slate-400">Vence: {row.dueDate}</div>
-                      )}
-                    </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-800">{row.companyName}</div>
+                        <div className="text-[11px] text-slate-500">{row.accountName || '—'}</div>
+                      </td>
 
-                    <td className="py-3 px-3">
-                      <div className="font-semibold text-amber-800">
-                        {row.projectName || 'General'}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {row.clientName || 'Sin cliente asignado'}
-                      </div>
-                    </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
+                        ${fmt(row.originalAmount)}
+                      </td>
 
-                    <td className="py-3 px-3">
-                      <div className="font-medium text-slate-800">{row.companyName}</div>
-                      <div className="text-[11px] text-slate-500">{row.accountName || '—'}</div>
-                    </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                        ${fmt(row.paidAmount)}
+                      </td>
 
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
-                      ${fmt(row.originalAmount)}
-                    </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-black text-[#0B2545] bg-slate-50/70">
+                        ${fmt(row.remainingAmount)}
+                      </td>
 
-                    <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700">
-                      ${fmt(row.paidAmount)}
-                    </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        {row.status === 'activo' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                            Vigente
+                          </span>
+                        )}
+                        {row.status === 'liquidado' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Liquidado
+                          </span>
+                        )}
+                        {row.status === 'pendiente_autorizacion' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200 text-[10px] font-bold">
+                            <Clock className="w-3 h-3" />
+                            Por Autorizar
+                          </span>
+                        )}
+                        {row.status === 'rechazado' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                            <XCircle className="w-3 h-3" />
+                            Rechazado
+                          </span>
+                        )}
+                      </td>
 
-                    <td className="py-3 px-3 text-right font-mono tabular-nums font-black text-[#0B2545] bg-slate-50/70">
-                      ${fmt(row.remainingAmount)}
-                    </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {row.status === 'pendiente_autorizacion' && isAdmin && isAct && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => approveLoanDirect(row.id)}
+                                title="Autorizar solicitud"
+                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                              >
+                                Autorizar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => rejectLoanDirect(row.id)}
+                                title="Rechazar solicitud"
+                                className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                              >
+                                Rechazar
+                              </button>
+                            </>
+                          )}
 
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
-                      {row.status === 'activo' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                          Vigente
-                        </span>
-                      )}
-                      {row.status === 'liquidado' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                          <CheckCircle2 className="w-3 h-3" />
-                          Liquidado
-                        </span>
-                      )}
-                      {row.status === 'pendiente_autorizacion' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 text-orange-800 border border-orange-200 text-[10px] font-bold">
-                          <Clock className="w-3 h-3" />
-                          Por Autorizar
-                        </span>
-                      )}
-                      {row.status === 'rechazado' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
-                          <XCircle className="w-3 h-3" />
-                          Rechazado
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        {row.status === 'pendiente_autorizacion' && isAdmin && (
-                          <>
+                          {row.status === 'activo' && row.remainingAmount > 0 && isAct && (
                             <button
                               type="button"
-                              onClick={() => approveLoanDirect(row.id)}
-                              title="Autorizar solicitud"
-                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                              onClick={() => {
+                                setPayingLoanId(payingLoanId === row.id ? null : row.id);
+                                setPaymentAmount(String(row.remainingAmount));
+                                setPaymentDeductAccountId(row.accountId || '');
+                              }}
+                              className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold rounded-lg cursor-pointer"
                             >
-                              Autorizar
+                              + Abonar
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => rejectLoanDirect(row.id)}
-                              title="Rechazar solicitud"
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
-                            >
-                              Rechazar
-                            </button>
-                          </>
-                        )}
+                          )}
 
-                        {row.status === 'activo' && row.remainingAmount > 0 && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setPayingLoanId(payingLoanId === row.id ? null : row.id);
-                              setPaymentAmount(String(row.remainingAmount));
-                              setPaymentDeductAccountId(row.accountId || '');
-                            }}
-                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                            onClick={() => setViewingLoan(row)}
+                            title="Ver ficha y exportar"
+                            className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
                           >
-                            + Abonar
+                            <Eye className="w-3.5 h-3.5" />
                           </button>
-                        )}
 
-                        {isAdmin && (
                           <button
                             type="button"
-                            onClick={() => deleteLoanCredit(row.id)}
+                            onClick={() => handleStartEdit(row)}
+                            title="Editar préstamo / tarjeta"
+                            className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleLoanCreditActive(row.id)}
+                            title={isAct ? 'Desactivar registro' : 'Reactivar registro'}
+                            className={`p-1.5 rounded-lg cursor-pointer ${
+                              isAct
+                                ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                : 'text-emerald-600 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeletingLoan(row)}
                             title="Eliminar registro"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-
-                  {payingLoanId === row.id && (
-                    <tr className="bg-amber-50/70">
-                      <td colSpan={10} className="px-4 py-3">
-                        <div className="flex flex-wrap items-end gap-3">
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                              Monto del Abono (Pendiente: ${fmt(row.remainingAmount)})
-                            </label>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              value={paymentAmount}
-                              onChange={(e) => setPaymentAmount(e.target.value)}
-                              className="w-36 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-amber-400 rounded-lg"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                              Descontar de Cuenta Bancaria (Opcional)
-                            </label>
-                            <select
-                              value={paymentDeductAccountId}
-                              onChange={(e) => setPaymentDeductAccountId(e.target.value)}
-                              className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg cursor-pointer"
-                            >
-                              <option value="">-- Solo registrar abono sin descontar banco --</option>
-                              {accounts.map((a) => (
-                                <option key={a.id} value={a.id}>
-                                  {a.name} (Saldo ${fmt(a.currentBalance)})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="flex-1 min-w-[180px]">
-                            <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                              Nota / Referencia
-                            </label>
-                            <input
-                              type="text"
-                              value={paymentNotes}
-                              onChange={(e) => setPaymentNotes(e.target.value)}
-                              placeholder="Ej. Parcialidad 2 / Pago mensual tarjeta"
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
-                            />
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmPayment(row)}
-                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer"
-                            >
-                              Aplicar Abono
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPayingLoanId(null)}
-                              className="p-1.5 bg-white border border-slate-300 text-slate-600 rounded-lg cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
                         </div>
                       </td>
                     </tr>
-                  )}
-                </React.Fragment>
-              ))}
+
+                    {payingLoanId === row.id && (
+                      <tr className="bg-amber-50/70">
+                        <td colSpan={10} className="px-4 py-3">
+                          <div className="flex flex-wrap items-end gap-3">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                Monto del Abono (Pendiente: ${fmt(row.remainingAmount)})
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                value={paymentAmount}
+                                onChange={(e) => setPaymentAmount(e.target.value)}
+                                className="w-36 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-amber-400 rounded-lg"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                Descontar de Cuenta Bancaria (Opcional)
+                              </label>
+                              <select
+                                value={paymentDeductAccountId}
+                                onChange={(e) => setPaymentDeductAccountId(e.target.value)}
+                                className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg cursor-pointer"
+                              >
+                                <option value="">-- Solo registrar abono sin descontar banco --</option>
+                                {activeAccounts.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.name} (Saldo ${fmt(a.currentBalance)})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex-1 min-w-[180px]">
+                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                Nota / Referencia
+                              </label>
+                              <input
+                                type="text"
+                                value={paymentNotes}
+                                onChange={(e) => setPaymentNotes(e.target.value)}
+                                placeholder="Ej. Parcialidad 2 / Pago mensual tarjeta"
+                                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmPayment(row)}
+                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                              >
+                                Aplicar Abono
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPayingLoanId(null)}
+                                className="p-1.5 bg-white border border-slate-300 text-slate-600 rounded-lg cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
               {filteredLoans.length === 0 && (
                 <tr>
                   <td colSpan={10} className="py-8 text-center text-slate-400">
@@ -855,6 +1159,69 @@ export const CODPrestamosView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Record Detail Modal */}
+      {viewingLoan && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setViewingLoan(null)}
+          title={
+            viewingLoan.kind === 'prestamo'
+              ? 'Ficha de Préstamo'
+              : 'Ficha de Tarjeta / Crédito Bancario'
+          }
+          subtitle={viewingLoan.title}
+          filename={`CDO_Prestamo_${viewingLoan.id}`}
+          isActive={viewingLoan.isActive !== false}
+          extraBadge={statusLabel(viewingLoan.status)}
+          fields={[
+            {
+              label: 'Tipo',
+              value: viewingLoan.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito Bancario',
+            },
+            { label: 'Banco / Acreedor', value: viewingLoan.institution },
+            { label: 'Tarjeta (4 dígitos)', value: viewingLoan.cardLast4 ? `*${viewingLoan.cardLast4}` : '—' },
+            { label: 'Fecha de Solicitud', value: viewingLoan.date },
+            { label: 'Fecha de Vencimiento', value: viewingLoan.dueDate || '—' },
+            { label: 'Sociedad Anónima (S.A.)', value: viewingLoan.companyName },
+            { label: 'Proyecto / Obra', value: viewingLoan.projectName || 'General' },
+            { label: 'Cliente Asociado', value: viewingLoan.clientName || '—' },
+            { label: 'Cuenta Bancaria', value: viewingLoan.accountName || '—' },
+            { label: 'Monto Original', value: `$${fmt(viewingLoan.originalAmount)}`, highlight: true },
+            { label: 'Total Abonado', value: `$${fmt(viewingLoan.paidAmount)}` },
+            { label: 'Saldo Pendiente', value: `$${fmt(viewingLoan.remainingAmount)}`, highlight: true },
+            { label: 'Solicitado Por', value: viewingLoan.requestedByName || '—' },
+            {
+              label: 'Origen',
+              value: viewingLoan.sourceExpenseId ? 'Sincronizado desde Egresos' : 'Registro directo',
+            },
+          ]}
+          notes={viewingLoan.notes}
+          onEdit={() => handleStartEdit(viewingLoan)}
+          onToggleActive={() => toggleLoanCreditActive(viewingLoan.id)}
+          onDelete={() => setDeletingLoan(viewingLoan)}
+        />
+      )}
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(deletingLoan)}
+        title="¿Eliminar préstamo / crédito?"
+        description={
+          deletingLoan
+            ? `Se eliminará permanentemente "${deletingLoan.title}" (${deletingLoan.institution}) por $${fmt(deletingLoan.originalAmount)} de Supabase.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        onConfirm={() => {
+          if (deletingLoan) {
+            deleteLoanCredit(deletingLoan.id);
+            if (editingId === deletingLoan.id) resetForm();
+          }
+          setDeletingLoan(null);
+        }}
+        onCancel={() => setDeletingLoan(null)}
+      />
     </div>
   );
 };

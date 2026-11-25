@@ -1,5 +1,19 @@
-import React, { useState } from 'react';
-import { useCOD } from '../../context/CODContext';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  useCOD,
+  CODClient,
+  CODCostCenter,
+  CODAccountComputed,
+  CODCompany,
+  CODConceptItem,
+} from '../../context/CODContext';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import {
+  exportTableToExcel,
+  exportTableToPDF,
+  RecordDetailField,
+} from '../../lib/exportUtils';
 import {
   Users,
   HardHat,
@@ -11,16 +25,38 @@ import {
   Trash2,
   Check,
   X,
-  RotateCcw,
   Eraser,
   Banknote,
-  AlertTriangle,
+  Eye,
+  Power,
+  FileSpreadsheet,
+  FileText,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
   n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 type CatalogTab = 'clientes' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos';
+
+interface DetailPayload {
+  title: string;
+  subtitle: string;
+  filename: string;
+  isActive: boolean;
+  extraBadge?: string;
+  fields: RecordDetailField[];
+  onEdit: () => void;
+  onToggleActive: () => void;
+  onDelete: () => void;
+}
+
+interface DeletePayload {
+  title: string;
+  description: string;
+  onConfirm: () => void;
+}
 
 export const CODCatalogosView: React.FC = () => {
   const {
@@ -32,27 +68,44 @@ export const CODCatalogosView: React.FC = () => {
     concepts,
     addClient,
     updateClient,
+    toggleClientActive,
     deleteClient,
     addCostCenter,
     updateCostCenter,
+    toggleCostCenterActive,
     deleteCostCenter,
     addAccount,
     updateAccount,
+    toggleAccountActive,
     deleteAccount,
     addCompany,
     updateCompany,
+    toggleCompanyActive,
     deleteCompany,
     addConcept,
+    updateConcept,
+    toggleConceptActive,
     deleteConcept,
     clearMovementsToZero,
     clearAllToZero,
-    resetCODData,
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
+
+  const activeCompanies = useMemo(
+    () => companies.filter((c) => c.isActive !== false),
+    [companies]
+  );
+  const activeClients = useMemo(
+    () => clients.filter((c) => c.isActive !== false),
+    [clients]
+  );
+
   const [activeTab, setActiveTabState] = useState<CatalogTab>(() => {
     try {
-      const saved = localStorage.getItem('pc_cdo_catalog_tab') || sessionStorage.getItem('pc_cdo_catalog_tab');
+      const saved =
+        localStorage.getItem('pc_cdo_catalog_tab') ||
+        sessionStorage.getItem('pc_cdo_catalog_tab');
       if (
         saved === 'clientes' ||
         saved === 'proyectos' ||
@@ -67,6 +120,7 @@ export const CODCatalogosView: React.FC = () => {
     }
     return 'clientes';
   });
+
   const setActiveTab = (tab: CatalogTab) => {
     setActiveTabState(tab);
     try {
@@ -76,7 +130,15 @@ export const CODCatalogosView: React.FC = () => {
       // ignore
     }
   };
-  const [confirmAction, setConfirmAction] = useState<'movements' | 'all' | null>(null);
+
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
+  const [confirmReset, setConfirmReset] = useState<'movements' | 'all' | null>(null);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [banner, setBanner] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+
+  // Modals
+  const [detailModal, setDetailModal] = useState<DetailPayload | null>(null);
+  const [deleteModal, setDeleteModal] = useState<DeletePayload | null>(null);
 
   // Client form state
   const [clientName, setClientName] = useState('');
@@ -87,8 +149,8 @@ export const CODCatalogosView: React.FC = () => {
 
   // Project form state
   const [projName, setProjName] = useState('');
-  const [projClientId, setProjClientId] = useState(clients[0]?.id || '');
-  const [projCompanyId, setProjCompanyId] = useState(companies[0]?.id || '');
+  const [projClientId, setProjClientId] = useState(activeClients[0]?.id || '');
+  const [projCompanyId, setProjCompanyId] = useState(activeCompanies[0]?.id || '');
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
   const [editProjData, setEditProjData] = useState({ name: '', clientId: '', companyId: '' });
 
@@ -96,7 +158,7 @@ export const CODCatalogosView: React.FC = () => {
   const [accName, setAccName] = useState('');
   const [accNumber, setAccNumber] = useState('');
   const [accType, setAccType] = useState<'banco' | 'efectivo'>('banco');
-  const [accCompanyId, setAccCompanyId] = useState(companies[0]?.id || '');
+  const [accCompanyId, setAccCompanyId] = useState(activeCompanies[0]?.id || '');
   const [accInitial, setAccInitial] = useState('0');
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [editAccData, setEditAccData] = useState({
@@ -116,6 +178,73 @@ export const CODCatalogosView: React.FC = () => {
   // Concept form state
   const [conceptName, setConceptName] = useState('');
   const [conceptKind, setConceptKind] = useState<'ingreso' | 'egreso'>('ingreso');
+  const [editingConceptId, setEditingConceptId] = useState<string | null>(null);
+  const [editConceptData, setEditConceptData] = useState<{
+    name: string;
+    kind: 'ingreso' | 'egreso';
+  }>({ name: '', kind: 'ingreso' });
+
+  // Sync default selects when Supabase hydrates
+  useEffect(() => {
+    if (!projCompanyId && activeCompanies[0]?.id) {
+      setProjCompanyId(activeCompanies[0].id);
+    }
+    if (!accCompanyId && activeCompanies[0]?.id) {
+      setAccCompanyId(activeCompanies[0].id);
+    }
+  }, [activeCompanies, projCompanyId, accCompanyId]);
+
+  const matchesStatus = (isActive?: boolean) => {
+    const act = isActive !== false;
+    if (activeFilter === 'active') return act;
+    if (activeFilter === 'inactive') return !act;
+    return true;
+  };
+
+  const filteredClients = useMemo(
+    () => clients.filter((c) => matchesStatus(c.isActive)),
+    [clients, activeFilter]
+  );
+  const filteredProjects = useMemo(
+    () => costCenters.filter((p) => matchesStatus(p.isActive)),
+    [costCenters, activeFilter]
+  );
+  const filteredAccounts = useMemo(
+    () => accounts.filter((a) => matchesStatus(a.isActive)),
+    [accounts, activeFilter]
+  );
+  const filteredCompanies = useMemo(
+    () => companies.filter((co) => matchesStatus(co.isActive)),
+    [companies, activeFilter]
+  );
+  const filteredConcepts = useMemo(
+    () => concepts.filter((c) => matchesStatus(c.isActive)),
+    [concepts, activeFilter]
+  );
+
+  const handleConfirmReset = async () => {
+    if (!confirmReset) return;
+    setResetLoading(true);
+    setBanner(null);
+    const res =
+      confirmReset === 'movements' ? await clearMovementsToZero() : await clearAllToZero();
+    setResetLoading(false);
+    setConfirmReset(null);
+    if (res.ok) {
+      setBanner({
+        type: 'ok',
+        text:
+          confirmReset === 'movements'
+            ? 'Todos los ingresos, egresos, préstamos, notificaciones y saldos iniciales fueron vaciados a $0.00 en Supabase y caché local.'
+            : 'Todos los datos de muestra fueron eliminados definitivamente de Supabase y del navegador. Ya puedes capturar tus registros reales desde cero.',
+      });
+    } else {
+      setBanner({
+        type: 'error',
+        text: `No se pudo completar el borrado en Supabase: ${res.error}`,
+      });
+    }
+  };
 
   const handleAddClient = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,7 +258,11 @@ export const CODCatalogosView: React.FC = () => {
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!projName.trim()) return;
-    addCostCenter(projName, projCompanyId || companies[0]?.id || '', projClientId || undefined);
+    addCostCenter(
+      projName,
+      projCompanyId || activeCompanies[0]?.id || companies[0]?.id || '',
+      projClientId || undefined
+    );
     setProjName('');
   };
 
@@ -141,7 +274,7 @@ export const CODCatalogosView: React.FC = () => {
       name: accName,
       accountNumber: accNumber,
       type: accType,
-      companyId: accCompanyId || companies[0]?.id || '',
+      companyId: accCompanyId || activeCompanies[0]?.id || companies[0]?.id || '',
       initialBalance: Number.isFinite(initVal) ? initVal : 0,
     });
     setAccName('');
@@ -164,7 +297,273 @@ export const CODCatalogosView: React.FC = () => {
     setConceptName('');
   };
 
-  const tabs: { id: CatalogTab; label: string; count: number; icon: React.FC<{ className?: string }> }[] = [
+  // Detail modal helpers
+  const openClientDetail = (cli: CODClient) => {
+    setDetailModal({
+      title: 'Ficha de Cliente',
+      subtitle: cli.name,
+      filename: `CDO_Cliente_${cli.id}`,
+      isActive: cli.isActive !== false,
+      fields: [
+        { label: 'Nombre / Razón Social', value: cli.name, highlight: true },
+        { label: 'RFC', value: cli.rfc || '—' },
+        { label: 'Contacto', value: cli.contact || '—' },
+        { label: 'Estado', value: cli.isActive !== false ? 'Activo' : 'Inactivo' },
+      ],
+      onEdit: () => {
+        setEditingClientId(cli.id);
+        setEditClientData({
+          name: cli.name,
+          rfc: cli.rfc || '',
+          contact: cli.contact || '',
+        });
+      },
+      onToggleActive: () => toggleClientActive(cli.id),
+      onDelete: () =>
+        setDeleteModal({
+          title: '¿Eliminar cliente?',
+          description: `Se eliminará permanentemente el cliente "${cli.name}" de Supabase.`,
+          onConfirm: () => deleteClient(cli.id),
+        }),
+    });
+  };
+
+  const openProjectDetail = (obra: CODCostCenter) => {
+    const coName = companies.find((c) => c.id === obra.companyId)?.name || '—';
+    setDetailModal({
+      title: 'Ficha de Proyecto / Obra',
+      subtitle: obra.name,
+      filename: `CDO_Proyecto_${obra.id}`,
+      isActive: obra.isActive !== false,
+      fields: [
+        { label: 'Proyecto / Obra', value: obra.name, highlight: true },
+        { label: 'Cliente Asignado', value: obra.clientName || 'Sin cliente' },
+        { label: 'S.A. Responsable', value: coName },
+        { label: 'Estado', value: obra.isActive !== false ? 'Activo' : 'Inactivo' },
+      ],
+      onEdit: () => {
+        setEditingProjId(obra.id);
+        setEditProjData({
+          name: obra.name,
+          clientId: obra.clientId || '',
+          companyId: obra.companyId,
+        });
+      },
+      onToggleActive: () => toggleCostCenterActive(obra.id),
+      onDelete: () =>
+        setDeleteModal({
+          title: '¿Eliminar proyecto / obra?',
+          description: `Se eliminará permanentemente el proyecto "${obra.name}" de Supabase.`,
+          onConfirm: () => deleteCostCenter(obra.id),
+        }),
+    });
+  };
+
+  const openAccountDetail = (acc: CODAccountComputed) => {
+    setDetailModal({
+      title: 'Ficha de Cuenta Bancaria / Efectivo',
+      subtitle: acc.name,
+      filename: `CDO_Cuenta_${acc.id}`,
+      isActive: acc.isActive !== false,
+      extraBadge: acc.type === 'banco' ? 'Banco' : 'Efectivo / Caja',
+      fields: [
+        { label: 'Nombre de Cuenta', value: acc.name, highlight: true },
+        { label: 'No. Cuenta / CLABE', value: acc.accountNumber || '—' },
+        { label: 'Tipo', value: acc.type === 'banco' ? 'Banco' : 'Efectivo / Caja' },
+        { label: 'S.A. Asociada', value: acc.companyName },
+        { label: 'Saldo Inicial', value: `$${fmt(acc.initialBalance)}` },
+        { label: 'Total Ingresos', value: `$${fmt(acc.totalIncomes)}` },
+        { label: 'Total Egresos', value: `$${fmt(acc.totalExpenses)}` },
+        { label: 'Saldo Actual', value: `$${fmt(acc.currentBalance)}`, highlight: true },
+      ],
+      onEdit: () => {
+        setEditingAccId(acc.id);
+        setEditAccData({
+          name: acc.name,
+          accountNumber: acc.accountNumber || '',
+          type: acc.type,
+          companyId: acc.companyId,
+          initialBalance: String(acc.initialBalance),
+        });
+      },
+      onToggleActive: () => toggleAccountActive(acc.id),
+      onDelete: () =>
+        setDeleteModal({
+          title: '¿Eliminar cuenta bancaria?',
+          description: `Se eliminará permanentemente "${acc.name}" de Supabase.`,
+          onConfirm: () => deleteAccount(acc.id),
+        }),
+    });
+  };
+
+  const openCompanyDetail = (co: CODCompany) => {
+    setDetailModal({
+      title: 'Ficha de Sociedad Anónima (S.A.)',
+      subtitle: co.name,
+      filename: `CDO_Empresa_${co.id}`,
+      isActive: co.isActive !== false,
+      fields: [
+        { label: 'Razón Social / S.A.', value: co.name, highlight: true },
+        { label: 'Nombre Corto', value: co.shortName || co.name },
+        { label: 'RFC', value: co.rfc || '—' },
+        { label: 'Estado', value: co.isActive !== false ? 'Activa' : 'Inactiva' },
+      ],
+      onEdit: () => {
+        setEditingCompId(co.id);
+        setEditCompData({ name: co.name, rfc: co.rfc || '' });
+      },
+      onToggleActive: () => toggleCompanyActive(co.id),
+      onDelete: () =>
+        setDeleteModal({
+          title: '¿Eliminar Sociedad Anónima?',
+          description: `Se eliminará permanentemente "${co.name}" de Supabase.`,
+          onConfirm: () => deleteCompany(co.id),
+        }),
+    });
+  };
+
+  const openConceptDetail = (c: CODConceptItem) => {
+    setDetailModal({
+      title: 'Ficha de Concepto',
+      subtitle: c.name,
+      filename: `CDO_Concepto_${c.id}`,
+      isActive: c.isActive !== false,
+      extraBadge: c.kind === 'ingreso' ? 'Ingreso' : 'Egreso',
+      fields: [
+        { label: 'Nombre del Concepto', value: c.name, highlight: true },
+        { label: 'Tipo', value: c.kind === 'ingreso' ? 'Concepto de Ingreso' : 'Concepto de Egreso' },
+        { label: 'Estado', value: c.isActive !== false ? 'Activo' : 'Inactivo' },
+      ],
+      onEdit: () => {
+        setEditingConceptId(c.id);
+        setEditConceptData({ name: c.name, kind: c.kind });
+      },
+      onToggleActive: () => toggleConceptActive(c.id),
+      onDelete: () =>
+        setDeleteModal({
+          title: '¿Eliminar concepto?',
+          description: `Se eliminará permanentemente el concepto "${c.name}" de Supabase.`,
+          onConfirm: () => deleteConcept(c.id),
+        }),
+    });
+  };
+
+  // Export active tab
+  const handleExportCurrentTab = (format: 'excel' | 'pdf') => {
+    const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+    if (activeTab === 'clientes') {
+      fn({
+        filename: 'CDO_Catalogo_Clientes',
+        sheetName: 'Clientes',
+        title: 'Catálogo de Clientes',
+        subtitle: `${filteredClients.length} registro(s)`,
+        columns: [
+          { header: 'Cliente', key: 'name', width: 32 },
+          { header: 'RFC', key: 'rfc', width: 18 },
+          { header: 'Contacto', key: 'contact', width: 26 },
+          { header: 'Estado', key: 'status', width: 12 },
+        ],
+        rows: filteredClients.map((c) => ({
+          name: c.name,
+          rfc: c.rfc || '—',
+          contact: c.contact || '—',
+          status: c.isActive !== false ? 'Activo' : 'Inactivo',
+        })),
+      });
+    } else if (activeTab === 'proyectos') {
+      fn({
+        filename: 'CDO_Catalogo_Proyectos',
+        sheetName: 'Proyectos',
+        title: 'Catálogo de Proyectos y Obras',
+        subtitle: `${filteredProjects.length} registro(s)`,
+        columns: [
+          { header: 'Proyecto / Obra', key: 'name', width: 32 },
+          { header: 'Cliente', key: 'client', width: 24 },
+          { header: 'S.A. Asociada', key: 'company', width: 24 },
+          { header: 'Estado', key: 'status', width: 12 },
+        ],
+        rows: filteredProjects.map((p) => ({
+          name: p.name,
+          client: p.clientName || '—',
+          company: companies.find((c) => c.id === p.companyId)?.name || '—',
+          status: p.isActive !== false ? 'Activo' : 'Inactivo',
+        })),
+      });
+    } else if (activeTab === 'bancos') {
+      const activeAccs = filteredAccounts.filter((a) => a.isActive !== false);
+      fn({
+        filename: 'CDO_Catalogo_Cuentas',
+        sheetName: 'Bancos y Cuentas',
+        title: 'Catálogo de Bancos y Cuentas',
+        subtitle: `${filteredAccounts.length} cuenta(s)`,
+        orientation: 'landscape',
+        columns: [
+          { header: 'Banco / Cuenta', key: 'name', width: 26 },
+          { header: 'No. Cuenta', key: 'accountNumber', width: 16 },
+          { header: 'Tipo', key: 'type', width: 12 },
+          { header: 'S.A. Asociada', key: 'company', width: 22 },
+          { header: 'Saldo Inicial', key: 'initialBalance', format: 'currency', width: 16 },
+          { header: 'Saldo Actual', key: 'currentBalance', format: 'currency', width: 16 },
+          { header: 'Estado', key: 'status', width: 12 },
+        ],
+        rows: filteredAccounts.map((a) => ({
+          name: a.name,
+          accountNumber: a.accountNumber || '—',
+          type: a.type === 'banco' ? 'Banco' : 'Efectivo',
+          company: a.companyName,
+          initialBalance: a.initialBalance,
+          currentBalance: a.currentBalance,
+          status: a.isActive !== false ? 'Activa' : 'Inactiva',
+        })),
+        summaryRow: {
+          name: 'TOTALES (ACTIVAS)',
+          initialBalance: activeAccs.reduce((s, a) => s + a.initialBalance, 0),
+          currentBalance: activeAccs.reduce((s, a) => s + a.currentBalance, 0),
+        },
+      });
+    } else if (activeTab === 'empresas') {
+      fn({
+        filename: 'CDO_Catalogo_Empresas_SA',
+        sheetName: 'Empresas SA',
+        title: 'Catálogo de Sociedades Anónimas (S.A.)',
+        subtitle: `${filteredCompanies.length} empresa(s)`,
+        columns: [
+          { header: 'Sociedad Anónima', key: 'name', width: 32 },
+          { header: 'RFC', key: 'rfc', width: 18 },
+          { header: 'Estado', key: 'status', width: 12 },
+        ],
+        rows: filteredCompanies.map((co) => ({
+          name: co.name,
+          rfc: co.rfc || '—',
+          status: co.isActive !== false ? 'Activa' : 'Inactiva',
+        })),
+      });
+    } else {
+      fn({
+        filename: 'CDO_Catalogo_Conceptos',
+        sheetName: 'Conceptos',
+        title: 'Catálogo de Conceptos (Ingresos y Egresos)',
+        subtitle: `${filteredConcepts.length} concepto(s)`,
+        columns: [
+          { header: 'Concepto', key: 'name', width: 34 },
+          { header: 'Tipo', key: 'kind', width: 14 },
+          { header: 'Estado', key: 'status', width: 12 },
+        ],
+        rows: filteredConcepts.map((c) => ({
+          name: c.name,
+          kind: c.kind === 'ingreso' ? 'Ingreso' : 'Egreso',
+          status: c.isActive !== false ? 'Activo' : 'Inactivo',
+        })),
+      });
+    }
+  };
+
+  const tabs: {
+    id: CatalogTab;
+    label: string;
+    count: number;
+    icon: React.FC<{ className?: string }>;
+  }[] = [
     { id: 'clientes', label: 'Clientes', count: clients.length, icon: Users },
     { id: 'proyectos', label: 'Proyectos / Obras', count: costCenters.length, icon: HardHat },
     { id: 'bancos', label: 'Bancos y Cuentas', count: accounts.length, icon: Landmark },
@@ -181,14 +580,15 @@ export const CODCatalogosView: React.FC = () => {
             Catálogos y Control Total
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Administra libremente tus Clientes, Proyectos, Cuentas Bancarias (8 o más), Sociedades Anónimas y Conceptos
+            Administra libremente tus Clientes, Proyectos, Cuentas Bancarias, Sociedades Anónimas y Conceptos · Sincronizado con Supabase
           </p>
         </div>
 
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setConfirmAction('movements')}
+              type="button"
+              onClick={() => setConfirmReset('movements')}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
             >
               <Eraser className="w-3.5 h-3.5" />
@@ -196,90 +596,117 @@ export const CODCatalogosView: React.FC = () => {
             </button>
 
             <button
-              onClick={() => setConfirmAction('all')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              type="button"
+              onClick={() => setConfirmReset('all')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-2xs"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Iniciar Todo en Cero</span>
-            </button>
-
-            <button
-              onClick={resetCODData}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-              <span>Restablecer Ejemplo</span>
+              <span>Borrar Datos de Muestra (Todo en Cero)</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Confirmation Bar for Destructive Zero Reset */}
-      {isAdmin && confirmAction && (
-        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 text-xs text-amber-950">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">
-                {confirmAction === 'movements'
-                  ? '¿Vaciar todos los ingresos, egresos y saldos iniciales a $0.00?'
-                  : '¿Limpiar todo el sistema para iniciar desde cero?'}
-              </p>
-              <p className="text-[11px] text-amber-800 mt-0.5">
-                {confirmAction === 'movements'
-                  ? 'Tus catálogos de Clientes, Proyectos, Cuentas Bancarias y S.A. se mantendrán intactos.'
-                  : 'Se eliminarán los registros de ejemplo y quedará listo para que captures tus propias cuentas, clientes y proyectos.'}
-              </p>
-            </div>
+      {/* Operation Feedback Banner */}
+      {banner && (
+        <div
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-semibold ${
+            banner.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{banner.text}</span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => {
-                if (confirmAction === 'movements') clearMovementsToZero();
-                else clearAllToZero();
-                setConfirmAction(null);
-              }}
-              className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl cursor-pointer"
-            >
-              Confirmar
-            </button>
-            <button
-              onClick={() => setConfirmAction(null)}
-              className="px-3.5 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
-            >
-              Cancelar
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const isActive = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                isActive
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${isActive ? 'text-amber-400' : 'text-slate-500'}`} />
-              <span>{t.label}</span>
-              <span
-                className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${
-                  isActive ? 'bg-amber-400/20 text-amber-300' : 'bg-slate-100 text-slate-600'
+      {/* Sub-navigation Tabs + Status Filter + Export */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const isTabActive = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  isTabActive
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {t.count}
-              </span>
-            </button>
-          );
-        })}
+                <Icon className={`w-4 h-4 ${isTabActive ? 'text-amber-400' : 'text-slate-500'}`} />
+                <span>{t.label}</span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-md ${
+                    isTabActive ? 'bg-amber-400/20 text-amber-300' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 text-[11px]">
+            {(
+              [
+                { id: 'ALL', label: 'Todos' },
+                { id: 'active', label: 'Activos' },
+                { id: 'inactive', label: 'Inactivos' },
+              ] as const
+            ).map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setActiveFilter(st.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                  activeFilter === st.id
+                    ? 'bg-slate-900 text-amber-400'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleExportCurrentTab('excel')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleExportCurrentTab('pdf')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>PDF</span>
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: CLIENTES */}
@@ -334,113 +761,173 @@ export const CODCatalogosView: React.FC = () => {
           </form>
 
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#0B2545] text-white">
-                  <th className="py-3 px-4 text-left font-bold">Cliente</th>
-                  <th className="py-3 px-4 text-left font-bold">RFC</th>
-                  <th className="py-3 px-4 text-left font-bold">Contacto</th>
-                  <th className="py-3 px-4 text-center font-bold w-24">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {clients.map((cli) => {
-                  const isEditing = editingClientId === cli.id;
-                  return (
-                    <tr key={cli.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-bold text-slate-900">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editClientData.name}
-                            onChange={(e) => setEditClientData({ ...editClientData, name: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                          />
-                        ) : (
-                          cli.name
-                        )}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editClientData.rfc}
-                            onChange={(e) => setEditClientData({ ...editClientData, rfc: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
-                          />
-                        ) : (
-                          cli.rfc || '—'
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editClientData.contact}
-                            onChange={(e) => setEditClientData({ ...editClientData, contact: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                          />
-                        ) : (
-                          cli.contact || '—'
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <div className="inline-flex items-center gap-1">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#0B2545] text-white">
+                    <th className="py-3 px-4 text-left font-bold">Cliente</th>
+                    <th className="py-3 px-4 text-left font-bold">RFC</th>
+                    <th className="py-3 px-4 text-left font-bold">Contacto</th>
+                    <th className="py-3 px-4 text-center font-bold">Estado</th>
+                    <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredClients.map((cli) => {
+                    const isEditing = editingClientId === cli.id;
+                    const isAct = cli.isActive !== false;
+                    return (
+                      <tr
+                        key={cli.id}
+                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                      >
+                        <td className="py-3 px-4 font-bold text-slate-900">
                           {isEditing ? (
-                            <>
-                              <button
-                                onClick={() => {
-                                  if (editClientData.name.trim()) updateClient(cli.id, editClientData);
-                                  setEditingClientId(null);
-                                }}
-                                className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => setEditingClientId(null)}
-                                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <input
+                              type="text"
+                              value={editClientData.name}
+                              onChange={(e) =>
+                                setEditClientData({ ...editClientData, name: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
                           ) : (
-                            <>
-                              <button
-                                onClick={() => {
-                                  setEditingClientId(cli.id);
-                                  setEditClientData({
-                                    name: cli.name,
-                                    rfc: cli.rfc || '',
-                                    contact: cli.contact || '',
-                                  });
-                                }}
-                                className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => deleteClient(cli.id)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <span className={!isAct ? 'line-through' : ''}>{cli.name}</span>
                           )}
-                        </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editClientData.rfc}
+                              onChange={(e) =>
+                                setEditClientData({ ...editClientData, rfc: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
+                            />
+                          ) : (
+                            cli.rfc || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editClientData.contact}
+                              onChange={(e) =>
+                                setEditClientData({ ...editClientData, contact: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
+                          ) : (
+                            cli.contact || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isAct ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <div className="inline-flex items-center gap-1">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editClientData.name.trim()) {
+                                      updateClient(cli.id, editClientData);
+                                    }
+                                    setEditingClientId(null);
+                                  }}
+                                  className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                  title="Guardar"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingClientId(null)}
+                                  className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openClientDetail(cli)}
+                                  title="Ver ficha y exportar"
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingClientId(cli.id);
+                                    setEditClientData({
+                                      name: cli.name,
+                                      rfc: cli.rfc || '',
+                                      contact: cli.contact || '',
+                                    });
+                                  }}
+                                  title="Editar"
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleClientActive(cli.id)}
+                                  title={isAct ? 'Desactivar cliente' : 'Reactivar cliente'}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar cliente?',
+                                      description: `Se eliminará permanentemente el cliente "${cli.name}" de Supabase.`,
+                                      onConfirm: () => deleteClient(cli.id),
+                                    })
+                                  }
+                                  title="Eliminar cliente"
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredClients.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No hay clientes registrados con este filtro. Agrega el primero arriba.
                       </td>
                     </tr>
-                  );
-                })}
-                {clients.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-400">
-                      No hay clientes registrados. Agrega el primero arriba.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -473,7 +960,7 @@ export const CODCatalogosView: React.FC = () => {
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
               >
                 <option value="">-- Sin cliente específico --</option>
-                {clients.map((c) => (
+                {activeClients.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -484,11 +971,15 @@ export const CODCatalogosView: React.FC = () => {
               <div className="flex-1">
                 <label className="block text-xs font-bold text-slate-700 mb-1">S.A. Responsable *</label>
                 <select
+                  required
                   value={projCompanyId}
                   onChange={(e) => setProjCompanyId(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
-                  {companies.map((c) => (
+                  {activeCompanies.length === 0 && (
+                    <option value="">-- Crea una S.A. primero --</option>
+                  )}
+                  {activeCompanies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
@@ -497,7 +988,8 @@ export const CODCatalogosView: React.FC = () => {
               </div>
               <button
                 type="submit"
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
+                disabled={activeCompanies.length === 0}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                 <span>Agregar</span>
@@ -506,136 +998,194 @@ export const CODCatalogosView: React.FC = () => {
           </form>
 
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#0B2545] text-white">
-                  <th className="py-3 px-4 text-left font-bold">Proyecto / Obra</th>
-                  <th className="py-3 px-4 text-left font-bold">Cliente</th>
-                  <th className="py-3 px-4 text-left font-bold">S.A. Asociada</th>
-                  <th className="py-3 px-4 text-center font-bold w-24">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {costCenters.map((obra) => {
-                  const isEditing = editingProjId === obra.id;
-                  const coName = companies.find((c) => c.id === obra.companyId)?.name || '—';
-                  return (
-                    <tr key={obra.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-bold text-slate-900">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editProjData.name}
-                            onChange={(e) => setEditProjData({ ...editProjData, name: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                          />
-                        ) : (
-                          obra.name
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">
-                        {isEditing ? (
-                          <select
-                            value={editProjData.clientId}
-                            onChange={(e) => setEditProjData({ ...editProjData, clientId: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                          >
-                            <option value="">-- Sin cliente --</option>
-                            {clients.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          obra.clientName || '—'
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">
-                        {isEditing ? (
-                          <select
-                            value={editProjData.companyId}
-                            onChange={(e) => setEditProjData({ ...editProjData, companyId: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                          >
-                            {companies.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          coName
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <div className="inline-flex items-center gap-1">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#0B2545] text-white">
+                    <th className="py-3 px-4 text-left font-bold">Proyecto / Obra</th>
+                    <th className="py-3 px-4 text-left font-bold">Cliente</th>
+                    <th className="py-3 px-4 text-left font-bold">S.A. Asociada</th>
+                    <th className="py-3 px-4 text-center font-bold">Estado</th>
+                    <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredProjects.map((obra) => {
+                    const isEditing = editingProjId === obra.id;
+                    const isAct = obra.isActive !== false;
+                    const coName = companies.find((c) => c.id === obra.companyId)?.name || '—';
+                    return (
+                      <tr
+                        key={obra.id}
+                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                      >
+                        <td className="py-3 px-4 font-bold text-slate-900">
                           {isEditing ? (
-                            <>
-                              <button
-                                onClick={() => {
-                                  if (editProjData.name.trim()) {
-                                    updateCostCenter(obra.id, {
-                                      name: editProjData.name.trim(),
-                                      clientId: editProjData.clientId || undefined,
-                                      companyId: editProjData.companyId,
-                                    });
-                                  }
-                                  setEditingProjId(null);
-                                }}
-                                className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => setEditingProjId(null)}
-                                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <input
+                              type="text"
+                              value={editProjData.name}
+                              onChange={(e) =>
+                                setEditProjData({ ...editProjData, name: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
                           ) : (
-                            <>
-                              <button
-                                onClick={() => {
-                                  setEditingProjId(obra.id);
-                                  setEditProjData({
-                                    name: obra.name,
-                                    clientId: obra.clientId || '',
-                                    companyId: obra.companyId,
-                                  });
-                                }}
-                                className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => deleteCostCenter(obra.id)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <span className={!isAct ? 'line-through' : ''}>{obra.name}</span>
                           )}
-                        </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">
+                          {isEditing ? (
+                            <select
+                              value={editProjData.clientId}
+                              onChange={(e) =>
+                                setEditProjData({ ...editProjData, clientId: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            >
+                              <option value="">-- Sin cliente --</option>
+                              {clients.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            obra.clientName || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">
+                          {isEditing ? (
+                            <select
+                              value={editProjData.companyId}
+                              onChange={(e) =>
+                                setEditProjData({ ...editProjData, companyId: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            >
+                              {companies.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            coName
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isAct ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <div className="inline-flex items-center gap-1">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editProjData.name.trim()) {
+                                      updateCostCenter(obra.id, {
+                                        name: editProjData.name.trim(),
+                                        clientId: editProjData.clientId || undefined,
+                                        companyId: editProjData.companyId,
+                                      });
+                                    }
+                                    setEditingProjId(null);
+                                  }}
+                                  className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                  title="Guardar"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingProjId(null)}
+                                  className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openProjectDetail(obra)}
+                                  title="Ver ficha y exportar"
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingProjId(obra.id);
+                                    setEditProjData({
+                                      name: obra.name,
+                                      clientId: obra.clientId || '',
+                                      companyId: obra.companyId,
+                                    });
+                                  }}
+                                  title="Editar"
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleCostCenterActive(obra.id)}
+                                  title={isAct ? 'Desactivar proyecto' : 'Reactivar proyecto'}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar proyecto / obra?',
+                                      description: `Se eliminará permanentemente el proyecto "${obra.name}" de Supabase.`,
+                                      onConfirm: () => deleteCostCenter(obra.id),
+                                    })
+                                  }
+                                  title="Eliminar proyecto"
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredProjects.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No hay proyectos registrados con este filtro. Agrega el primero arriba.
                       </td>
                     </tr>
-                  );
-                })}
-                {costCenters.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-400">
-                      No hay proyectos registrados. Agrega el primero arriba.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* TAB 3: BANCOS Y CUENTAS (Soporta 8+ cuentas bancarias o efectivo) */}
+      {/* TAB 3: BANCOS Y CUENTAS */}
       {activeTab === 'bancos' && (
         <div className="space-y-4">
           <form
@@ -679,11 +1229,15 @@ export const CODCatalogosView: React.FC = () => {
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">S.A. Asociada *</label>
               <select
+                required
                 value={accCompanyId}
                 onChange={(e) => setAccCompanyId(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
               >
-                {companies.map((c) => (
+                {activeCompanies.length === 0 && (
+                  <option value="">-- Crea una S.A. primero --</option>
+                )}
+                {activeCompanies.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -705,7 +1259,8 @@ export const CODCatalogosView: React.FC = () => {
               </div>
               <button
                 type="submit"
-                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1 h-[34px] self-end"
+                disabled={activeCompanies.length === 0}
+                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1 h-[34px] self-end"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                 <span>Alta</span>
@@ -724,20 +1279,27 @@ export const CODCatalogosView: React.FC = () => {
                     <th className="py-3 px-4 text-left font-bold">S.A. Asociada</th>
                     <th className="py-3 px-4 text-right font-bold">Saldo Inicial</th>
                     <th className="py-3 px-4 text-right font-bold">Saldo Actual</th>
-                    <th className="py-3 px-4 text-center font-bold w-24">Acciones</th>
+                    <th className="py-3 px-3 text-center font-bold">Estado</th>
+                    <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {accounts.map((acc) => {
+                  {filteredAccounts.map((acc) => {
                     const isEditing = editingAccId === acc.id;
+                    const isAct = acc.isActive !== false;
                     return (
-                      <tr key={acc.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={acc.id}
+                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                      >
                         <td className="py-3 px-4 font-bold text-slate-900">
                           {isEditing ? (
                             <input
                               type="text"
                               value={editAccData.name}
-                              onChange={(e) => setEditAccData({ ...editAccData, name: e.target.value })}
+                              onChange={(e) =>
+                                setEditAccData({ ...editAccData, name: e.target.value })
+                              }
                               className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             />
                           ) : (
@@ -747,7 +1309,7 @@ export const CODCatalogosView: React.FC = () => {
                               ) : (
                                 <Banknote className="w-3.5 h-3.5 text-emerald-700" />
                               )}
-                              <span>{acc.name}</span>
+                              <span className={!isAct ? 'line-through' : ''}>{acc.name}</span>
                             </div>
                           )}
                         </td>
@@ -756,7 +1318,9 @@ export const CODCatalogosView: React.FC = () => {
                             <input
                               type="text"
                               value={editAccData.accountNumber}
-                              onChange={(e) => setEditAccData({ ...editAccData, accountNumber: e.target.value })}
+                              onChange={(e) =>
+                                setEditAccData({ ...editAccData, accountNumber: e.target.value })
+                              }
                               className="w-24 px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
                             />
                           ) : (
@@ -767,7 +1331,12 @@ export const CODCatalogosView: React.FC = () => {
                           {isEditing ? (
                             <select
                               value={editAccData.type}
-                              onChange={(e) => setEditAccData({ ...editAccData, type: e.target.value as 'banco' | 'efectivo' })}
+                              onChange={(e) =>
+                                setEditAccData({
+                                  ...editAccData,
+                                  type: e.target.value as 'banco' | 'efectivo',
+                                })
+                              }
                               className="px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             >
                               <option value="banco">Banco</option>
@@ -783,7 +1352,9 @@ export const CODCatalogosView: React.FC = () => {
                           {isEditing ? (
                             <select
                               value={editAccData.companyId}
-                              onChange={(e) => setEditAccData({ ...editAccData, companyId: e.target.value })}
+                              onChange={(e) =>
+                                setEditAccData({ ...editAccData, companyId: e.target.value })
+                              }
                               className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             >
                               {companies.map((c) => (
@@ -803,7 +1374,9 @@ export const CODCatalogosView: React.FC = () => {
                               step="0.01"
                               min="0"
                               value={editAccData.initialBalance}
-                              onChange={(e) => setEditAccData({ ...editAccData, initialBalance: e.target.value })}
+                              onChange={(e) =>
+                                setEditAccData({ ...editAccData, initialBalance: e.target.value })
+                              }
                               className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
                             />
                           ) : (
@@ -813,11 +1386,23 @@ export const CODCatalogosView: React.FC = () => {
                         <td className="py-3 px-4 text-right font-mono tabular-nums font-black text-[#0B2545]">
                           ${fmt(acc.currentBalance)}
                         </td>
+                        <td className="py-3 px-3 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isAct ? 'Activa' : 'Inactiva'}
+                          </span>
+                        </td>
                         <td className="py-3 px-4 text-center">
                           <div className="inline-flex items-center gap-1">
                             {isEditing ? (
                               <>
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     const num = parseFloat(editAccData.initialBalance);
                                     updateAccount(acc.id, {
@@ -825,17 +1410,22 @@ export const CODCatalogosView: React.FC = () => {
                                       accountNumber: editAccData.accountNumber.trim() || undefined,
                                       type: editAccData.type,
                                       companyId: editAccData.companyId,
-                                      initialBalance: Number.isFinite(num) ? num : acc.initialBalance,
+                                      initialBalance: Number.isFinite(num)
+                                        ? num
+                                        : acc.initialBalance,
                                     });
                                     setEditingAccId(null);
                                   }}
                                   className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                  title="Guardar"
                                 >
                                   <Check className="w-3.5 h-3.5" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => setEditingAccId(null)}
                                   className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Cancelar"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
@@ -843,6 +1433,15 @@ export const CODCatalogosView: React.FC = () => {
                             ) : (
                               <>
                                 <button
+                                  type="button"
+                                  onClick={() => openAccountDetail(acc)}
+                                  title="Ver ficha y exportar"
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => {
                                     setEditingAccId(acc.id);
                                     setEditAccData({
@@ -853,15 +1452,34 @@ export const CODCatalogosView: React.FC = () => {
                                       initialBalance: String(acc.initialBalance),
                                     });
                                   }}
+                                  title="Editar"
                                   className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
-                                  onClick={() => deleteAccount(acc.id)}
-                                  disabled={accounts.length <= 1}
-                                  title={accounts.length <= 1 ? 'Debe existir al menos una cuenta' : 'Eliminar cuenta'}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-30"
+                                  type="button"
+                                  onClick={() => toggleAccountActive(acc.id)}
+                                  title={isAct ? 'Desactivar cuenta' : 'Reactivar cuenta'}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar cuenta bancaria?',
+                                      description: `Se eliminará permanentemente "${acc.name}" de Supabase.`,
+                                      onConfirm: () => deleteAccount(acc.id),
+                                    })
+                                  }
+                                  title="Eliminar cuenta"
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -872,6 +1490,13 @@ export const CODCatalogosView: React.FC = () => {
                       </tr>
                     );
                   })}
+                  {filteredAccounts.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-400">
+                        No hay cuentas bancarias registradas con este filtro. Da de alta la primera arriba.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -921,96 +1546,160 @@ export const CODCatalogosView: React.FC = () => {
           </form>
 
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#0B2545] text-white">
-                  <th className="py-3 px-4 text-left font-bold">Sociedad Anónima (Columna en Resumen)</th>
-                  <th className="py-3 px-4 text-left font-bold">RFC</th>
-                  <th className="py-3 px-4 text-center font-bold w-24">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {companies.map((co) => {
-                  const isEditing = editingCompId === co.id;
-                  return (
-                    <tr key={co.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-bold text-slate-900">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editCompData.name}
-                            onChange={(e) => setEditCompData({ ...editCompData, name: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                          />
-                        ) : (
-                          co.name
-                        )}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            value={editCompData.rfc}
-                            onChange={(e) => setEditCompData({ ...editCompData, rfc: e.target.value })}
-                            className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
-                          />
-                        ) : (
-                          co.rfc || '—'
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <div className="inline-flex items-center gap-1">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#0B2545] text-white">
+                    <th className="py-3 px-4 text-left font-bold">
+                      Sociedad Anónima (Columna en Resumen)
+                    </th>
+                    <th className="py-3 px-4 text-left font-bold">RFC</th>
+                    <th className="py-3 px-4 text-center font-bold">Estado</th>
+                    <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredCompanies.map((co) => {
+                    const isEditing = editingCompId === co.id;
+                    const isAct = co.isActive !== false;
+                    return (
+                      <tr
+                        key={co.id}
+                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                      >
+                        <td className="py-3 px-4 font-bold text-slate-900">
                           {isEditing ? (
-                            <>
-                              <button
-                                onClick={() => {
-                                  if (editCompData.name.trim()) {
-                                    updateCompany(co.id, {
-                                      name: editCompData.name.trim(),
-                                      shortName: editCompData.name.trim(),
-                                      rfc: editCompData.rfc.trim() || undefined,
-                                    });
-                                  }
-                                  setEditingCompId(null);
-                                }}
-                                className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => setEditingCompId(null)}
-                                className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <input
+                              type="text"
+                              value={editCompData.name}
+                              onChange={(e) =>
+                                setEditCompData({ ...editCompData, name: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
                           ) : (
-                            <>
-                              <button
-                                onClick={() => {
-                                  setEditingCompId(co.id);
-                                  setEditCompData({ name: co.name, rfc: co.rfc || '' });
-                                }}
-                                className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => deleteCompany(co.id)}
-                                disabled={companies.length <= 1}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-30"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                            <span className={!isAct ? 'line-through' : ''}>{co.name}</span>
                           )}
-                        </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editCompData.rfc}
+                              onChange={(e) =>
+                                setEditCompData({ ...editCompData, rfc: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
+                            />
+                          ) : (
+                            co.rfc || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isAct ? 'Activa' : 'Inactiva'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <div className="inline-flex items-center gap-1">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editCompData.name.trim()) {
+                                      updateCompany(co.id, {
+                                        name: editCompData.name.trim(),
+                                        shortName: editCompData.name.trim(),
+                                        rfc: editCompData.rfc.trim() || undefined,
+                                      });
+                                    }
+                                    setEditingCompId(null);
+                                  }}
+                                  className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                  title="Guardar"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCompId(null)}
+                                  className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openCompanyDetail(co)}
+                                  title="Ver ficha y exportar"
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingCompId(co.id);
+                                    setEditCompData({ name: co.name, rfc: co.rfc || '' });
+                                  }}
+                                  title="Editar"
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleCompanyActive(co.id)}
+                                  title={isAct ? 'Desactivar S.A.' : 'Reactivar S.A.'}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar Sociedad Anónima?',
+                                      description: `Se eliminará permanentemente "${co.name}" de Supabase.`,
+                                      onConfirm: () => deleteCompany(co.id),
+                                    })
+                                  }
+                                  title="Eliminar S.A."
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredCompanies.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-slate-400">
+                        No hay Sociedades Anónimas registradas con este filtro. Agrega la primera arriba.
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1055,26 +1744,152 @@ export const CODCatalogosView: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {(['ingreso', 'egreso'] as const).map((kind) => {
-              const list = concepts.filter((c) => c.kind === kind);
+              const list = filteredConcepts.filter((c) => c.kind === kind);
               return (
-                <div key={kind} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <div
+                  key={kind}
+                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs"
+                >
                   <div className="px-4 py-3 bg-[#0B2545] text-white text-xs font-bold uppercase tracking-wide">
                     {kind === 'ingreso' ? 'Conceptos de Ingresos' : 'Conceptos de Egresos'} ({list.length})
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {list.map((c) => (
-                      <div key={c.id} className="px-4 py-2.5 flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-800">{c.name}</span>
-                        <button
-                          onClick={() => deleteConcept(c.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                    {list.map((c) => {
+                      const isEditing = editingConceptId === c.id;
+                      const isAct = c.isActive !== false;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                            !isAct ? 'bg-slate-50/90 opacity-60' : ''
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          {isEditing ? (
+                            <div className="flex-1 flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={editConceptData.name}
+                                onChange={(e) =>
+                                  setEditConceptData({ ...editConceptData, name: e.target.value })
+                                }
+                                className="flex-1 px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                              />
+                              <select
+                                value={editConceptData.kind}
+                                onChange={(e) =>
+                                  setEditConceptData({
+                                    ...editConceptData,
+                                    kind: e.target.value as 'ingreso' | 'egreso',
+                                  })
+                                }
+                                className="px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                              >
+                                <option value="ingreso">Ingreso</option>
+                                <option value="egreso">Egreso</option>
+                              </select>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`font-semibold text-slate-800 truncate ${
+                                  !isAct ? 'line-through' : ''
+                                }`}
+                              >
+                                {c.name}
+                              </span>
+                              {!isAct && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700 shrink-0">
+                                  Inactivo
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="inline-flex items-center gap-1 shrink-0">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editConceptData.name.trim()) {
+                                      updateConcept(c.id, {
+                                        name: editConceptData.name.trim(),
+                                        kind: editConceptData.kind,
+                                      });
+                                    }
+                                    setEditingConceptId(null);
+                                  }}
+                                  className="p-1 text-emerald-700 hover:bg-emerald-50 rounded cursor-pointer"
+                                  title="Guardar"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingConceptId(null)}
+                                  className="p-1 text-slate-500 hover:bg-slate-100 rounded cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openConceptDetail(c)}
+                                  title="Ver ficha y exportar"
+                                  className="p-1 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingConceptId(c.id);
+                                    setEditConceptData({ name: c.name, kind: c.kind });
+                                  }}
+                                  title="Editar concepto"
+                                  className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleConceptActive(c.id)}
+                                  title={isAct ? 'Desactivar concepto' : 'Reactivar concepto'}
+                                  className={`p-1 rounded cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar concepto?',
+                                      description: `Se eliminará permanentemente el concepto "${c.name}" de Supabase.`,
+                                      onConfirm: () => deleteConcept(c.id),
+                                    })
+                                  }
+                                  title="Eliminar concepto"
+                                  className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                     {list.length === 0 && (
-                      <div className="py-6 text-center text-xs text-slate-400">Sin conceptos guardados.</div>
+                      <div className="py-6 text-center text-xs text-slate-400">
+                        Sin conceptos guardados con este filtro.
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1083,6 +1898,60 @@ export const CODCatalogosView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Detail Modal */}
+      {detailModal && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setDetailModal(null)}
+          title={detailModal.title}
+          subtitle={detailModal.subtitle}
+          filename={detailModal.filename}
+          isActive={detailModal.isActive}
+          extraBadge={detailModal.extraBadge}
+          fields={detailModal.fields}
+          onEdit={detailModal.onEdit}
+          onToggleActive={detailModal.onToggleActive}
+          onDelete={detailModal.onDelete}
+        />
+      )}
+
+      {/* Individual Delete Confirmation Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(deleteModal)}
+        title={deleteModal?.title || ''}
+        description={deleteModal?.description || ''}
+        confirmLabel="Sí, eliminar"
+        onConfirm={() => {
+          deleteModal?.onConfirm();
+          setDeleteModal(null);
+        }}
+        onCancel={() => setDeleteModal(null)}
+      />
+
+      {/* Global Reset Confirmation Modal */}
+      <ConfirmActionModal
+        isOpen={Boolean(confirmReset)}
+        title={
+          confirmReset === 'movements'
+            ? '¿Vaciar todos los movimientos a $0.00?'
+            : '¿Borrar TODOS los datos de muestra desde Supabase?'
+        }
+        description={
+          confirmReset === 'movements'
+            ? 'Se eliminarán todos los ingresos, egresos, préstamos, notificaciones y se reiniciarán los saldos iniciales de cuentas a $0.00 en Supabase. Tus catálogos (S.A., Bancos, Clientes, Proyectos, Conceptos) y usuarios permanecerán intactos.'
+            : 'Se borrarán permanentemente de Supabase y del navegador TODOS los registros de empresas, clientes, proyectos, cuentas, conceptos, ingresos, egresos, préstamos y notificaciones. Nunca volverán a cargarse datos de muestra. Tus usuarios y sesión actual se mantendrán intactos.'
+        }
+        confirmLabel={
+          confirmReset === 'movements'
+            ? 'Sí, vaciar movimientos'
+            : 'Sí, borrar todo en Supabase'
+        }
+        danger={true}
+        loading={resetLoading}
+        onConfirm={() => void handleConfirmReset()}
+        onCancel={() => setConfirmReset(null)}
+      />
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   useCOD,
   CODExpense,
@@ -11,6 +11,9 @@ import {
   INITIAL_ADVANCED_FILTER,
   matchesAdvancedFilter,
 } from '../../components/AdvancedFilterBar';
+import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
+import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
   PlusCircle,
   MessageSquare,
@@ -23,7 +26,6 @@ import {
   Sparkles,
   Plus,
   Edit3,
-  Download,
   X,
   HandCoins,
   CreditCard,
@@ -32,6 +34,10 @@ import {
   XCircle,
   ShieldCheck,
   Bell,
+  Eye,
+  Power,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -97,6 +103,7 @@ export const CODEgresosView: React.FC = () => {
     selectedCompanyFilter,
     addExpense,
     updateExpense,
+    toggleExpenseActive,
     deleteExpense,
     approveExpense,
     rejectExpense,
@@ -109,12 +116,12 @@ export const CODEgresosView: React.FC = () => {
   const isAdmin = currentUser?.role === 'admin';
 
   const expenseConcepts = useMemo(
-    () => concepts.filter((c) => c.kind === 'egreso'),
+    () => concepts.filter((c) => c.kind === 'egreso' && c.isActive !== false),
     [concepts]
   );
 
   const activeLoansForPayment = useMemo(
-    () => loansCredits.filter((l) => l.status === 'activo' && l.remainingAmount > 0),
+    () => loansCredits.filter((l) => l.isActive !== false && l.status === 'activo' && l.remainingAmount > 0),
     [loansCredits]
   );
 
@@ -123,10 +130,10 @@ export const CODEgresosView: React.FC = () => {
   const [expenseKind, setExpenseKind] = useState<ExpenseKind>('gasto');
   const [concept, setConcept] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [projectId, setProjectId] = useState(costCenters[0]?.id || '');
-  const [clientId, setClientId] = useState(costCenters[0]?.clientId || '');
-  const [companyId, setCompanyId] = useState(companies[0]?.id || '');
-  const [accountId, setAccountId] = useState(accounts[0]?.id || '');
+  const [projectId, setProjectId] = useState(costCenters.find((p) => p.isActive !== false)?.id || '');
+  const [clientId, setClientId] = useState(costCenters.find((p) => p.isActive !== false)?.clientId || '');
+  const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
+  const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [amountInput, setAmountInput] = useState('');
   const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva'>('sin_iva');
 
@@ -148,7 +155,39 @@ export const CODEgresosView: React.FC = () => {
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseApprovalStatus>('ALL');
   const [kindFilter, setKindFilter] = useState<'ALL' | ExpenseKind>('ALL');
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'pending'; text: string } | null>(null);
+  const [viewingExpense, setViewingExpense] = useState<CODExpense | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<CODExpense | null>(null);
+
+  const selectableCompanies = useMemo(
+    () => companies.filter((c) => c.isActive !== false || c.id === companyId),
+    [companies, companyId]
+  );
+  const selectableAccounts = useMemo(
+    () => accounts.filter((a) => a.isActive !== false || a.id === accountId),
+    [accounts, accountId]
+  );
+  const selectableClients = useMemo(
+    () => clients.filter((c) => c.isActive !== false || c.id === clientId),
+    [clients, clientId]
+  );
+  const selectableProjects = useMemo(
+    () => costCenters.filter((p) => p.isActive !== false || p.id === projectId),
+    [costCenters, projectId]
+  );
+
+  useEffect(() => {
+    if (!companyId && selectableCompanies.length > 0) setCompanyId(selectableCompanies[0].id);
+  }, [companyId, selectableCompanies]);
+
+  useEffect(() => {
+    if (!accountId && selectableAccounts.length > 0) setAccountId(selectableAccounts[0].id);
+  }, [accountId, selectableAccounts]);
+
+  useEffect(() => {
+    if (!projectId && selectableProjects.length > 0) setProjectId(selectableProjects[0].id);
+  }, [projectId, selectableProjects]);
 
   const parsedAmount = useMemo(() => {
     const val = parseFloat(amountInput);
@@ -347,6 +386,9 @@ export const CODEgresosView: React.FC = () => {
       if (kindFilter !== 'ALL' && item.expenseKind !== kindFilter) {
         return false;
       }
+      const isAct = item.isActive !== false;
+      if (activeFilter === 'active' && !isAct) return false;
+      if (activeFilter === 'inactive' && isAct) return false;
       const searchableText = [
         item.concept,
         item.projectName,
@@ -370,64 +412,76 @@ export const CODEgresosView: React.FC = () => {
         filter
       );
     });
-  }, [expenses, selectedCompanyFilter, statusFilter, kindFilter, filter]);
+  }, [expenses, selectedCompanyFilter, statusFilter, kindFilter, activeFilter, filter]);
 
   const totals = useMemo(() => {
-    return filteredExpenses.reduce(
-      (acc, e) => ({
-        subtotal: acc.subtotal + e.subtotal,
-        iva: acc.iva + e.iva,
-        total: acc.total + e.total,
-      }),
-      { subtotal: 0, iva: 0, total: 0 }
-    );
+    return filteredExpenses
+      .filter((e) => e.isActive !== false)
+      .reduce(
+        (acc, e) => ({
+          subtotal: acc.subtotal + e.subtotal,
+          iva: acc.iva + e.iva,
+          total: acc.total + e.total,
+          activeCount: acc.activeCount + 1,
+        }),
+        { subtotal: 0, iva: 0, total: 0, activeCount: 0 }
+      );
   }, [filteredExpenses]);
 
   const pendingCount = useMemo(
-    () => expenses.filter((e) => e.approvalStatus === 'pendiente').length,
+    () => expenses.filter((e) => e.isActive !== false && e.approvalStatus === 'pendiente').length,
     [expenses]
   );
 
-  const handleExportCSV = () => {
-    const headers = [
-      'No. Mov',
-      'Tipo',
-      'Concepto / Proveedor',
-      'Fecha',
-      'Obra',
-      'Cliente',
-      'S.A. Pagadora',
-      'Monto s/IVA',
-      'IVA (16%)',
-      'Total c/IVA',
-      'Cuenta Origen',
-      'Vía',
-      'Estatus',
-    ];
-    const rows = filteredExpenses.map((r) => [
-      r.movNumber,
-      `"${EXPENSE_KIND_LABELS[r.expenseKind]}"`,
-      `"${r.concept.replace(/"/g, '""')}"`,
-      r.date,
-      `"${r.projectName.replace(/"/g, '""')}"`,
-      `"${(r.clientName || '').replace(/"/g, '""')}"`,
-      `"${r.companyName}"`,
-      r.subtotal.toFixed(2),
-      r.iva.toFixed(2),
-      r.total.toFixed(2),
-      `"${r.accountName}"`,
-      r.capturedVia,
-      r.approvalStatus,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `CDO_Egresos_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const buildExportConfig = () => ({
+    filename: 'CDO_Egresos',
+    sheetName: 'Egresos',
+    title: 'Registro Centralizado de Egresos',
+    subtitle: `${filteredExpenses.length} movimientos listados (${totals.activeCount} activos)`,
+    kpis: [
+      { label: 'Egresos Activos', value: String(totals.activeCount) },
+      { label: 'Subtotal s/IVA', value: `$${fmt(totals.subtotal)}` },
+      { label: 'IVA (16%)', value: `$${fmt(totals.iva)}` },
+      { label: 'Total c/IVA', value: `$${fmt(totals.total)}` },
+    ],
+    columns: [
+      { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
+      { header: 'Fecha', key: 'date', width: 12 },
+      { header: 'Tipo', key: 'tipo', width: 16 },
+      { header: 'Concepto / Proveedor', key: 'concept', width: 28 },
+      { header: 'Obra', key: 'projectName', width: 20 },
+      { header: 'Cliente', key: 'clientName', width: 20 },
+      { header: 'S.A. Pagadora', key: 'companyName', width: 18 },
+      { header: 'Monto s/IVA', key: 'subtotal', format: 'currency' as const, width: 14 },
+      { header: 'IVA (16%)', key: 'iva', format: 'currency' as const, width: 13 },
+      { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 15 },
+      { header: 'Cuenta Origen', key: 'accountName', width: 16 },
+      { header: 'Autorización', key: 'approvalStatus', align: 'center' as const, width: 13 },
+      { header: 'Estado', key: 'estado', align: 'center' as const, width: 11 },
+    ],
+    rows: filteredExpenses.map((r) => ({
+      movNumber: r.movNumber,
+      date: r.date,
+      tipo: EXPENSE_KIND_LABELS[r.expenseKind],
+      concept: r.concept,
+      projectName: r.projectName,
+      clientName: r.clientName || '—',
+      companyName: r.companyName,
+      subtotal: r.subtotal,
+      iva: r.iva,
+      total: r.total,
+      accountName: r.accountName,
+      approvalStatus: r.approvalStatus,
+      estado: r.isActive === false ? 'Inactivo' : 'Activo',
+    })),
+    summaryRow: {
+      concept: `TOTALES ACTIVOS (${totals.activeCount})`,
+      subtotal: totals.subtotal,
+      iva: totals.iva,
+      total: totals.total,
+    },
+    orientation: 'landscape' as const,
+  });
 
   return (
     <div className="space-y-5">
@@ -800,8 +854,8 @@ export const CODEgresosView: React.FC = () => {
               onChange={(e) => handleProjectChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {costCenters.length === 0 && <option value="">-- Crea un proyecto primero --</option>}
-              {costCenters.map((obra) => (
+              {selectableProjects.length === 0 && <option value="">-- Crea un proyecto primero --</option>}
+              {selectableProjects.map((obra) => (
                 <option key={obra.id} value={obra.id}>
                   {obra.name}
                 </option>
@@ -829,7 +883,7 @@ export const CODEgresosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
               <option value="">-- Sin cliente específico --</option>
-              {clients.map((cli) => (
+              {selectableClients.map((cli) => (
                 <option key={cli.id} value={cli.id}>
                   {cli.name}
                 </option>
@@ -848,7 +902,8 @@ export const CODEgresosView: React.FC = () => {
               onChange={(e) => handleCompanyChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {companies.map((c) => (
+              {selectableCompanies.length === 0 && <option value="">-- Da de alta una S.A. en Catálogos --</option>}
+              {selectableCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -876,7 +931,8 @@ export const CODEgresosView: React.FC = () => {
               onChange={(e) => setAccountId(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {accounts.map((acc) => (
+              {selectableAccounts.length === 0 && <option value="">-- Da de alta una cuenta --</option>}
+              {selectableAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} {acc.accountNumber ? `(${acc.accountNumber})` : ''} · Saldo ${fmt(acc.currentBalance)}
                 </option>
@@ -982,13 +1038,24 @@ export const CODEgresosView: React.FC = () => {
               </span>
             )}
           </div>
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold rounded-lg cursor-pointer shrink-0 self-start"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Exportar CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={() => exportTableToExcel(buildExportConfig())}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Exportar Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTableToPDF(buildExportConfig())}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Exportar PDF</span>
+            </button>
+          </div>
         </div>
 
         {/* Multi-criteria search bar: Month, Day, Project, Client, Amount, Free text + Status & Kind */}
@@ -1022,6 +1089,16 @@ export const CODEgresosView: React.FC = () => {
                 <option value="credito_bancario">Crédito / Tarjeta</option>
                 <option value="abono_prestamo">Abono a Préstamo</option>
               </select>
+
+              <select
+                value={activeFilter}
+                onChange={(e) => setActiveFilter(e.target.value as 'ALL' | 'active' | 'inactive')}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+              >
+                <option value="ALL">Activos e Inactivos</option>
+                <option value="active">Solo Activos</option>
+                <option value="inactive">Solo Inactivos</option>
+              </select>
             </div>
           }
         />
@@ -1040,126 +1117,165 @@ export const CODEgresosView: React.FC = () => {
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Total c/IVA</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[120px]">Cuenta Origen</th>
                 <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Estatus</th>
-                <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Acción</th>
+                <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filteredExpenses.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
-                    {row.movNumber}
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-semibold text-slate-900">{row.concept}</div>
-                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                      <span
-                        className={`inline-block text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                          row.expenseKind === 'prestamo'
-                            ? 'bg-blue-50 text-blue-800'
-                            : row.expenseKind === 'credito_bancario'
-                            ? 'bg-indigo-50 text-indigo-800'
-                            : row.expenseKind === 'abono_prestamo'
-                            ? 'bg-teal-50 text-teal-800'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {EXPENSE_KIND_LABELS[row.expenseKind]}
-                      </span>
-                      <span
-                        className={`inline-block text-[10px] font-semibold px-1.5 py-0.2 rounded ${
-                          row.capturedVia === 'WhatsApp OCR'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-50 text-slate-500'
-                        }`}
-                      >
-                        {row.capturedVia}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
-                    {row.date}
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-semibold text-amber-800">{row.projectName}</div>
-                    {row.clientName && (
-                      <div className="text-[10px] text-slate-500">{row.clientName}</div>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 text-slate-700 font-medium">{row.companyName}</td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
-                    ${fmt(row.subtotal)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
-                    ${fmt(row.iva)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
-                    ${fmt(row.total)}
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-slate-800">{row.accountName}</td>
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
-                    {row.approvalStatus === 'autorizado' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                        <CheckCircle2 className="w-3 h-3" />
-                        Autorizado
-                      </span>
-                    )}
-                    {row.approvalStatus === 'pendiente' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                        <Clock className="w-3 h-3" />
-                        Pendiente
-                      </span>
-                    )}
-                    {row.approvalStatus === 'rechazado' && (
-                      <span
-                        title={row.rejectionReason || 'Rechazado'}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold"
-                      >
-                        <XCircle className="w-3 h-3" />
-                        Rechazado
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1">
-                      {isAdmin && row.approvalStatus === 'pendiente' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => approveExpense(row.id)}
-                            title="Autorizar egreso y descontar de cuenta"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
-                          >
-                            <ShieldCheck className="w-3 h-3" />
-                            <span>Autorizar</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => rejectExpense(row.id)}
-                            title="Rechazar solicitud"
-                            className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
-                          >
-                            Rechazar
-                          </button>
-                        </>
+              {filteredExpenses.map((row) => {
+                const isAct = row.isActive !== false;
+                return (
+                  <tr
+                    key={row.id}
+                    className={`transition-colors ${
+                      isAct ? 'hover:bg-slate-50/80' : 'bg-slate-50/90 opacity-60'
+                    }`}
+                  >
+                    <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
+                      {row.movNumber}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`font-semibold ${isAct ? 'text-slate-900' : 'line-through text-slate-500'}`}>
+                          {row.concept}
+                        </span>
+                        {!isAct && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+                            Inactivo
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                        <span
+                          className={`inline-block text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                            row.expenseKind === 'prestamo'
+                              ? 'bg-blue-50 text-blue-800'
+                              : row.expenseKind === 'credito_bancario'
+                              ? 'bg-indigo-50 text-indigo-800'
+                              : row.expenseKind === 'abono_prestamo'
+                              ? 'bg-teal-50 text-teal-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {EXPENSE_KIND_LABELS[row.expenseKind]}
+                        </span>
+                        <span
+                          className={`inline-block text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                            row.capturedVia === 'WhatsApp OCR'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-50 text-slate-500'
+                          }`}
+                        >
+                          {row.capturedVia}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
+                      {row.date}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="font-semibold text-amber-800">{row.projectName}</div>
+                      {row.clientName && (
+                        <div className="text-[10px] text-slate-500">{row.clientName}</div>
                       )}
-                      <button
-                        onClick={() => handleStartEdit(row)}
-                        title="Editar egreso"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => deleteExpense(row.id)}
-                        title="Eliminar egreso"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-3 px-3 text-slate-700 font-medium">{row.companyName}</td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
+                      ${fmt(row.subtotal)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
+                      ${fmt(row.iva)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
+                      ${fmt(row.total)}
+                    </td>
+                    <td className="py-3 px-3 font-semibold text-slate-800">{row.accountName}</td>
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                      {row.approvalStatus === 'autorizado' && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Autorizado
+                        </span>
+                      )}
+                      {row.approvalStatus === 'pendiente' && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                          <Clock className="w-3 h-3" />
+                          Pendiente
+                        </span>
+                      )}
+                      {row.approvalStatus === 'rechazado' && (
+                        <span
+                          title={row.rejectionReason || 'Rechazado'}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold"
+                        >
+                          <XCircle className="w-3 h-3" />
+                          Rechazado
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        {isAdmin && isAct && row.approvalStatus === 'pendiente' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => approveExpense(row.id)}
+                              title="Autorizar egreso y descontar de cuenta"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                              <span>Autorizar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rejectExpense(row.id)}
+                              title="Rechazar solicitud"
+                              className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              Rechazar
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setViewingExpense(row)}
+                          title="Ver detalle / Exportar ficha"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(row)}
+                          title="Editar egreso"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleExpenseActive(row.id)}
+                          title={isAct ? 'Desactivar egreso' : 'Reactivar egreso'}
+                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            isAct
+                              ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                              : 'text-emerald-600 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(row)}
+                          title="Eliminar egreso"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {filteredExpenses.length === 0 && (
                 <tr>
                   <td colSpan={11} className="py-8 text-center text-slate-400 text-xs">
@@ -1171,7 +1287,7 @@ export const CODEgresosView: React.FC = () => {
             <tfoot>
               <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
                 <td colSpan={5} className="py-3 px-3 text-right uppercase text-[11px]">
-                  Totales filtrados ({filteredExpenses.length} movimientos)
+                  Totales Activos ({totals.activeCount} de {filteredExpenses.length})
                 </td>
                 <td className="py-3 px-3 text-right font-mono tabular-nums">
                   ${fmt(totals.subtotal)}
@@ -1188,6 +1304,56 @@ export const CODEgresosView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {viewingExpense && (
+        <RecordDetailModal
+          isOpen={true}
+          onClose={() => setViewingExpense(null)}
+          title={`Egreso #${viewingExpense.movNumber}`}
+          subtitle={viewingExpense.concept}
+          filename={`CDO_Egreso_${viewingExpense.movNumber}`}
+          isActive={viewingExpense.isActive !== false}
+          extraBadge={viewingExpense.approvalStatus.toUpperCase()}
+          fields={[
+            { label: 'No. Movimiento', value: `#${viewingExpense.movNumber}` },
+            { label: 'Fecha', value: viewingExpense.date },
+            { label: 'Clasificación', value: EXPENSE_KIND_LABELS[viewingExpense.expenseKind] },
+            { label: 'Vía de Captura', value: viewingExpense.capturedVia },
+            { label: 'Concepto / Proveedor', value: viewingExpense.concept },
+            { label: 'Obra / Proyecto', value: viewingExpense.projectName },
+            { label: 'Cliente Asociado', value: viewingExpense.clientName || 'Sin cliente' },
+            { label: 'Empresa S.A. Pagadora', value: viewingExpense.companyName },
+            { label: 'Cuenta de Origen', value: viewingExpense.accountName },
+            { label: 'Estatus Autorización', value: viewingExpense.approvalStatus },
+            { label: 'Solicitado por', value: viewingExpense.requestedByName || '—' },
+            { label: 'Revisado por', value: viewingExpense.reviewedByName || 'Pendiente' },
+            { label: 'Monto s/IVA', value: `$${fmt(viewingExpense.subtotal)}` },
+            { label: 'IVA (16%)', value: `$${fmt(viewingExpense.iva)}` },
+            { label: 'Total c/IVA', value: `$${fmt(viewingExpense.total)}`, highlight: true },
+          ]}
+          notes={viewingExpense.rejectionReason ? `Motivo de rechazo: ${viewingExpense.rejectionReason}` : undefined}
+          onEdit={() => handleStartEdit(viewingExpense)}
+          onToggleActive={() => toggleExpenseActive(viewingExpense.id)}
+          onDelete={() => setConfirmDelete(viewingExpense)}
+        />
+      )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDelete)}
+        title="Eliminar Egreso"
+        description={
+          confirmDelete
+            ? `¿Deseas eliminar permanentemente el Egreso #${confirmDelete.movNumber} ("${confirmDelete.concept}") por $${fmt(confirmDelete.total)} de Supabase?`
+            : ''
+        }
+        onConfirm={() => {
+          if (confirmDelete) {
+            deleteExpense(confirmDelete.id);
+            setConfirmDelete(null);
+          }
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };
