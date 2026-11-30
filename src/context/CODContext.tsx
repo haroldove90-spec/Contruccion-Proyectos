@@ -327,6 +327,8 @@ interface CODContextType {
   pendingApprovalsCount: number;
   selectedCompanyFilter: string;
   setSelectedCompanyFilter: (id: string) => void;
+  selectedProjectId: string | null;
+  setSelectedProjectId: (id: string | null) => void;
   lastSync: CODSyncBanner | null;
   clearLastSync: () => void;
 
@@ -456,6 +458,33 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return 'ALL';
     }
   });
+
+  const [selectedProjectId, setSelectedProjectIdState] = useState<string | null>(() => {
+    try {
+      return (
+        localStorage.getItem('pc_cdo_selected_project_id') ||
+        sessionStorage.getItem('pc_cdo_selected_project_id') ||
+        null
+      );
+    } catch {
+      return null;
+    }
+  });
+
+  const setSelectedProjectId = (id: string | null) => {
+    setSelectedProjectIdState(id);
+    try {
+      if (id) {
+        localStorage.setItem('pc_cdo_selected_project_id', id);
+        sessionStorage.setItem('pc_cdo_selected_project_id', id);
+      } else {
+        localStorage.removeItem('pc_cdo_selected_project_id');
+        sessionStorage.removeItem('pc_cdo_selected_project_id');
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const [users, setUsers] = useState<CDOUser[]>(() =>
     loadCODStored(STORAGE_KEYS.users, INITIAL_CDO_USERS)
@@ -2226,6 +2255,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pendingApprovalsCount,
         selectedCompanyFilter,
         setSelectedCompanyFilter,
+        selectedProjectId,
+        setSelectedProjectId,
         lastSync,
         clearLastSync: () => setLastSync(null),
         addIncome,

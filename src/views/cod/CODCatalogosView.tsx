@@ -7,6 +7,7 @@ import {
   CODCompany,
   CODConceptItem,
 } from '../../context/CODContext';
+import { useERP } from '../../context/ERPContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
@@ -33,6 +34,7 @@ import {
   FileText,
   CheckCircle2,
   AlertCircle,
+  FolderOpen,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -55,6 +57,9 @@ interface DetailPayload {
 interface DeletePayload {
   title: string;
   description: string;
+  warningNotice?: string;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
   onConfirm: () => void;
 }
 
@@ -66,6 +71,10 @@ export const CODCatalogosView: React.FC = () => {
     costCenters,
     accounts,
     concepts,
+    incomes,
+    expenses,
+    loansCredits,
+    setSelectedProjectId,
     addClient,
     updateClient,
     toggleClientActive,
@@ -89,6 +98,7 @@ export const CODCatalogosView: React.FC = () => {
     clearMovementsToZero,
     clearAllToZero,
   } = useCOD();
+  const { setActiveModule } = useERP();
 
   const isAdmin = currentUser?.role === 'admin';
 
@@ -297,6 +307,81 @@ export const CODCatalogosView: React.FC = () => {
     setConceptName('');
   };
 
+  const openProjectDossier = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    setActiveModule('cdo_proyectos');
+  };
+
+  const requestDeleteClient = (cli: CODClient) => {
+    const projCount = costCenters.filter((p) => p.clientId === cli.id).length;
+    const incCount = incomes.filter((i) => i.clientId === cli.id).length;
+    const expCount = expenses.filter((e) => e.clientId === cli.id).length;
+    const loanCount = loansCredits.filter((l) => l.clientId === cli.id).length;
+    const totalLinked = projCount + incCount + expCount + loanCount;
+
+    const parts = [
+      projCount > 0 ? `${projCount} proyecto(s)` : null,
+      incCount > 0 ? `${incCount} ingreso(s)` : null,
+      expCount > 0 ? `${expCount} egreso(s)` : null,
+      loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
+    ].filter(Boolean);
+
+    const isAct = cli.isActive !== false;
+
+    setDeleteModal({
+      title: `¿Eliminar cliente "${cli.name}"?`,
+      description: `Se eliminará permanentemente este cliente del catálogo en Supabase.`,
+      warningNotice:
+        totalLinked > 0
+          ? `ATENCIÓN: Este cliente tiene ${parts.join(', ')} ligados. Si lo borras, tus movimientos y saldos bancarios NO se eliminarán ni se descuadrarán y conservarán el nombre histórico del cliente, pero se perderá su vínculo al catálogo. Te recomendamos DESACTIVARLO en su lugar.`
+          : undefined,
+      secondaryActionLabel:
+        totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
+      onSecondaryAction:
+        totalLinked > 0 && isAct
+          ? () => {
+              toggleClientActive(cli.id);
+              setDeleteModal(null);
+            }
+          : undefined,
+      onConfirm: () => deleteClient(cli.id),
+    });
+  };
+
+  const requestDeleteProject = (obra: CODCostCenter) => {
+    const incCount = incomes.filter((i) => i.projectId === obra.id).length;
+    const expCount = expenses.filter((e) => e.projectId === obra.id).length;
+    const loanCount = loansCredits.filter((l) => l.projectId === obra.id).length;
+    const totalLinked = incCount + expCount + loanCount;
+
+    const parts = [
+      incCount > 0 ? `${incCount} ingreso(s)` : null,
+      expCount > 0 ? `${expCount} egreso(s)` : null,
+      loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
+    ].filter(Boolean);
+
+    const isAct = obra.isActive !== false;
+
+    setDeleteModal({
+      title: `¿Eliminar proyecto "${obra.name}"?`,
+      description: `Se eliminará permanentemente este proyecto del catálogo en Supabase.`,
+      warningNotice:
+        totalLinked > 0
+          ? `ATENCIÓN: Este proyecto tiene ${parts.join(', ')} registrados. Si lo borras, los movimientos y saldos bancarios NO se eliminarán ni se descuadrarán y conservarán el nombre histórico de la obra, pero ya no podrás abrir su expediente. Te recomendamos DESACTIVARLO en su lugar.`
+          : undefined,
+      secondaryActionLabel:
+        totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
+      onSecondaryAction:
+        totalLinked > 0 && isAct
+          ? () => {
+              toggleCostCenterActive(obra.id);
+              setDeleteModal(null);
+            }
+          : undefined,
+      onConfirm: () => deleteCostCenter(obra.id),
+    });
+  };
+
   // Detail modal helpers
   const openClientDetail = (cli: CODClient) => {
     setDetailModal({
@@ -319,12 +404,7 @@ export const CODCatalogosView: React.FC = () => {
         });
       },
       onToggleActive: () => toggleClientActive(cli.id),
-      onDelete: () =>
-        setDeleteModal({
-          title: '¿Eliminar cliente?',
-          description: `Se eliminará permanentemente el cliente "${cli.name}" de Supabase.`,
-          onConfirm: () => deleteClient(cli.id),
-        }),
+      onDelete: () => requestDeleteClient(cli),
     });
   };
 
@@ -350,12 +430,7 @@ export const CODCatalogosView: React.FC = () => {
         });
       },
       onToggleActive: () => toggleCostCenterActive(obra.id),
-      onDelete: () =>
-        setDeleteModal({
-          title: '¿Eliminar proyecto / obra?',
-          description: `Se eliminará permanentemente el proyecto "${obra.name}" de Supabase.`,
-          onConfirm: () => deleteCostCenter(obra.id),
-        }),
+      onDelete: () => requestDeleteProject(obra),
     });
   };
 
@@ -899,13 +974,7 @@ export const CODCatalogosView: React.FC = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar cliente?',
-                                      description: `Se eliminará permanentemente el cliente "${cli.name}" de Supabase.`,
-                                      onConfirm: () => deleteClient(cli.id),
-                                    })
-                                  }
+                                  onClick={() => requestDeleteClient(cli)}
                                   title="Eliminar cliente"
                                   className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                                 >
@@ -1030,7 +1099,16 @@ export const CODCatalogosView: React.FC = () => {
                               className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             />
                           ) : (
-                            <span className={!isAct ? 'line-through' : ''}>{obra.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => openProjectDossier(obra.id)}
+                              className={`text-left hover:text-amber-700 cursor-pointer ${
+                                !isAct ? 'line-through' : ''
+                              }`}
+                              title="Abrir expediente individual del proyecto"
+                            >
+                              {obra.name}
+                            </button>
                           )}
                         </td>
                         <td className="py-3 px-4 text-slate-700">
@@ -1117,8 +1195,17 @@ export const CODCatalogosView: React.FC = () => {
                               <>
                                 <button
                                   type="button"
+                                  onClick={() => openProjectDossier(obra.id)}
+                                  title="Abrir expediente completo del proyecto"
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[10px] font-bold rounded-lg cursor-pointer mr-1"
+                                >
+                                  <FolderOpen className="w-3 h-3" />
+                                  <span>Expediente</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => openProjectDetail(obra)}
-                                  title="Ver ficha y exportar"
+                                  title="Ver ficha rápida y exportar"
                                   className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
@@ -1152,13 +1239,7 @@ export const CODCatalogosView: React.FC = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar proyecto / obra?',
-                                      description: `Se eliminará permanentemente el proyecto "${obra.name}" de Supabase.`,
-                                      onConfirm: () => deleteCostCenter(obra.id),
-                                    })
-                                  }
+                                  onClick={() => requestDeleteProject(obra)}
                                   title="Eliminar proyecto"
                                   className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                                 >
@@ -1921,6 +2002,9 @@ export const CODCatalogosView: React.FC = () => {
         isOpen={Boolean(deleteModal)}
         title={deleteModal?.title || ''}
         description={deleteModal?.description || ''}
+        warningNotice={deleteModal?.warningNotice}
+        secondaryActionLabel={deleteModal?.secondaryActionLabel}
+        onSecondaryAction={deleteModal?.onSecondaryAction}
         confirmLabel="Sí, eliminar"
         onConfirm={() => {
           deleteModal?.onConfirm();

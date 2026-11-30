@@ -3,6 +3,7 @@ import { useERP } from '../context/ERPContext';
 import { useCOD } from '../context/CODContext';
 import {
   PieChart,
+  HardHat,
   TrendingUp,
   Receipt,
   Landmark,
@@ -31,6 +32,13 @@ const CDO_MODULES: CDOModuleItem[] = [
     sublabel: 'Ingresos, Egresos y Flujo por S.A.',
     icon: PieChart,
     badge: 'Global',
+  },
+  {
+    id: 'cdo_proyectos',
+    label: 'Proyectos',
+    sublabel: 'Expediente individual por Obra',
+    icon: HardHat,
+    badge: 'Obras',
   },
   {
     id: 'cdo_ingresos',

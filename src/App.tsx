@@ -12,6 +12,7 @@ import { DesktopSidebar } from './components/DesktopSidebar';
 import { MobileBottomBar } from './components/MobileBottomBar';
 
 import { CODResumenView } from './views/cod/CODResumenView';
+import { CODProyectosView } from './views/cod/CODProyectosView';
 import { CODIngresosView } from './views/cod/CODIngresosView';
 import { CODEgresosView } from './views/cod/CODEgresosView';
 import { CODBancosView } from './views/cod/CODBancosView';
@@ -22,6 +23,7 @@ import { CODPerfilView } from './views/cod/CODPerfilView';
 
 const CDO_TABS = [
   { id: 'cdo_resumen', label: 'RESUMEN' },
+  { id: 'cdo_proyectos', label: 'PROYECTOS' },
   { id: 'cdo_ingresos', label: 'INGRESOS' },
   { id: 'cdo_egresos', label: 'EGRESOS' },
   { id: 'cdo_bancos', label: 'CONTROL BANCARIO Y EFECTIVO' },
@@ -53,6 +55,8 @@ const DashboardContent: React.FC = () => {
 
   const renderCDOModule = () => {
     switch (activeModule) {
+      case 'cdo_proyectos':
+        return <CODProyectosView />;
       case 'cdo_ingresos':
         return <CODIngresosView />;
       case 'cdo_egresos':

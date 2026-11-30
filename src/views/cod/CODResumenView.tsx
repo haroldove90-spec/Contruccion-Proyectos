@@ -18,6 +18,7 @@ import {
   FileText,
   Eye,
   FolderPlus,
+  FolderOpen,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -34,6 +35,7 @@ export const CODResumenView: React.FC = () => {
     costCenters,
     pendingApprovalsCount,
     selectedCompanyFilter,
+    setSelectedProjectId,
   } = useCOD();
   const { setActiveModule } = useERP();
 
@@ -599,21 +601,33 @@ export const CODResumenView: React.FC = () => {
               </h3>
             </div>
             <button
-              onClick={() => setActiveModule('cdo_egresos')}
+              onClick={() => {
+                setSelectedProjectId(null);
+                setActiveModule('cdo_proyectos');
+              }}
               className="text-xs font-bold text-amber-700 hover:text-amber-800 cursor-pointer"
             >
-              Ir a Egresos →
+              Ver Proyectos →
             </button>
           </div>
           <div className="divide-y divide-slate-100">
             {costCenterSummary.map((row) => (
-              <div key={row.obra.id} className="px-4 py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 truncate">{row.obra.name}</div>
+              <div key={row.obra.id} className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedProjectId(row.obra.id);
+                    setActiveModule('cdo_proyectos');
+                  }}
+                  className="min-w-0 text-left cursor-pointer group"
+                >
+                  <div className="text-xs font-bold text-slate-900 group-hover:text-amber-700 truncate">
+                    {row.obra.name}
+                  </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     {row.companyName} · {row.count} {row.count === 1 ? 'egreso' : 'egresos'}
                   </div>
-                </div>
+                </button>
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="text-right font-mono tabular-nums">
                     <div className="text-sm font-black text-rose-700">${fmt(row.spent)}</div>
@@ -621,6 +635,18 @@ export const CODResumenView: React.FC = () => {
                       {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProjectId(row.obra.id);
+                      setActiveModule('cdo_proyectos');
+                    }}
+                    title="Abrir expediente completo del proyecto"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[10px] font-bold cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    <span>Expediente</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -642,7 +668,7 @@ export const CODResumenView: React.FC = () => {
                         ],
                       })
                     }
-                    title="Ver detalle de obra"
+                    title="Ver ficha rápida de obra"
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />

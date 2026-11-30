@@ -188,6 +188,7 @@ function readStored<T>(key: string, fallback: T): T {
 
 const VALID_MODULES = new Set([
   'cdo_resumen',
+  'cdo_proyectos',
   'cdo_ingresos',
   'cdo_egresos',
   'cdo_bancos',

@@ -3,6 +3,7 @@ import { useERP } from '../context/ERPContext';
 import { useCOD } from '../context/CODContext';
 import {
   PieChart,
+  HardHat,
   TrendingUp,
   Receipt,
   Landmark,
@@ -14,6 +15,7 @@ import {
 
 const CDO_MOBILE_TABS = [
   { id: 'cdo_resumen', label: 'Resumen', icon: PieChart },
+  { id: 'cdo_proyectos', label: 'Proyectos', icon: HardHat },
   { id: 'cdo_ingresos', label: 'Ingresos', icon: TrendingUp },
   { id: 'cdo_egresos', label: 'Egresos', icon: Receipt },
   { id: 'cdo_bancos', label: 'Bancos', icon: Landmark },

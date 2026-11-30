@@ -1,11 +1,14 @@
 import React from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, Power, X } from 'lucide-react';
 
 interface ConfirmActionModalProps {
   isOpen: boolean;
   title: string;
   description: string;
+  warningNotice?: string;
   confirmLabel?: string;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
   danger?: boolean;
   loading?: boolean;
   onConfirm: () => void;
@@ -16,7 +19,10 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   isOpen,
   title,
   description,
+  warningNotice,
   confirmLabel = 'Sí, eliminar',
+  secondaryActionLabel,
+  onSecondaryAction,
   danger = true,
   loading = false,
   onConfirm,
@@ -30,7 +36,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
       onClick={loading ? undefined : onCancel}
     >
       <div
-        className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 flex items-start gap-3">
@@ -44,6 +50,11 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           <div className="flex-1 min-w-0">
             <h3 className="text-sm font-black text-slate-900">{title}</h3>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">{description}</p>
+            {warningNotice && (
+              <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 leading-relaxed">
+                {warningNotice}
+              </div>
+            )}
           </div>
           {!loading && (
             <button
@@ -56,7 +67,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             disabled={loading}
@@ -65,6 +76,19 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           >
             Cancelar
           </button>
+
+          {secondaryActionLabel && onSecondaryAction && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onSecondaryAction}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>{secondaryActionLabel}</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={loading}
