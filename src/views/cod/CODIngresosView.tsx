@@ -135,18 +135,27 @@ export const CODIngresosView: React.FC = () => {
 
   const handleQuickAddSave = () => {
     if (!quickText.trim()) return;
+    const resolvedCompanyId = companyId || selectableCompanies[0]?.id || '';
     if (quickAdd === 'client') {
       const created = addClient(quickText);
       setClientId(created.id);
     } else if (quickAdd === 'project') {
-      const created = addCostCenter(quickText, companyId || companies[0]?.id || '', clientId || undefined);
+      if (!resolvedCompanyId) {
+        setFeedback('Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear un proyecto.');
+        return;
+      }
+      const created = addCostCenter(quickText, resolvedCompanyId, clientId || undefined);
       setProjectId(created.id);
     } else if (quickAdd === 'account') {
+      if (!resolvedCompanyId) {
+        setFeedback('Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear una cuenta.');
+        return;
+      }
       const initBal = parseFloat(quickInitialBal);
       const created = addAccount({
         name: quickText,
         type: 'banco',
-        companyId: companyId || companies[0]?.id || '',
+        companyId: resolvedCompanyId,
         initialBalance: Number.isFinite(initBal) ? initBal : 0,
       });
       setAccountId(created.id);
@@ -181,14 +190,16 @@ export const CODIngresosView: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!concept.trim() || numericSubtotal <= 0) return;
+    const resolvedCompanyId = companyId || selectableCompanies[0]?.id || '';
+    const resolvedAccountId = accountId || selectableAccounts[0]?.id || '';
+    if (!concept.trim() || numericSubtotal <= 0 || !resolvedCompanyId || !resolvedAccountId) return;
 
     const payload = {
       concept,
       date,
-      companyId: companyId || companies[0]?.id || '',
+      companyId: resolvedCompanyId,
       subtotal: numericSubtotal,
-      accountId: accountId || accounts[0]?.id || '',
+      accountId: resolvedAccountId,
       projectId: projectId || undefined,
       clientId: clientId || undefined,
     };
@@ -592,6 +603,10 @@ export const CODIngresosView: React.FC = () => {
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{feedback}</span>
             </div>
+          ) : selectableCompanies.length === 0 || selectableAccounts.length === 0 ? (
+            <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
+              Da de alta al menos una Sociedad Anónima (Catálogos) y una Cuenta Bancaria para poder registrar ingresos.
+            </span>
           ) : (
             <span className="text-[11px] text-slate-500">
               Cálculo automático: IVA (16%) = Monto s/IVA × 0.16 · Total c/IVA = Monto s/IVA + IVA
@@ -600,7 +615,8 @@ export const CODIngresosView: React.FC = () => {
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
+            disabled={!companyId || !accountId || selectableCompanies.length === 0 || selectableAccounts.length === 0}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
           >
             <PlusCircle className="w-4 h-4" />
             <span>{editingId ? 'Guardar Cambios del Ingreso' : 'Registrar Ingreso y Abonar a Banco'}</span>

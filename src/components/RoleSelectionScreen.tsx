@@ -12,17 +12,24 @@ export const RoleSelectionScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoggingIn) return;
     setError(null);
-    const res = login(username, password);
-    if (!res.ok) {
-      setError(res.error);
-      return;
+    setIsLoggingIn(true);
+    try {
+      const res = await login(username, password);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setCurrentRole(res.user.role);
+      setActiveModule('cdo_resumen');
+    } finally {
+      setIsLoggingIn(false);
     }
-    setCurrentRole(res.user.role);
-    setActiveModule('cdo_resumen');
   };
 
   return (
@@ -43,7 +50,7 @@ export const RoleSelectionScreen: React.FC = () => {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {error && (
             <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -61,10 +68,11 @@ export const RoleSelectionScreen: React.FC = () => {
                 type="text"
                 autoComplete="username"
                 required
+                disabled={isLoggingIn}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Ingresa tu usuario"
-                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-medium text-slate-900"
+                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-medium text-slate-900 disabled:opacity-60"
               />
             </div>
           </div>
@@ -79,10 +87,11 @@ export const RoleSelectionScreen: React.FC = () => {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 required
+                disabled={isLoggingIn}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Ingresa tu contraseña"
-                className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-medium text-slate-900"
+                className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-medium text-slate-900 disabled:opacity-60"
               />
               <button
                 type="button"
@@ -97,9 +106,10 @@ export const RoleSelectionScreen: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-amber-500 text-white hover:text-slate-950 text-sm font-bold transition-colors cursor-pointer"
+            disabled={isLoggingIn}
+            className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-amber-500 disabled:opacity-60 text-white hover:text-slate-950 text-sm font-bold transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
-            <span>Iniciar Sesión</span>
+            <span>{isLoggingIn ? 'Verificando acceso en Supabase...' : 'Iniciar Sesión'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>

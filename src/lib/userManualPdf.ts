@@ -1,0 +1,1248 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+type RGB = [number, number, number];
+
+const COLORS = {
+  navy: [11, 37, 69] as RGB,
+  navyDeep: [7, 25, 48] as RGB,
+  navySoft: [22, 56, 99] as RGB,
+  amber: [217, 119, 6] as RGB,
+  amberBright: [245, 158, 11] as RGB,
+  amberLight: [255, 251, 235] as RGB,
+  blue: [37, 99, 235] as RGB,
+  blueLight: [239, 246, 255] as RGB,
+  emerald: [5, 150, 105] as RGB,
+  emeraldLight: [236, 253, 245] as RGB,
+  slate900: [15, 23, 42] as RGB,
+  slate700: [51, 65, 85] as RGB,
+  slate600: [71, 85, 105] as RGB,
+  slate400: [148, 163, 184] as RGB,
+  slate100: [241, 245, 249] as RGB,
+  slate50: [248, 250, 252] as RGB,
+  border: [226, 232, 240] as RGB,
+  white: [255, 255, 255] as RGB,
+};
+
+/**
+ * Dibuja el logotipo vectorial oficial de PROYECTOS CONSTRUCCIONES
+ * directamente en PDF (nitidez vectorial en cualquier zoom o impresion).
+ */
+function drawBrandMark(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  size: number,
+  variant: 'light-bg' | 'dark-bg' = 'light-bg'
+) {
+  const s = size / 120;
+
+  const drawPoly = (pts: [number, number][], fill: RGB) => {
+    const startX = x + pts[0][0] * s;
+    const startY = y + pts[0][1] * s;
+    const deltas: [number, number][] = [];
+    for (let i = 1; i < pts.length; i++) {
+      deltas.push([(pts[i][0] - pts[i - 1][0]) * s, (pts[i][1] - pts[i - 1][1]) * s]);
+    }
+    doc.setFillColor(...fill);
+    doc.lines(deltas, startX, startY, [1, 1], 'F', true);
+  };
+
+  // Columna estructural principal
+  drawPoly(
+    [
+      [22, 102],
+      [48, 18],
+      [68, 18],
+      [42, 102],
+    ],
+    variant === 'dark-bg' ? COLORS.white : COLORS.slate900
+  );
+
+  // Brazo superior de grua (ambar construccion)
+  drawPoly(
+    [
+      [48, 18],
+      [104, 18],
+      [94, 36],
+      [56, 36],
+    ],
+    variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber
+  );
+
+  // Viga estructural media (azul acero)
+  drawPoly(
+    [
+      [51, 48],
+      [104, 48],
+      [94, 66],
+      [58, 66],
+    ],
+    COLORS.blue
+  );
+
+  // Base de cimentacion
+  drawPoly(
+    [
+      [40, 78],
+      [106, 78],
+      [96, 96],
+      [33, 96],
+    ],
+    variant === 'dark-bg' ? COLORS.slate400 : COLORS.slate700
+  );
+
+  // Pivote y cable tensor discontinuo
+  const accent = variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber;
+  doc.setFillColor(...accent);
+  doc.circle(x + 106 * s, y + 18 * s, 6 * s, 'F');
+
+  doc.setDrawColor(...accent);
+  doc.setLineWidth(Math.max(0.8, 3 * s));
+  const dashes: [number, number][] = [
+    [24, 29],
+    [32, 37],
+    [40, 45],
+    [47, 50],
+  ];
+  dashes.forEach(([y1, y2]) => {
+    doc.line(x + 106 * s, y + y1 * s, x + 106 * s, y + y2 * s);
+  });
+}
+
+function drawBrandLockup(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  iconSize: number,
+  variant: 'light-bg' | 'dark-bg' = 'light-bg'
+) {
+  drawBrandMark(doc, x, y, iconSize, variant);
+  const textX = x + iconSize + iconSize * 0.26;
+  const titleSize = Math.max(9.5, iconSize * 0.42);
+  const subSize = Math.max(6.2, iconSize * 0.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(titleSize);
+  doc.setTextColor(...(variant === 'dark-bg' ? COLORS.white : COLORS.slate900));
+  doc.text('PROYECTOS', textX, y + iconSize * 0.47);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(subSize);
+  doc.setTextColor(...(variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber));
+  doc.text('CONSTRUCCIONES', textX, y + iconSize * 0.77);
+}
+
+export function buildUserManualPDFDocument(): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
+
+  // Metadatos corporativos del documento PDF
+  doc.setProperties({
+    title: 'Manual de Usuario y Especificaciones del Sistema - Proyectos Construcciones',
+    subject: 'Plataforma CDO - Control Financiero Inmobiliario y Gestion de Obra',
+    author: 'Proyectos Construcciones',
+    creator: 'Plataforma CDO - Control Financiero y de Obra',
+    keywords: 'Manual de Usuario, Especificaciones, CDO, Control Financiero, Proyectos Construcciones',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 40;
+  const contentWidth = pageWidth - marginX * 2;
+  const bottomLimit = pageHeight - 54;
+
+  const today = new Date().toLocaleDateString('es-MX', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
+  const getFinalY = (fallback: number) =>
+    (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? fallback;
+
+  let y = 0;
+
+  // Registro de etiqueta de seccion por numero de pagina para encabezado consistente
+  const pageHeaders = new Map<number, string>();
+
+  const drawPageHeader = (sectionLabel: string) => {
+    const pageNum = doc.getCurrentPageInfo().pageNumber;
+    pageHeaders.set(pageNum, sectionLabel);
+
+    doc.setFillColor(...COLORS.navy);
+    doc.rect(0, 0, pageWidth, 46, 'F');
+    doc.setFillColor(...COLORS.amberBright);
+    doc.rect(0, 46, pageWidth, 2.5, 'F');
+
+    drawBrandMark(doc, marginX, 11, 24, 'dark-bg');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...COLORS.white);
+    doc.text('PROYECTOS CONSTRUCCIONES', marginX + 31, 22.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(251, 191, 36);
+    doc.text('PLATAFORMA CDO · CONTROL FINANCIERO Y DE OBRA', marginX + 31, 33.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(226, 232, 240);
+    doc.text(sectionLabel.toUpperCase(), pageWidth - marginX, 27, { align: 'right' });
+
+    y = 68;
+  };
+
+  const ensureSpace = (needed: number, sectionLabel: string) => {
+    if (y + needed > bottomLimit) {
+      doc.addPage();
+      drawPageHeader(sectionLabel);
+    }
+  };
+
+  const drawSectionTitle = (num: string, title: string, subtitle: string, sectionLabel: string) => {
+    ensureSpace(56, sectionLabel);
+
+    doc.setFillColor(...COLORS.navy);
+    doc.roundedRect(marginX, y, 30, 26, 5, 5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(251, 191, 36);
+    doc.text(num, marginX + 15, y + 17, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13.5);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(title, marginX + 40, y + 12.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.4);
+    doc.setTextColor(...COLORS.slate600);
+    doc.text(subtitle, marginX + 40, y + 24.5);
+
+    doc.setDrawColor(...COLORS.amberBright);
+    doc.setLineWidth(1.6);
+    doc.line(marginX, y + 33, marginX + 90, y + 33);
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.7);
+    doc.line(marginX + 90, y + 33, pageWidth - marginX, y + 33);
+
+    y += 45;
+  };
+
+  const drawParagraph = (text: string, sectionLabel: string, spaceAfter = 10) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.1);
+    doc.setTextColor(...COLORS.slate700);
+    const lines = doc.splitTextToSize(text, contentWidth);
+    ensureSpace(lines.length * 13 + spaceAfter, sectionLabel);
+    doc.text(lines, marginX, y);
+    y += lines.length * 13 + spaceAfter;
+  };
+
+  const drawCallout = (
+    title: string,
+    body: string,
+    sectionLabel: string,
+    tone: 'navy' | 'warning' | 'emerald' = 'navy'
+  ) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    const lines = doc.splitTextToSize(body, contentWidth - 28);
+    const boxH = 26 + lines.length * 12.2 + 10;
+    ensureSpace(boxH + 10, sectionLabel);
+
+    const palette = {
+      navy: { bg: COLORS.slate50, border: COLORS.border, stripe: COLORS.navy, title: COLORS.navy },
+      warning: { bg: COLORS.amberLight, border: [252, 211, 77] as RGB, stripe: COLORS.amber, title: [146, 64, 14] as RGB },
+      emerald: { bg: COLORS.emeraldLight, border: [167, 243, 208] as RGB, stripe: COLORS.emerald, title: [6, 95, 70] as RGB },
+    }[tone];
+
+    doc.setFillColor(...palette.bg);
+    doc.setDrawColor(...palette.border);
+    doc.setLineWidth(0.75);
+    doc.roundedRect(marginX, y, contentWidth, boxH, 6, 6, 'FD');
+
+    doc.setFillColor(...palette.stripe);
+    doc.roundedRect(marginX, y, 4.5, boxH, 2, 2, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.1);
+    doc.setTextColor(...palette.title);
+    doc.text(title, marginX + 14, y + 16);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...COLORS.slate700);
+    doc.text(lines, marginX + 14, y + 30);
+
+    y += boxH + 12;
+  };
+
+  const drawTwoColCards = (
+    cards: { tag: string; title: string; body: string; accent: RGB }[],
+    sectionLabel: string
+  ) => {
+    const gap = 12;
+    const cardW = (contentWidth - gap) / 2;
+
+    for (let i = 0; i < cards.length; i += 2) {
+      const pair = cards.slice(i, i + 2);
+      const heights = pair.map((c) => {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.2);
+        const lines = doc.splitTextToSize(c.body, cardW - 22);
+        return 36 + lines.length * 11.6 + 10;
+      });
+      const rowH = Math.max(...heights, 68);
+      ensureSpace(rowH + 10, sectionLabel);
+
+      pair.forEach((card, idx) => {
+        const cx = marginX + idx * (cardW + gap);
+        doc.setFillColor(...COLORS.white);
+        doc.setDrawColor(...COLORS.border);
+        doc.setLineWidth(0.7);
+        doc.roundedRect(cx, y, cardW, rowH, 6, 6, 'FD');
+
+        doc.setFillColor(...card.accent);
+        doc.rect(cx + 0.5, y + 0.5, cardW - 1, 3.2, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...card.accent);
+        doc.text(card.tag.toUpperCase(), cx + 11, y + 16);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(...COLORS.navy);
+        doc.text(card.title, cx + 11, y + 29);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.2);
+        doc.setTextColor(...COLORS.slate600);
+        const lines = doc.splitTextToSize(card.body, cardW - 22);
+        doc.text(lines, cx + 11, y + 42);
+      });
+
+      y += rowH + 10;
+    }
+  };
+
+  const drawModuleCard = (
+    code: string,
+    title: string,
+    summary: string,
+    bullets: string[],
+    accent: RGB,
+    sectionLabel: string
+  ) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.4);
+    const sumLines = doc.splitTextToSize(summary, contentWidth - 26);
+    doc.setFontSize(8.2);
+    const bulletLinesArr = bullets.map((b) => doc.splitTextToSize(b, contentWidth - 40));
+    const bulletsH = bulletLinesArr.reduce((acc, ls) => acc + ls.length * 11.5 + 4, 0);
+    const boxH = 32 + sumLines.length * 11.8 + 7 + bulletsH + 8;
+
+    ensureSpace(boxH + 10, sectionLabel);
+
+    doc.setFillColor(...COLORS.white);
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(marginX, y, contentWidth, boxH, 6, 6, 'FD');
+
+    doc.setFillColor(...accent);
+    doc.roundedRect(marginX, y, 4.5, boxH, 2, 2, 'F');
+
+    doc.setFillColor(...accent);
+    doc.roundedRect(marginX + 12, y + 9, 24, 15, 3, 3, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...COLORS.white);
+    doc.text(code, marginX + 24, y + 19.2, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(title, marginX + 43, y + 19.5);
+
+    let cy = y + 34;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.4);
+    doc.setTextColor(...COLORS.slate600);
+    doc.text(sumLines, marginX + 14, cy);
+    cy += sumLines.length * 11.8 + 6;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...COLORS.slate900);
+    bulletLinesArr.forEach((lines) => {
+      doc.setFillColor(...accent);
+      doc.circle(marginX + 19, cy - 2.8, 2, 'F');
+      doc.text(lines, marginX + 27, cy);
+      cy += lines.length * 11.5 + 4;
+    });
+
+    y += boxH + 10;
+  };
+
+  // =========================================================================
+  // PAGINA 1 · PORTADA EJECUTIVA CORPORATIVA
+  // =========================================================================
+  doc.setFillColor(...COLORS.navy);
+  doc.rect(0, 0, pageWidth, 345, 'F');
+
+  doc.setFillColor(...COLORS.navySoft);
+  doc.lines(
+    [
+      [195, 0],
+      [0, 345],
+      [-265, 0],
+    ],
+    pageWidth - 195,
+    0,
+    [1, 1],
+    'F',
+    true
+  );
+  doc.setFillColor(...COLORS.amberBright);
+  doc.rect(0, 345, pageWidth, 5, 'F');
+  doc.setFillColor(...COLORS.blue);
+  doc.rect(pageWidth - 180, 345, 180, 5, 'F');
+
+  // Tarjeta blanca elevada con logotipo vectorial oficial
+  doc.setFillColor(...COLORS.white);
+  doc.roundedRect(marginX, 34, 245, 62, 8, 8, 'F');
+  drawBrandLockup(doc, marginX + 14, 43, 44, 'light-bg');
+
+  // Etiqueta superior derecha
+  doc.setFillColor(245, 158, 11);
+  doc.roundedRect(pageWidth - marginX - 168, 44, 168, 21, 4, 4, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...COLORS.navyDeep);
+  doc.text('DOCUMENTO OFICIAL DEL CLIENTE', pageWidth - marginX - 84, 57.5, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(203, 213, 225);
+  doc.text('Plataforma CDO · Edición Corporativa', pageWidth - marginX, 80, { align: 'right' });
+
+  // Titulos principales
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(29);
+  doc.setTextColor(...COLORS.white);
+  doc.text('MANUAL DE USUARIO', marginX, 146);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15.5);
+  doc.setTextColor(251, 191, 36);
+  doc.text('Y ESPECIFICACIONES DEL SISTEMA', marginX, 170);
+
+  doc.setDrawColor(251, 191, 36);
+  doc.setLineWidth(2);
+  doc.line(marginX, 184, marginX + 76, 184);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.2);
+  doc.setTextColor(226, 232, 240);
+  const coverDesc = doc.splitTextToSize(
+    'Documentación técnica y guía operativa completa de la plataforma integral de Control Financiero Inmobiliario, Gestión de Obras por Proyecto, Tesorería Multibancos por Sociedad Anónima, Control de Préstamos y Flujo de Autorizaciones en Tiempo Real.',
+    contentWidth - 10
+  );
+  doc.text(coverDesc, marginX, 206);
+
+  // Banda de metadatos (4 columnas)
+  const metaY = 276;
+  doc.setFillColor(...COLORS.navyDeep);
+  doc.roundedRect(marginX, metaY, contentWidth, 50, 6, 6, 'F');
+
+  const metaCols = [
+    { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
+    { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
+    { label: 'VERSIÓN VIGENTE', value: 'v2.8 · Producción Cloud' },
+    { label: 'FECHA DE EMISIÓN', value: today },
+  ];
+  const metaW = contentWidth / 4;
+  metaCols.forEach((m, idx) => {
+    const mx = marginX + idx * metaW + 12;
+    if (idx > 0) {
+      doc.setDrawColor(30, 58, 95);
+      doc.setLineWidth(0.7);
+      doc.line(marginX + idx * metaW, metaY + 10, marginX + idx * metaW, metaY + 40);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(251, 191, 36);
+    doc.text(m.label, mx, metaY + 19);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.6);
+    doc.setTextColor(...COLORS.white);
+    doc.text(m.value, mx, metaY + 35);
+  });
+
+  // Indice Ejecutivo
+  y = 374;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...COLORS.navy);
+  doc.text('CONTENIDO DEL MANUAL Y ESPECIFICACIONES', marginX, y);
+  doc.setDrawColor(...COLORS.amberBright);
+  doc.setLineWidth(1.4);
+  doc.line(marginX, y + 6, marginX + 64, y + 6);
+  y += 20;
+
+  const tocItems = [
+    { num: '01', title: 'Especificaciones del Sistema', desc: 'Arquitectura cloud, motor financiero al centavo, seguridad, PWA y exportaciones.' },
+    { num: '02', title: 'Acceso, Sesión y Sincronización', desc: 'Inicio de sesión seguro, persistencia al recargar (F5), interfaz y sincronización en vivo.' },
+    { num: '03', title: 'Roles y Flujo de Autorización', desc: 'Permisos exactos de Admin vs Administración y candados de control interno.' },
+    { num: '04', title: 'Arranque desde Cero', desc: 'Borrado permanente de datos de muestra y secuencia correcta de captura real.' },
+    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Operación detallada de Resumen, Proyectos, Ingresos, Egresos, Bancos, Préstamos y más.' },
+    { num: '06', title: 'Acciones Estándar e Historial', desc: 'Ver, Editar, Desactivar vs Borrar, protección de catálogos y reportes Excel/PDF.' },
+    { num: '07', title: 'Rutina Diaria y FAQ', desc: 'Checklists diarios recomendados para Administración y Dirección + preguntas frecuentes.' },
+  ];
+
+  const tocGap = 10;
+  const tocColW = (contentWidth - tocGap) / 2;
+  tocItems.forEach((item, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const isLastOdd = idx === tocItems.length - 1 && tocItems.length % 2 === 1;
+    const cardW = isLastOdd ? contentWidth : tocColW;
+    const cx = marginX + (isLastOdd ? 0 : col * (tocColW + tocGap));
+    const cy = y + row * 56;
+
+    doc.setFillColor(...COLORS.slate50);
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.6);
+    doc.roundedRect(cx, cy, cardW, 48, 5, 5, 'FD');
+
+    doc.setFillColor(...COLORS.navy);
+    doc.roundedRect(cx + 8, cy + 10, 24, 24, 4, 4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(251, 191, 36);
+    doc.text(item.num, cx + 20, cy + 25.5, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(item.title, cx + 40, cy + 18.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...COLORS.slate600);
+    const dLines = doc.splitTextToSize(item.desc, cardW - 48);
+    doc.text(dLines, cx + 40, cy + 30);
+  });
+
+  // Banda inferior de 4 pilares clave
+  const pillarY = 640;
+  const pillars = [
+    { title: 'Multiempresa S.A.', desc: 'Control independiente y consolidado', accent: COLORS.navy },
+    { title: 'Nube en Tiempo Real', desc: 'Respaldo continuo y sincronizado', accent: COLORS.blue },
+    { title: 'Control por Roles', desc: 'Autorización previa de egresos', accent: COLORS.amber },
+    { title: 'Web & App Móvil', desc: 'Instalable en PC, Android e iOS', accent: COLORS.emerald },
+  ];
+  const pGap = 8;
+  const pW = (contentWidth - pGap * 3) / 4;
+  pillars.forEach((p, idx) => {
+    const px = marginX + idx * (pW + pGap);
+    doc.setFillColor(...COLORS.white);
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(px, pillarY, pW, 50, 5, 5, 'FD');
+    doc.setFillColor(...p.accent);
+    doc.rect(px + 0.5, pillarY + 0.5, pW - 1, 3, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(p.title, px + pW / 2, pillarY + 21, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...COLORS.slate600);
+    const pLines = doc.splitTextToSize(p.desc, pW - 12);
+    doc.text(pLines, px + pW / 2, pillarY + 33, { align: 'center' });
+  });
+
+  // Pie institucional de portada
+  doc.setDrawColor(...COLORS.border);
+  doc.setLineWidth(0.7);
+  doc.line(marginX, pageHeight - 46, pageWidth - marginX, pageHeight - 46);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...COLORS.navy);
+  doc.text('PROYECTOS CONSTRUCCIONES · MANUAL OFICIAL DEL SISTEMA CDO', marginX, pageHeight - 28);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...COLORS.slate400);
+  doc.text('Uso Interno y Ejecutivo · Confidencial', pageWidth - marginX, pageHeight - 28, {
+    align: 'right',
+  });
+
+  // =========================================================================
+  // PAGINA 2 · SECCION 01: ESPECIFICACIONES TECNICAS Y ARQUITECTURA
+  // =========================================================================
+  const sec1 = '01. Especificaciones del Sistema';
+  doc.addPage();
+  drawPageHeader(sec1);
+  drawSectionTitle(
+    '01',
+    'Especificaciones Técnicas y Arquitectura del Sistema',
+    'Alcance funcional, infraestructura en la nube, seguridad y estándares de operación',
+    sec1
+  );
+
+  drawParagraph(
+    'La Plataforma CDO de Proyectos Construcciones es un sistema web empresarial multiempresa diseñado para centralizar la operación financiera, bancaria y administrativa de grupos constructores e inmobiliarios. Elimina hojas de cálculo dispersas, garantiza trazabilidad por proyecto y permite conocer la liquidez y utilidad real en cualquier momento desde computadora, tablet o teléfono móvil.',
+    sec1
+  );
+
+  drawTwoColCards(
+    [
+      {
+        tag: 'Arquitectura Cloud',
+        title: 'Base de Datos Relacional en Vivo',
+        body: 'Toda la información (catálogos, ingresos, egresos, cuentas bancarias, préstamos, notificaciones y usuarios) reside en base de datos PostgreSQL en la nube con sincronización automática multiusuario en tiempo real.',
+        accent: COLORS.navy,
+      },
+      {
+        tag: 'Precisión Financiera',
+        title: 'Cálculo Fiscal Exacto al Centavo',
+        body: 'Motor de cálculo automático de Subtotal s/IVA, IVA (16%) y Total c/IVA en ambas direcciones (captura con IVA o sin IVA), asegurando cuadratura matemática exacta entre Resumen, Bancos, Egresos y Proyectos.',
+        accent: COLORS.emerald,
+      },
+      {
+        tag: 'Control Interno',
+        title: 'Seguridad por Roles y Auditoría',
+        body: 'Separación estricta entre captura operativa (Administración) y autorización financiera (Admin). Contraseñas cifradas con algoritmo SHA-256, registro de solicitante/revisor y bloqueo de movimientos aprobados.',
+        accent: COLORS.amber,
+      },
+      {
+        tag: 'Movilidad Total',
+        title: 'Aplicación Web Instalable (PWA)',
+        body: 'Compatible con Windows, macOS, Android e iOS sin pasar por tiendas de aplicaciones. Diseño responsivo con barra lateral de escritorio y navegación táctil inferior para consulta y autorización en campo.',
+        accent: COLORS.blue,
+      },
+    ],
+    sec1
+  );
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Componente / Rubro', 'Especificación Oficial Implementada']],
+    body: [
+      ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil).'],
+      ['Estructura Organizacional', 'Soporte ilimitado para Sociedades Anónimas (S.A.), Clientes, Proyectos/Obras, Cuentas Bancarias/Efectivo y Conceptos.'],
+      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 10 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
+      ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
+      ['Seguridad de Acceso', 'Autenticación por usuario/contraseña con cifrado criptográfico SHA-256, sesión persistente al recargar (F5) y gestión de usuarios por Admin.'],
+      ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, créditos bancarios y abonos solicitados por Administración.'],
+      ['Sincronización Integral', 'Enlace bidireccional entre Egresos, Bancos, Préstamos y Tarjetas, Expedientes de Proyectos y Resumen Consolidado sin doble captura.'],
+      ['Captura Ágil en Campo', 'Captura manual rápida y Simulador WhatsApp OCR para extraer importes y conceptos desde mensajes o tickets de obra.'],
+      ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier completo por Proyecto.'],
+      ['Navegadores Compatibles', 'Google Chrome, Microsoft Edge, Apple Safari (iOS/macOS) y Mozilla Firefox en sus versiones actuales.'],
+    ],
+    margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
+    styles: { fontSize: 8, cellPadding: 5.2, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: COLORS.slate50 },
+    columnStyles: {
+      0: { cellWidth: 152, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 'auto' },
+    },
+  });
+
+  // =========================================================================
+  // PAGINA 3 · SECCION 02: ACCESO, SESION, INTERFAZ Y SINCRONIZACION
+  // =========================================================================
+  const sec2 = '02. Acceso, Sesión y Sincronización';
+  doc.addPage();
+  drawPageHeader(sec2);
+  drawSectionTitle(
+    '02',
+    'Acceso al Sistema, Sesión y Sincronización en Vivo',
+    'Cómo ingresar, recorrer la barra de herramientas, instalar la app y trabajar en equipo',
+    sec2
+  );
+
+  drawParagraph(
+    'Cada colaborador cuenta con credenciales personales creadas por el Administrador. El sistema conserva automáticamente tu punto de trabajo al actualizar el navegador y sincroniza todos los cambios en la nube para que Dirección y Administración visualicen siempre los mismos saldos al instante.',
+    sec2
+  );
+
+  drawTwoColCards(
+    [
+      {
+        tag: 'Acceso Seguro',
+        title: 'Inicio de Sesión Personal',
+        body: 'Ingresa tu usuario y contraseña en la pantalla de bienvenida. Puedes editar tus datos personales y actualizar tu clave de acceso en cualquier momento desde "Mi Perfil".',
+        accent: COLORS.navy,
+      },
+      {
+        tag: 'Continuidad',
+        title: 'Sesión Persistente (F5)',
+        body: 'Al recargar la página o volver a abrir el navegador en el mismo equipo, la plataforma recuerda tu sesión, la pestaña activa, la S.A. filtrada y el proyecto abierto.',
+        accent: COLORS.blue,
+      },
+      {
+        tag: 'Tiempo Real',
+        title: 'Sincronización Automática y Manual',
+        body: 'Los registros creados por otro usuario aparecen automáticamente sin cerrar sesión. Además, cuentas con el botón "Sincronizar" en la barra superior para consultar la nube al instante.',
+        accent: COLORS.emerald,
+      },
+      {
+        tag: 'Respaldo y Alertas',
+        title: 'Verificación de Conexión',
+        body: 'Si ocurre un corte temporal de internet al guardar un registro, aparece un aviso rojo visible en la parte superior con el botón "Reintentar / Sincronizar" para proteger tu captura.',
+        accent: COLORS.amber,
+      },
+    ],
+    sec2
+  );
+
+  drawCallout(
+    'Cómo instalar la App en tu Celular o Computadora (PWA)',
+    'En computadora (Chrome/Edge) o Android, haz clic en el botón de instalación ubicado en la barra superior derecha del sistema para agregar el ícono de Proyectos Construcciones a tu escritorio o pantalla de inicio. En iPhone o iPad (Safari), pulsa el botón Compartir y selecciona "Agregar a pantalla de inicio".',
+    sec2,
+    'emerald'
+  );
+
+  // Tabla guia rapida de la barra superior
+  autoTable(doc, {
+    startY: y,
+    head: [['Elemento de la Barra Superior', 'Función Principal en la Operación Diaria']],
+    body: [
+      ['Selector de Empresa S.A.', 'Filtra todos los módulos por una sola Sociedad Anónima o muestra el "Consolidado Grupo" de las S.A. activas.'],
+      ['Campana de Notificaciones', 'Indica con un contador rojo cuántas solicitudes pendientes o respuestas nuevas tienes por revisar.'],
+      ['Perfil y Etiqueta de Rol', 'Muestra tu nombre y rol activo (Admin o Administración); al hacer clic abre directamente "Mi Perfil".'],
+      ['Botón "Sincronizar"', 'Consulta de inmediato los registros más recientes en la nube sin necesidad de recargar la página.'],
+      ['Botón "Manual PDF" / "PDF Cliente"', 'Descarga este Manual de Usuario y Especificaciones en PDF o abre la ficha ejecutiva imprimible.'],
+      ['Botón "Cerrar sesión"', 'Cierra tu sesión de manera segura al terminar de trabajar en una computadora o dispositivo compartido.'],
+    ],
+    margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
+    styles: { fontSize: 8.1, cellPadding: 5.5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: COLORS.slate50 },
+    columnStyles: {
+      0: { cellWidth: 168, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 'auto' },
+    },
+  });
+
+  // =========================================================================
+  // PAGINA 4 · SECCION 03: ROLES DE USUARIO Y FLUJO DE AUTORIZACION (COMPLETA)
+  // =========================================================================
+  const sec3 = '03. Roles y Control Interno';
+  doc.addPage();
+  drawPageHeader(sec3);
+  drawSectionTitle(
+    '03',
+    'Roles de Usuario, Permisos y Flujo de Autorización',
+    'Separación estricta entre la operación administrativa diaria y la aprobación de salidas de dinero',
+    sec3
+  );
+
+  drawParagraph(
+    'La plataforma implementa dos roles complementarios para garantizar control interno sin frenar la operación contable: Administración captura la actividad diaria y solicita autorizaciones, mientras que Admin (Dirección / Socio) autoriza salidas bancarias, supervisa márgenes y administra los usuarios del equipo.',
+    sec3,
+    10
+  );
+
+  // Diagrama visual de 4 pasos del flujo de autorizacion
+  const flowH = 68;
+  doc.setFillColor(...COLORS.slate50);
+  doc.setDrawColor(...COLORS.border);
+  doc.setLineWidth(0.7);
+  doc.roundedRect(marginX, y, contentWidth, flowH, 6, 6, 'FD');
+
+  const steps = [
+    { n: '1', title: 'Administración Captura', sub: 'Registra gasto, préstamo o abono indicando cuenta origen', color: COLORS.blue },
+    { n: '2', title: 'Alerta al Admin', sub: 'Llega notificación inmediata con importe, obra y banco', color: COLORS.amber },
+    { n: '3', title: 'Revisión y Decisión', sub: 'Admin autoriza salida o rechaza indicando motivo', color: COLORS.navy },
+    { n: '4', title: 'Conciliación en Vivo', sub: 'Se descuenta banco y actualiza Resumen y Proyecto', color: COLORS.emerald },
+  ];
+  const stepGap = 14;
+  const stepW = (contentWidth - 20 - stepGap * 3) / 4;
+  steps.forEach((st, idx) => {
+    const sx = marginX + 10 + idx * (stepW + stepGap);
+    const sy = y + 9;
+    doc.setFillColor(...COLORS.white);
+    doc.setDrawColor(...st.color);
+    doc.setLineWidth(0.9);
+    doc.roundedRect(sx, sy, stepW, 50, 5, 5, 'FD');
+
+    doc.setFillColor(...st.color);
+    doc.circle(sx + 13, sy + 13, 7, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...COLORS.white);
+    doc.text(st.n, sx + 13, sy + 15.8, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(st.title, sx + 23.5, sy + 15.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.9);
+    doc.setTextColor(...COLORS.slate600);
+    const subLines = doc.splitTextToSize(st.sub, stepW - 14);
+    doc.text(subLines, sx + 8, sy + 28.5);
+
+    if (idx < steps.length - 1) {
+      const ax1 = sx + stepW + 2;
+      const ax2 = sx + stepW + stepGap - 2;
+      const ay = sy + 25;
+      doc.setDrawColor(...COLORS.amber);
+      doc.setLineWidth(1.4);
+      doc.line(ax1, ay, ax2 - 3, ay);
+      doc.setFillColor(...COLORS.amber);
+      doc.lines(
+        [
+          [-4.5, -3],
+          [0, 6],
+        ],
+        ax2,
+        ay,
+        [1, 1],
+        'F',
+        true
+      );
+    }
+  });
+  y += flowH + 14;
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Módulo / Acción', 'Admin (Dirección / Socio)', 'Administración (Contabilidad)']],
+    body: [
+      ['Resumen, Proyectos y Exportaciones Excel/PDF', 'Acceso total a todas las S.A. y expedientes', 'Acceso total a consultas y exportaciones'],
+      ['Registrar Ingresos (Cobros)', 'Sí - abona directo al banco y al proyecto', 'Sí - abona directo al banco y al proyecto'],
+      ['Registrar Egresos, Préstamos y Créditos', 'Se autorizan al instante y descuentan saldo', 'Se envían como "Pendiente" (no descuentan banco hasta aprobación)'],
+      ['Autorizar o Rechazar Solicitudes', 'Sí (desde Notificaciones, Egresos, Préstamos o Proyectos)', 'No - recibe notificación del resultado o motivo de rechazo'],
+      ['Editar / Desactivar / Borrar Egresos Autorizados', 'Sí - control total', 'Bloqueado (solo modifica solicitudes Pendientes o Rechazadas)'],
+      ['Editar / Desactivar / Borrar Préstamos Aprobados', 'Sí - control total', 'Bloqueado (no puede auto-aprobar ni alterar préstamos vigentes)'],
+      ['Registrar Abonos a Préstamos / Tarjetas', 'Con cargo a cuenta bancaria o ajuste directo', 'Siempre selecciona cuenta bancaria y pasa a autorización del Admin'],
+      ['Catálogos (Clientes, Proyectos, S.A., Bancos)', 'Alta, edición, desactivación y eliminación', 'Alta, edición, desactivación y eliminación'],
+      ['Reiniciar Datos / Borrar Datos de Muestra', 'Sí - función exclusiva de Admin', 'No disponible'],
+      ['Gestión de Usuarios del Equipo', 'Alta, edición, contraseñas y baja de usuarios', 'Solo actualiza su propio perfil y contraseña'],
+    ],
+    margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
+    styles: { fontSize: 7.9, cellPadding: 4.8, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: COLORS.slate50 },
+    columnStyles: {
+      0: { cellWidth: 162, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 176 },
+      2: { cellWidth: 'auto' },
+    },
+  });
+  y = getFinalY(y + 240) + 14;
+
+  drawCallout(
+    'Candado Automático de Movimientos Aprobados',
+    'Una vez que el Admin autoriza un egreso, préstamo o abono, el sistema bloquea automáticamente los botones de edición, desactivación y borrado para el rol Administración (mostrando un ícono de candado). Esto evita alteraciones posteriores a la conciliación bancaria.',
+    sec3,
+    'navy'
+  );
+
+  // =========================================================================
+  // PAGINA 5 · SECCION 04: ARRANQUE DESDE CERO
+  // =========================================================================
+  const sec4 = '04. Arranque desde Cero';
+  doc.addPage();
+  drawPageHeader(sec4);
+  drawSectionTitle(
+    '04',
+    'Puesta en Marcha desde Cero (Operación Real)',
+    'Limpieza definitiva de datos de muestra y secuencia recomendada de configuración inicial',
+    sec4
+  );
+
+  drawParagraph(
+    'Antes de capturar tu operación real, el usuario con rol Admin puede limpiar permanentemente todos los registros de ejemplo desde la propia plataforma para que nunca vuelvan a cargarse desde el navegador ni desde la nube. Sigue estos 5 pasos en orden:',
+    sec4,
+    12
+  );
+
+  const setupSteps = [
+    {
+      step: 'PASO 1',
+      title: 'Limpiar Datos de Muestra (Exclusivo Admin)',
+      body: 'Entra al módulo "Catálogos y Clientes". Al final de la pantalla encontrarás dos opciones seguras: "Poner Movimientos y Saldos en $0" (conserva tus catálogos) o "Borrar Todo (Catálogos y Datos de Muestra)" (vacía permanentemente todas las tablas operativas en la nube y limpia caché local, manteniendo intactos tus usuarios).',
+    },
+    {
+      step: 'PASO 2',
+      title: 'Dar de Alta tus Empresas (Sociedades Anónimas)',
+      body: 'En "Catálogos y Clientes > Empresas S.A.", registra cada Sociedad Anónima de tu grupo empresarial con su razón social y RFC. Estas alimentarán automáticamente el selector superior de todo el sistema.',
+    },
+    {
+      step: 'PASO 3',
+      title: 'Registrar Cuentas Bancarias y Cajas de Efectivo',
+      body: 'Desde "Control Bancario y Efectivo" o "Catálogos > Cuentas Bancarias", agrega todas tus cuentas (BBVA, Banorte, Santander, Banregio, Caja Chica, etc.), vincúlalas a su S.A. y captura el Saldo Inicial real de arranque.',
+    },
+    {
+      step: 'PASO 4',
+      title: 'Crear Clientes y Proyectos / Obras',
+      body: 'Da de alta tus Clientes (con RFC y datos de contacto) y después registra cada Obra o Proyecto seleccionando su Cliente y S.A. responsable para habilitar su expediente individual desde el primer día.',
+    },
+    {
+      step: 'PASO 5',
+      title: 'Personalizar Conceptos Rápidos (Opcional)',
+      body: 'En "Catálogos > Conceptos" configura los botones rápidos de Ingreso (Anticipo, Estimación, Finiquito) y Egreso (Concreto, Acero, Nómina, Maquinaria) para acelerar la captura diaria con un solo clic.',
+    },
+  ];
+
+  setupSteps.forEach((st) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.3);
+    const lines = doc.splitTextToSize(st.body, contentWidth - 84);
+    const h = Math.max(48, 22 + lines.length * 12 + 10);
+    ensureSpace(h + 10, sec4);
+
+    doc.setFillColor(...COLORS.white);
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(marginX, y, contentWidth, h, 6, 6, 'FD');
+
+    doc.setFillColor(...COLORS.navy);
+    doc.roundedRect(marginX + 10, y + 12, 54, 22, 4, 4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(251, 191, 36);
+    doc.text(st.step, marginX + 37, y + 26, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.6);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(st.title, marginX + 74, y + 19);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.3);
+    doc.setTextColor(...COLORS.slate600);
+    doc.text(lines, marginX + 74, y + 32);
+
+    y += h + 10;
+  });
+
+  y += 6;
+  drawCallout(
+    'Seguridad al Reiniciar Datos de Muestra',
+    'El reinicio a cero elimina exclusivamente movimientos, saldos y catálogos de ejemplo en la base de datos en la nube y limpia cualquier memoria temporal del navegador. Tus cuentas de usuario, contraseñas y perfiles del equipo permanecen siempre protegidos y activos.',
+    sec4,
+    'emerald'
+  );
+
+  // =========================================================================
+  // PAGINAS 6 Y 7 · SECCION 05: GUIA OPERATIVA DE LOS 9 MODULOS
+  // =========================================================================
+  const sec5 = '05. Guía de los 9 Módulos';
+  doc.addPage();
+  drawPageHeader(sec5);
+  drawSectionTitle(
+    '05',
+    'Guía Operativa de los 9 Módulos del Sistema',
+    'Funcionalidad detallada y relación en tiempo real entre cada pantalla de la plataforma',
+    sec5
+  );
+
+  drawModuleCard(
+    'M1',
+    'Resumen Financiero Consolidado',
+    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Sociedad Anónima y en Consolidado Global.',
+    [
+      'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto (Ingresos menos Egresos) y Saldo en Bancos y Efectivo.',
+      'Selector "Total c/IVA" vs "Base s/IVA": Cambia instantáneamente la base de lectura (el saldo bancario siempre refleja efectivo real en cuenta).',
+      'Acceso rápido por obra: Haz clic en cualquier proyecto de la tabla para abrir directamente su Expediente Individual.',
+    ],
+    COLORS.navy,
+    sec5
+  );
+
+  drawModuleCard(
+    'M2',
+    'Proyectos (Expediente Individual por Obra)',
+    'Espacio exclusivo para consultar y auditar de forma independiente la rentabilidad y el historial de cada proyecto.',
+    [
+      'Directorio de Obras: Muestra tarjetas y tabla comparativa con Ingresos, Egresos autorizados, Utilidad/Flujo Neto y Deuda de préstamos por obra.',
+      'Expediente Completo: Al entrar a un proyecto ves sus KPIs propios, datos del cliente (RFC y contacto), edición rápida y 4 pestañas (Estado de Cuenta, Ingresos, Egresos y Préstamos).',
+      'Dossier de Proyecto: Exporta un archivo Excel multi-hoja o un Dossier ejecutivo en PDF exclusivo de esa obra.',
+    ],
+    COLORS.amber,
+    sec5
+  );
+
+  drawModuleCard(
+    'M3',
+    'Módulo de Ingresos (Cobros)',
+    'Captura anticipos, estimaciones, finiquitos y cobros directos con cálculo fiscal automático y abono bancario inmediato.',
+    [
+      'Cálculo automático: Ingresa el Monto sin IVA y el sistema calcula IVA (16%) y Total con IVA, sumándolo al instante a la cuenta de depósito.',
+      'Autorrelleno inteligente: Al elegir un Proyecto, se vinculan automáticamente su Cliente, S.A. facturadora y cuenta bancaria sugerida.',
+      'Alta rápida (+ Nuevo): Permite crear un Cliente, Proyecto, Cuenta o Concepto sin abandonar el formulario de captura.',
+    ],
+    COLORS.emerald,
+    sec5
+  );
+
+  drawModuleCard(
+    'M4',
+    'Módulo de Egresos (Gastos, Préstamos, Créditos y WhatsApp OCR)',
+    'Centraliza toda salida de dinero ligada obligatoriamente a Obra, S.A. Pagadora y Cuenta Bancaria de origen.',
+    [
+      'Captura exacta s/IVA o c/IVA: Permite elegir cómo capturar el importe asegurando exactitud matemática al centavo ($0.00 de variación).',
+      'Clasificación sincronizada: Registra Gasto Operativo, Préstamo (crea automáticamente el registro en Préstamos), Crédito/Tarjeta o Abono a Préstamo.',
+      'Simulador WhatsApp OCR: Extrae monto y descripción automáticamente desde mensajes o comprobantes de compra en obra.',
+      'Cuadratura de totales: El pie de tabla suma únicamente Egresos Autorizados y Activos (cuadrando con Resumen y Bancos) e indica aparte el monto Pendiente.',
+    ],
+    COLORS.blue,
+    sec5
+  );
+
+  // Pagina 7: M5 a M9
+  doc.addPage();
+  drawPageHeader(sec5);
+
+  drawModuleCard(
+    'M5',
+    'Control Bancario y Efectivo',
+    'Conciliación automática de todas las cuentas bancarias y cajas de efectivo del grupo en una sola matriz.',
+    [
+      'Fórmula en vivo: Saldo Actual = Saldo Inicial + Ingresos Activos (+) - Egresos Autorizados Activos (-).',
+      'Historial filtrado por cuenta: Haz clic en cualquier banco para revisar y exportar exclusivamente sus entradas y salidas sincronizadas.',
+    ],
+    COLORS.navy,
+    sec5
+  );
+
+  drawModuleCard(
+    'M6',
+    'Préstamos y Tarjetas Bancarias',
+    'Seguimiento de deuda vigente, parcialidades abonadas y vencimientos por Obra, Cliente o Sociedad Anónima.',
+    [
+      'Sincronización bidireccional: Cualquier edición, desactivación, abono o borrado de un préstamo vinculado a Egresos actualiza ambos módulos automáticamente.',
+      'Abonos controlados (+ Abonar): Descuenta saldo pendiente y genera su egreso bancario; si lo captura Administración, pasa primero por autorización del Admin.',
+    ],
+    COLORS.amber,
+    sec5
+  );
+
+  drawModuleCard(
+    'M7',
+    'Centro de Notificaciones y Autorizaciones',
+    'Bandeja interactiva enlazada a la campana superior para aprobar o rechazar movimientos con trazabilidad completa.',
+    [
+      'Alertas claras para el Admin: Muestra importe exacto, cuenta bancaria de origen, obra, cliente y persona que realizó la solicitud.',
+      'Autorización en un clic: Al aprobar se aplica el retiro bancario y Administración recibe confirmación; al rechazar se puede especificar el motivo para corrección.',
+    ],
+    COLORS.emerald,
+    sec5
+  );
+
+  drawModuleCard(
+    'M8',
+    'Catálogos y Clientes',
+    'Administración centralizada de los 5 catálogos maestros: Clientes, Proyectos, Cuentas Bancarias, Empresas S.A. y Conceptos.',
+    [
+      'Propagación automática de nombres: Si cambias el nombre de una S.A., Cliente, Proyecto o Cuenta, el cambio se actualiza en los registros ligados en la nube.',
+      'Protección de integridad: Al intentar eliminar un catálogo con movimientos históricos, el sistema muestra el conteo exacto y recomienda desactivarlo.',
+    ],
+    COLORS.blue,
+    sec5
+  );
+
+  drawModuleCard(
+    'M9',
+    'Mi Perfil y Gestión de Usuarios',
+    'Configuración de datos personales, contraseña y administración del equipo de trabajo.',
+    [
+      'Autoservicio personal: Cada usuario actualiza nombre completo, correo, teléfono, puesto y contraseña personal cifrada.',
+      'Administración de accesos (Admin): Permite crear nuevos usuarios, cambiar roles (Admin / Administración), restablecer claves o desactivar cuentas.',
+    ],
+    COLORS.navy,
+    sec5
+  );
+
+  // =========================================================================
+  // PAGINA 8 · SECCION 06: LAS 6 ACCIONES ESTANDAR, FILTROS E HISTORIAL
+  // =========================================================================
+  const sec6 = '06. Acciones Estándar e Historial';
+  doc.addPage();
+  drawPageHeader(sec6);
+  drawSectionTitle(
+    '06',
+    'Las 6 Acciones Estándar, Filtros y Protección de Historial',
+    'Herramientas uniformes disponibles en cada módulo para consultar, editar y exportar con seguridad',
+    sec6
+  );
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Acción', 'Botón / Ícono', 'Comportamiento en el Sistema']],
+    body: [
+      ['1. Ver Detalle', 'Ícono de Ojo', 'Abre la ficha completa del registro con todos sus atributos y permite exportar esa ficha individual en Excel o PDF.'],
+      ['2. Editar', 'Ícono de Lápiz', 'Carga los datos para corregir importes, fechas, conceptos o catálogos y recalcula saldos al instante.'],
+      ['3. Desactivar / Reactivar', 'Ícono Power', 'Excluye el registro de los saldos y totales activos conservando íntegro su historial contable; reversible en cualquier momento.'],
+      ['4. Borrar', 'Ícono Papelera', 'Elimina permanentemente el registro de la base de datos en la nube previa confirmación explícita.'],
+      ['5. Exportar Excel', 'Botón Excel (.xlsx)', 'Descarga la tabla con los filtros activos (o el expediente multi-hoja) listo para análisis en Microsoft Excel.'],
+      ['6. Exportar PDF', 'Botón PDF (.pdf)', 'Genera un documento corporativo listo para imprimir o compartir por correo/WhatsApp con KPIs y totales.'],
+    ],
+    margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
+    styles: { fontSize: 8.2, cellPadding: 5.5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: COLORS.slate50 },
+    columnStyles: {
+      0: { cellWidth: 112, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 108, fontStyle: 'bold' },
+      2: { cellWidth: 'auto' },
+    },
+  });
+  y = getFinalY(y + 165) + 16;
+
+  drawCallout(
+    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, S.A. o Cuenta con movimientos?',
+    'Si intentas eliminar un registro de catálogo que ya tiene ingresos, egresos o préstamos registrados, el sistema despliega una advertencia indicando el número exacto de movimientos ligados y ofrece el botón "Desactivar en su lugar (Recomendado)". Si decides eliminarlo de todas formas, los movimientos históricos y los saldos bancarios NO se borran ni se descuadran: conservan el nombre histórico en texto, aunque ya no aparecerá disponible para nuevos movimientos.',
+    sec6,
+    'warning'
+  );
+
+  drawTwoColCards(
+    [
+      {
+        tag: 'Búsqueda Avanzada',
+        title: 'Filtros Multicriterio en Tablas',
+        body: 'Filtra en segundos por texto libre (concepto, proveedor, banco), mes calendario, día exacto, proyecto, cliente, rango de importes mínimo/máximo y estado (Activos o Inactivos).',
+        accent: COLORS.blue,
+      },
+      {
+        tag: 'Reportes Listos para Junta',
+        title: 'Exportación Fiel a tus Filtros',
+        body: 'Todo archivo Excel (.xlsx) o PDF (.pdf) descargado incluye exactamente los registros filtrados en pantalla, con tarjetas de resumen (KPIs), subtotales y totales al pie.',
+        accent: COLORS.emerald,
+      },
+    ],
+    sec6
+  );
+
+  drawCallout(
+    'Borrado Seguro de Movimientos Vinculados (Egresos y Préstamos)',
+    'Cuando eliminas un egreso que originó un préstamo o tarjeta (o viceversa), la ventana de confirmación te avisará antes de proceder para mantener ambos módulos exactamente conciliados sin registros huérfanos. Si eliminas un abono, el saldo adeudado del préstamo se revierte automáticamente.',
+    sec6,
+    'navy'
+  );
+
+  // =========================================================================
+  // PAGINA 9 · SECCION 07: FLUJO DIARIO RECOMENDADO Y PREGUNTAS FRECUENTES
+  // =========================================================================
+  const sec7 = '07. Rutina Diaria y Preguntas Frecuentes';
+  doc.addPage();
+  drawPageHeader(sec7);
+  drawSectionTitle(
+    '07',
+    'Flujo de Trabajo Diario y Preguntas Frecuentes',
+    'Rutina recomendada para el equipo operativo y respuestas rápidas de consulta',
+    sec7
+  );
+
+  drawTwoColCards(
+    [
+      {
+        tag: 'Checklist Diario · Contabilidad',
+        title: 'Rol Administración',
+        body: '1. Captura cobros recibidos en Ingresos ligando Cliente, Proyecto, S.A. y Banco.\n2. Registra gastos, facturas o tickets OCR en Egresos (se envían al Admin).\n3. Solicita abonos a tarjetas/préstamos seleccionando la cuenta de retiro.\n4. Revisa Notificaciones para validar aprobaciones o corregir rechazos.\n5. Exporta reportes Excel/PDF por mes, proyecto o cuenta bancaria.',
+        accent: COLORS.blue,
+      },
+      {
+        tag: 'Checklist Diario · Dirección',
+        title: 'Rol Admin (Socio / Director)',
+        body: '1. Abre la campana de Notificaciones para revisar solicitudes pendientes.\n2. Verifica importe, obra y cuenta origen; haz clic en Autorizar o Rechazar.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por S.A.\n4. Entra a Proyectos para evaluar utilidad/flujo neto por obra individual.\n5. Descarga el Dossier PDF o Excel para juntas directivas y socios.',
+        accent: COLORS.amber,
+      },
+    ],
+    sec7
+  );
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Pregunta Frecuente', 'Respuesta Oficial']],
+    body: [
+      ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
+      ['¿Por qué Administración ve un candado en egresos o préstamos ya aprobados?', 'Por control interno: una vez que Dirección autoriza un movimiento bancario o crédito, únicamente el rol Admin puede modificarlo, desactivarlo o eliminarlo.'],
+      ['¿Necesito recargar la página para ver lo que acaba de registrar mi equipo?', 'No. La plataforma sincroniza cambios automáticamente en vivo y al retomar la pestaña; también puedes pulsar "Sincronizar" en la barra superior en cualquier momento.'],
+      ['¿Cómo entro a ver toda la información individual de un solo proyecto?', 'Desde la pestaña "Proyectos" o haciendo clic en el botón "Expediente" de cualquier obra en el Resumen. Ahí verás sus KPIs, movimientos, ingresos, egresos y préstamos propios.'],
+      ['¿Qué debo hacer si un usuario olvidó su contraseña de acceso?', 'Un usuario con rol Admin puede asignarle una nueva contraseña al instante desde "Mi Perfil > Gestión de Usuarios del Equipo".'],
+    ],
+    margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
+    styles: { fontSize: 8.1, cellPadding: 5.5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: COLORS.slate50 },
+    columnStyles: {
+      0: { cellWidth: 195, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 'auto' },
+    },
+  });
+  y = getFinalY(y + 180) + 22;
+
+  // Bloque de cierre institucional con logotipo vectorial
+  ensureSpace(64, sec7);
+  doc.setFillColor(...COLORS.navy);
+  doc.roundedRect(marginX, y, contentWidth, 58, 7, 7, 'F');
+  doc.setFillColor(...COLORS.amberBright);
+  doc.rect(marginX, y + 54, contentWidth, 4, 'F');
+
+  drawBrandLockup(doc, marginX + 16, y + 12, 32, 'dark-bg');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(251, 191, 36);
+  doc.text('DOCUMENTACIÓN OFICIAL DE OPERACIÓN', pageWidth - marginX - 16, y + 23, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Plataforma CDO · Versión 2.8 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+    align: 'right',
+  });
+
+  // =========================================================================
+  // NUMERACION Y PIE DE PAGINA EN TODAS LAS PAGINAS INTERIORES
+  // =========================================================================
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 2; i <= totalPages; i++) {
+    doc.setPage(i);
+
+    // Garantia de encabezado si alguna tabla hubiera saltado de pagina
+    if (!pageHeaders.has(i)) {
+      drawPageHeader(pageHeaders.get(i - 1) || 'Manual de Usuario');
+    }
+
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.7);
+    doc.line(marginX, pageHeight - 36, pageWidth - marginX, pageHeight - 36);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...COLORS.navy);
+    const brandFooter = 'PROYECTOS CONSTRUCCIONES';
+    doc.text(brandFooter, marginX, pageHeight - 21);
+    const brandFooterW = doc.getTextWidth(brandFooter);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLORS.slate400);
+    doc.text(' · Manual de Usuario y Especificaciones del Sistema CDO', marginX + brandFooterW + 3, pageHeight - 21);
+
+    doc.setFillColor(...COLORS.slate100);
+    doc.roundedRect(pageWidth - marginX - 66, pageHeight - 30, 66, 14, 3, 3, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(`Pág. ${i} de ${totalPages}`, pageWidth - marginX - 33, pageHeight - 20.5, {
+      align: 'center',
+    });
+  }
+
+  return doc;
+}
+
+export function exportUserManualToPDF(): void {
+  const doc = buildUserManualPDFDocument();
+  doc.save('Manual_de_Usuario_Proyectos_Construcciones.pdf');
+}

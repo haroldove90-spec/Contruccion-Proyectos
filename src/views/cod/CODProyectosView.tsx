@@ -1010,6 +1010,7 @@ export const CODProyectosView: React.FC = () => {
                                 });
                               } else {
                                 const r = item.raw;
+                                const canModExp = isAdmin || r.approvalStatus !== 'autorizado';
                                 setDetailModal({
                                   title: 'Detalle de Egreso del Proyecto',
                                   subtitle: r.concept,
@@ -1029,16 +1030,23 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'Autorización', value: r.approvalStatus },
                                   ],
                                   notes: r.rejectionReason,
-                                  onToggleActive: () => toggleExpenseActive(r.id),
-                                  onDelete: () =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar egreso?',
-                                      description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
-                                      onConfirm: () => {
-                                        deleteExpense(r.id);
-                                        setDeleteModal(null);
-                                      },
-                                    }),
+                                  onToggleActive: canModExp ? () => toggleExpenseActive(r.id) : undefined,
+                                  onDelete: canModExp
+                                    ? () =>
+                                        setDeleteModal({
+                                          title: '¿Eliminar egreso?',
+                                          description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
+                                          warningNotice: r.linkedLoanId
+                                            ? r.expenseKind === 'abono_prestamo'
+                                              ? 'Este egreso es un abono a préstamo: al eliminarlo se revertirá el saldo abonado en Préstamos y Tarjetas.'
+                                              : 'Este egreso está vinculado a un Préstamo/Tarjeta: al eliminarlo también se eliminará el registro asociado.'
+                                            : undefined,
+                                          onConfirm: () => {
+                                            deleteExpense(r.id);
+                                            setDeleteModal(null);
+                                          },
+                                        })
+                                    : undefined,
                                 });
                               }
                             }}
@@ -1203,6 +1211,7 @@ export const CODProyectosView: React.FC = () => {
                 <tbody className="divide-y divide-slate-200">
                   {filteredExpenses.map((exp) => {
                     const isAct = exp.isActive !== false;
+                    const canModExp = isAdmin || exp.approvalStatus !== 'autorizado';
                     return (
                       <tr
                         key={exp.id}
@@ -1284,7 +1293,7 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'Estatus', value: exp.approvalStatus },
                                   ],
                                   notes: exp.rejectionReason,
-                                  onToggleActive: () => toggleExpenseActive(exp.id),
+                                  onToggleActive: canModExp ? () => toggleExpenseActive(exp.id) : undefined,
                                 })
                               }
                               className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
@@ -1292,35 +1301,44 @@ export const CODProyectosView: React.FC = () => {
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleExpenseActive(exp.id)}
-                              className={`p-1.5 rounded-lg cursor-pointer ${
-                                isAct
-                                  ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                  : 'text-emerald-600 hover:bg-emerald-50'
-                              }`}
-                              title={isAct ? 'Desactivar' : 'Reactivar'}
-                            >
-                              <Power className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteModal({
-                                  title: '¿Eliminar egreso?',
-                                  description: `Se eliminará "${exp.concept}" por $${fmt(exp.total)} de Supabase.`,
-                                  onConfirm: () => {
-                                    deleteExpense(exp.id);
-                                    setDeleteModal(null);
-                                  },
-                                })
-                              }
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canModExp && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpenseActive(exp.id)}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                  title={isAct ? 'Desactivar' : 'Reactivar'}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar egreso?',
+                                      description: `Se eliminará "${exp.concept}" por $${fmt(exp.total)} de Supabase.`,
+                                      warningNotice: exp.linkedLoanId
+                                        ? exp.expenseKind === 'abono_prestamo'
+                                          ? 'Al eliminar este abono, el saldo pagado del préstamo vinculado se revertirá.'
+                                          : 'Al eliminar este egreso, también se eliminará el préstamo o crédito vinculado.'
+                                        : undefined,
+                                      onConfirm: () => {
+                                        deleteExpense(exp.id);
+                                        setDeleteModal(null);
+                                      },
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                  title="Eliminar"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1358,6 +1376,7 @@ export const CODProyectosView: React.FC = () => {
                 <tbody className="divide-y divide-slate-200">
                   {filteredLoans.map((loan) => {
                     const isAct = loan.isActive !== false;
+                    const canModLoan = isAdmin || (loan.status !== 'activo' && loan.status !== 'liquidado');
                     return (
                       <tr
                         key={loan.id}
@@ -1430,7 +1449,7 @@ export const CODProyectosView: React.FC = () => {
                                     },
                                   ],
                                   notes: loan.notes,
-                                  onToggleActive: () => toggleLoanCreditActive(loan.id),
+                                  onToggleActive: canModLoan ? () => toggleLoanCreditActive(loan.id) : undefined,
                                 })
                               }
                               className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
@@ -1438,35 +1457,42 @@ export const CODProyectosView: React.FC = () => {
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleLoanCreditActive(loan.id)}
-                              className={`p-1.5 rounded-lg cursor-pointer ${
-                                isAct
-                                  ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                  : 'text-emerald-600 hover:bg-emerald-50'
-                              }`}
-                              title={isAct ? 'Desactivar' : 'Reactivar'}
-                            >
-                              <Power className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteModal({
-                                  title: '¿Eliminar préstamo / crédito?',
-                                  description: `Se eliminará "${loan.title}" de Supabase.`,
-                                  onConfirm: () => {
-                                    deleteLoanCredit(loan.id);
-                                    setDeleteModal(null);
-                                  },
-                                })
-                              }
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canModLoan && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleLoanCreditActive(loan.id)}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                  title={isAct ? 'Desactivar' : 'Reactivar'}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteModal({
+                                      title: '¿Eliminar préstamo / crédito?',
+                                      description: `Se eliminará "${loan.title}" de Supabase.`,
+                                      warningNotice: loan.sourceExpenseId
+                                        ? 'Este préstamo se creó desde Egresos: al eliminarlo, también se eliminará el egreso de origen.'
+                                        : undefined,
+                                      onConfirm: () => {
+                                        deleteLoanCredit(loan.id);
+                                        setDeleteModal(null);
+                                      },
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                  title="Eliminar"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

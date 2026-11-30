@@ -29,6 +29,7 @@ import {
   FileSpreadsheet,
   FileText,
   Save,
+  Lock,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -180,6 +181,10 @@ export const CODPrestamosView: React.FC = () => {
     }
 
     const resolvedCompanyId = companyId || activeCompanies[0]?.id || companies[0]?.id || '';
+    if (!resolvedCompanyId) {
+      setFeedback('Primero da de alta al menos una Sociedad Anónima (S.A.) en Catálogos.');
+      return;
+    }
 
     if (editingId) {
       const parsedPaid = Math.max(0, parseFloat(paidAmountInput) || 0);
@@ -207,7 +212,6 @@ export const CODPrestamosView: React.FC = () => {
         originalAmount: parsedAmount,
         paidAmount: parsedPaid,
         remainingAmount: remaining,
-        status: remaining <= 0 ? 'liquidado' : 'activo',
         notes: notes.trim() || undefined,
       });
       setFeedback(`Registro "${title.trim()}" actualizado correctamente en Supabase.`);
@@ -241,6 +245,7 @@ export const CODPrestamosView: React.FC = () => {
   const handleConfirmPayment = (loan: CDOLoanCredit) => {
     const val = parseFloat(paymentAmount);
     if (!Number.isFinite(val) || val <= 0) return;
+    if (!isAdmin && !paymentDeductAccountId) return;
 
     registerLoanPayment(loan.id, val, {
       deductFromAccountId: paymentDeductAccountId || undefined,
@@ -899,6 +904,7 @@ export const CODPrestamosView: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {filteredLoans.map((row) => {
                 const isAct = row.isActive !== false;
+                const canModifyLoan = isAdmin || (row.status !== 'activo' && row.status !== 'liquidado');
                 return (
                   <React.Fragment key={row.id}>
                     <tr className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}>
@@ -1025,7 +1031,11 @@ export const CODPrestamosView: React.FC = () => {
                               onClick={() => {
                                 setPayingLoanId(payingLoanId === row.id ? null : row.id);
                                 setPaymentAmount(String(row.remainingAmount));
-                                setPaymentDeductAccountId(row.accountId || '');
+                                const defaultAcc =
+                                  row.accountId && activeAccounts.some((a) => a.id === row.accountId)
+                                    ? row.accountId
+                                    : activeAccounts[0]?.id || '';
+                                setPaymentDeductAccountId(isAdmin ? row.accountId || '' : defaultAcc);
                               }}
                               className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold rounded-lg cursor-pointer"
                             >
@@ -1042,36 +1052,47 @@ export const CODPrestamosView: React.FC = () => {
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleStartEdit(row)}
-                            title="Editar préstamo / tarjeta"
-                            className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
+                          {canModifyLoan ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(row)}
+                                title="Editar préstamo / tarjeta"
+                                className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
 
-                          <button
-                            type="button"
-                            onClick={() => toggleLoanCreditActive(row.id)}
-                            title={isAct ? 'Desactivar registro' : 'Reactivar registro'}
-                            className={`p-1.5 rounded-lg cursor-pointer ${
-                              isAct
-                                ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                : 'text-emerald-600 hover:bg-emerald-50'
-                            }`}
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleLoanCreditActive(row.id)}
+                                title={isAct ? 'Desactivar registro' : 'Reactivar registro'}
+                                className={`p-1.5 rounded-lg cursor-pointer ${
+                                  isAct
+                                    ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                    : 'text-emerald-600 hover:bg-emerald-50'
+                                }`}
+                              >
+                                <Power className="w-3.5 h-3.5" />
+                              </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setDeletingLoan(row)}
-                            title="Eliminar registro"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingLoan(row)}
+                                title="Eliminar registro"
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <span
+                              title="Autorizado por Admin: solo el rol Admin puede editar, desactivar o eliminar este préstamo."
+                              className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-slate-400 bg-slate-100 text-[10px] font-semibold"
+                            >
+                              <Lock className="w-3 h-3" />
+                            </span>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1096,14 +1117,20 @@ export const CODPrestamosView: React.FC = () => {
 
                             <div>
                               <label className="block text-[10px] font-bold text-slate-700 mb-1">
-                                Descontar de Cuenta Bancaria (Opcional)
+                                {isAdmin
+                                  ? 'Descontar de Cuenta Bancaria (Opcional)'
+                                  : 'Cuenta Bancaria de Retiro (Obligatoria · Requiere autorización Admin) *'}
                               </label>
                               <select
                                 value={paymentDeductAccountId}
                                 onChange={(e) => setPaymentDeductAccountId(e.target.value)}
                                 className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg cursor-pointer"
                               >
-                                <option value="">-- Solo registrar abono sin descontar banco --</option>
+                                {isAdmin ? (
+                                  <option value="">-- Solo registrar abono sin descontar banco --</option>
+                                ) : (
+                                  <option value="">-- Selecciona cuenta bancaria --</option>
+                                )}
                                 {activeAccounts.map((a) => (
                                   <option key={a.id} value={a.id}>
                                     {a.name} (Saldo ${fmt(a.currentBalance)})
@@ -1128,10 +1155,11 @@ export const CODPrestamosView: React.FC = () => {
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
+                                disabled={!isAdmin && !paymentDeductAccountId}
                                 onClick={() => handleConfirmPayment(row)}
-                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg cursor-pointer"
                               >
-                                Aplicar Abono
+                                {isAdmin ? 'Aplicar Abono' : 'Solicitar Abono al Admin'}
                               </button>
                               <button
                                 type="button"
@@ -1197,9 +1225,21 @@ export const CODPrestamosView: React.FC = () => {
             },
           ]}
           notes={viewingLoan.notes}
-          onEdit={() => handleStartEdit(viewingLoan)}
-          onToggleActive={() => toggleLoanCreditActive(viewingLoan.id)}
-          onDelete={() => setDeletingLoan(viewingLoan)}
+          onEdit={
+            isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado')
+              ? () => handleStartEdit(viewingLoan)
+              : undefined
+          }
+          onToggleActive={
+            isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado')
+              ? () => toggleLoanCreditActive(viewingLoan.id)
+              : undefined
+          }
+          onDelete={
+            isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado')
+              ? () => setDeletingLoan(viewingLoan)
+              : undefined
+          }
         />
       )}
 
@@ -1211,6 +1251,11 @@ export const CODPrestamosView: React.FC = () => {
           deletingLoan
             ? `Se eliminará permanentemente "${deletingLoan.title}" (${deletingLoan.institution}) por $${fmt(deletingLoan.originalAmount)} de Supabase.`
             : ''
+        }
+        warningNotice={
+          deletingLoan?.sourceExpenseId
+            ? 'Este registro se originó desde el módulo de Egresos: al eliminarlo, también se eliminará el egreso vinculado y se recalculará automáticamente el saldo bancario.'
+            : undefined
         }
         confirmLabel="Sí, eliminar"
         onConfirm={() => {

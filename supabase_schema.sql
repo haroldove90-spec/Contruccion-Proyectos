@@ -336,6 +336,38 @@ INSERT INTO public.cdo_users (id, full_name, username, password_hash, role, posi
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
+-- ACTIVACIÓN DE SUPABASE REALTIME EN LAS 10 TABLAS (IDEMPOTENTE)
+-- Permite sincronización instantánea entre múltiples usuarios y dispositivos
+-- ============================================================================
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'cdo_users',
+    'cdo_companies',
+    'cdo_clients',
+    'cdo_projects',
+    'cdo_accounts',
+    'cdo_concepts',
+    'cdo_incomes',
+    'cdo_expenses',
+    'cdo_loans_credits',
+    'cdo_notifications'
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = tbl
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    END IF;
+  END LOOP;
+END $$;
+
+-- ============================================================================
 -- LIMPIEZA TOTAL DE DATOS DE MUESTRA (OPCIONAL - También disponible desde la app)
 -- Descomenta las siguientes líneas si deseas vaciar todo de inmediato desde SQL:
 -- ============================================================================

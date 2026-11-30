@@ -31,18 +31,22 @@ const fmt = (n: number) =>
 
 export const CODBancosView: React.FC = () => {
   const {
+    currentUser,
     companies,
     clients,
     costCenters,
     accounts,
     incomes,
     expenses,
+    loansCredits,
     selectedCompanyFilter,
     addAccount,
     updateAccount,
     toggleAccountActive,
     deleteAccount,
   } = useCOD();
+
+  const isAdmin = currentUser?.role === 'admin';
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
@@ -243,13 +247,14 @@ export const CODBancosView: React.FC = () => {
 
   const handleCreateAccount = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAccName.trim()) return;
+    const resolvedCompanyId = newAccCompanyId || activeCompanies[0]?.id || '';
+    if (!newAccName.trim() || !resolvedCompanyId) return;
     const initialNum = parseFloat(newAccInitial);
     const created = addAccount({
       name: newAccName,
       accountNumber: newAccNumber,
       type: newAccType,
-      companyId: newAccCompanyId || companies[0]?.id || '',
+      companyId: resolvedCompanyId,
       initialBalance: Number.isFinite(initialNum) ? initialNum : 0,
     });
     setFeedback(
@@ -338,11 +343,15 @@ export const CODBancosView: React.FC = () => {
                 S.A. Asociada *
               </label>
               <select
+                required
                 value={newAccCompanyId}
                 onChange={(e) => setNewAccCompanyId(e.target.value)}
                 className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
               >
-                {companies.map((c) => (
+                {activeCompanies.length === 0 && (
+                  <option value="">-- Da de alta una S.A. en Catálogos --</option>
+                )}
+                {activeCompanies.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -366,10 +375,18 @@ export const CODBancosView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {activeCompanies.length === 0 ? (
+              <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
+                Primero registra una Sociedad Anónima (S.A.) en Catálogos y Clientes.
+              </span>
+            ) : (
+              <span />
+            )}
             <button
               type="submit"
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+              disabled={activeCompanies.length === 0 || !newAccCompanyId}
+              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-xl cursor-pointer"
             >
               Guardar Cuenta en Control Bancario
             </button>
@@ -542,7 +559,7 @@ export const CODBancosView: React.FC = () => {
                       className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700"
                       onClick={(e) => isEditing && e.stopPropagation()}
                     >
-                      {isEditing ? (
+                      {isEditing && isAdmin ? (
                         <input
                           type="number"
                           step="0.01"
@@ -576,7 +593,10 @@ export const CODBancosView: React.FC = () => {
                                   accountNumber: editForm.accountNumber.trim() || undefined,
                                   type: editForm.type,
                                   companyId: editForm.companyId,
-                                  initialBalance: Number.isFinite(parsed) ? parsed : acc.initialBalance,
+                                  initialBalance:
+                                    isAdmin && Number.isFinite(parsed)
+                                      ? parsed
+                                      : acc.initialBalance,
                                 });
                                 setEditingAccountId(null);
                               }}
@@ -630,14 +650,16 @@ export const CODBancosView: React.FC = () => {
                             >
                               <Power className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteAcc(acc)}
-                              title="Eliminar cuenta"
-                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAcc(acc)}
+                                title="Eliminar cuenta"
+                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -828,7 +850,7 @@ export const CODBancosView: React.FC = () => {
             });
           }}
           onToggleActive={() => toggleAccountActive(viewingAccount.id)}
-          onDelete={() => setConfirmDeleteAcc(viewingAccount)}
+          onDelete={isAdmin ? () => setConfirmDeleteAcc(viewingAccount) : undefined}
         />
       )}
 
@@ -844,23 +866,61 @@ export const CODBancosView: React.FC = () => {
         />
       )}
 
-      <ConfirmActionModal
-        isOpen={Boolean(confirmDeleteAcc)}
-        title="Eliminar Cuenta Bancaria"
-        description={
-          confirmDeleteAcc
-            ? `¿Deseas eliminar permanentemente la cuenta "${confirmDeleteAcc.name}" de Supabase?`
-            : ''
-        }
-        onConfirm={() => {
-          if (confirmDeleteAcc) {
-            deleteAccount(confirmDeleteAcc.id);
-            if (selectedAccountId === confirmDeleteAcc.id) setSelectedAccountId('ALL');
-            setConfirmDeleteAcc(null);
-          }
-        }}
-        onCancel={() => setConfirmDeleteAcc(null)}
-      />
+      {(() => {
+        const incCount = confirmDeleteAcc
+          ? incomes.filter((i) => i.accountId === confirmDeleteAcc.id).length
+          : 0;
+        const expCount = confirmDeleteAcc
+          ? expenses.filter((e) => e.accountId === confirmDeleteAcc.id).length
+          : 0;
+        const loanCount = confirmDeleteAcc
+          ? loansCredits.filter((l) => l.accountId === confirmDeleteAcc.id).length
+          : 0;
+        const totalLinked = incCount + expCount + loanCount;
+        const parts = [
+          incCount > 0 ? `${incCount} ingreso(s)` : null,
+          expCount > 0 ? `${expCount} egreso(s)` : null,
+          loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
+        ].filter(Boolean);
+        const canDeactivateInstead =
+          Boolean(confirmDeleteAcc) && totalLinked > 0 && confirmDeleteAcc?.isActive !== false;
+
+        return (
+          <ConfirmActionModal
+            isOpen={Boolean(confirmDeleteAcc)}
+            title="Eliminar Cuenta Bancaria"
+            description={
+              confirmDeleteAcc
+                ? `¿Deseas eliminar permanentemente la cuenta "${confirmDeleteAcc.name}" de Supabase?`
+                : ''
+            }
+            warningNotice={
+              totalLinked > 0
+                ? `ATENCIÓN CONTABLE: Esta cuenta tiene ${parts.join(', ')} registrados. Si la eliminas permanentemente, esos movimientos históricos perderán su vínculo de cuenta y dejarán de sumarse en los saldos bancarios. Te recomendamos DESACTIVARLA en su lugar.`
+                : undefined
+            }
+            secondaryActionLabel={
+              canDeactivateInstead ? 'Desactivar en su lugar (Recomendado)' : undefined
+            }
+            onSecondaryAction={
+              canDeactivateInstead && confirmDeleteAcc
+                ? () => {
+                    toggleAccountActive(confirmDeleteAcc.id);
+                    setConfirmDeleteAcc(null);
+                  }
+                : undefined
+            }
+            onConfirm={() => {
+              if (confirmDeleteAcc) {
+                deleteAccount(confirmDeleteAcc.id);
+                if (selectedAccountId === confirmDeleteAcc.id) setSelectedAccountId('ALL');
+                setConfirmDeleteAcc(null);
+              }
+            }}
+            onCancel={() => setConfirmDeleteAcc(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

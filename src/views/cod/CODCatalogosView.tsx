@@ -51,7 +51,7 @@ interface DetailPayload {
   fields: RecordDetailField[];
   onEdit: () => void;
   onToggleActive: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }
 
 interface DeletePayload {
@@ -267,24 +267,34 @@ export const CODCatalogosView: React.FC = () => {
 
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projName.trim()) return;
-    addCostCenter(
-      projName,
-      projCompanyId || activeCompanies[0]?.id || companies[0]?.id || '',
-      projClientId || undefined
-    );
+    const resolvedCompanyId = projCompanyId || activeCompanies[0]?.id || '';
+    if (!projName.trim() || !resolvedCompanyId) {
+      setBanner({
+        type: 'error',
+        text: 'Primero da de alta al menos una Sociedad Anónima (S.A.) activa antes de crear un proyecto.',
+      });
+      return;
+    }
+    addCostCenter(projName, resolvedCompanyId, projClientId || undefined);
     setProjName('');
   };
 
   const handleAddAccount = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accName.trim()) return;
+    const resolvedCompanyId = accCompanyId || activeCompanies[0]?.id || '';
+    if (!accName.trim() || !resolvedCompanyId) {
+      setBanner({
+        type: 'error',
+        text: 'Primero da de alta al menos una Sociedad Anónima (S.A.) activa antes de crear una cuenta bancaria.',
+      });
+      return;
+    }
     const initVal = parseFloat(accInitial);
     addAccount({
       name: accName,
       accountNumber: accNumber,
       type: accType,
-      companyId: accCompanyId || activeCompanies[0]?.id || companies[0]?.id || '',
+      companyId: resolvedCompanyId,
       initialBalance: Number.isFinite(initVal) ? initVal : 0,
     });
     setAccName('');
@@ -382,6 +392,80 @@ export const CODCatalogosView: React.FC = () => {
     });
   };
 
+  const requestDeleteAccount = (acc: CODAccountComputed) => {
+    if (!isAdmin) return;
+    const incCount = incomes.filter((i) => i.accountId === acc.id).length;
+    const expCount = expenses.filter((e) => e.accountId === acc.id).length;
+    const loanCount = loansCredits.filter((l) => l.accountId === acc.id).length;
+    const totalLinked = incCount + expCount + loanCount;
+
+    const parts = [
+      incCount > 0 ? `${incCount} ingreso(s)` : null,
+      expCount > 0 ? `${expCount} egreso(s)` : null,
+      loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
+    ].filter(Boolean);
+
+    const isAct = acc.isActive !== false;
+
+    setDeleteModal({
+      title: `¿Eliminar cuenta "${acc.name}"?`,
+      description: `Se eliminará permanentemente esta cuenta bancaria/efectivo de Supabase.`,
+      warningNotice:
+        totalLinked > 0
+          ? `ATENCIÓN CONTABLE: Esta cuenta tiene ${parts.join(', ')} ligados. Si la eliminas permanentemente, esos movimientos históricos perderán su vínculo de cuenta y dejarán de sumarse en los saldos bancarios. Te recomendamos DESACTIVARLA en su lugar.`
+          : undefined,
+      secondaryActionLabel:
+        totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
+      onSecondaryAction:
+        totalLinked > 0 && isAct
+          ? () => {
+              toggleAccountActive(acc.id);
+              setDeleteModal(null);
+            }
+          : undefined,
+      onConfirm: () => deleteAccount(acc.id),
+    });
+  };
+
+  const requestDeleteCompany = (co: CODCompany) => {
+    if (!isAdmin) return;
+    const projCount = costCenters.filter((p) => p.companyId === co.id).length;
+    const accCount = accounts.filter((a) => a.companyId === co.id).length;
+    const incCount = incomes.filter((i) => i.companyId === co.id).length;
+    const expCount = expenses.filter((e) => e.companyId === co.id).length;
+    const loanCount = loansCredits.filter((l) => l.companyId === co.id).length;
+    const totalLinked = projCount + accCount + incCount + expCount + loanCount;
+
+    const parts = [
+      projCount > 0 ? `${projCount} proyecto(s)` : null,
+      accCount > 0 ? `${accCount} cuenta(s) bancaria(s)` : null,
+      incCount > 0 ? `${incCount} ingreso(s)` : null,
+      expCount > 0 ? `${expCount} egreso(s)` : null,
+      loanCount > 0 ? `${loanCount} préstamo(s)` : null,
+    ].filter(Boolean);
+
+    const isAct = co.isActive !== false;
+
+    setDeleteModal({
+      title: `¿Eliminar Sociedad Anónima "${co.name}"?`,
+      description: `Se eliminará permanentemente esta S.A. de Supabase y desaparecerá del Resumen Consolidado.`,
+      warningNotice:
+        totalLinked > 0
+          ? `ATENCIÓN CONTABLE: Esta S.A. tiene ${parts.join(', ')} ligados. Si la borras, esos registros quedarán sin empresa asignada y dejarán de reflejarse en la matriz de Resumen Consolidado. Te recomendamos DESACTIVARLA en su lugar.`
+          : undefined,
+      secondaryActionLabel:
+        totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
+      onSecondaryAction:
+        totalLinked > 0 && isAct
+          ? () => {
+              toggleCompanyActive(co.id);
+              setDeleteModal(null);
+            }
+          : undefined,
+      onConfirm: () => deleteCompany(co.id),
+    });
+  };
+
   // Detail modal helpers
   const openClientDetail = (cli: CODClient) => {
     setDetailModal({
@@ -462,12 +546,7 @@ export const CODCatalogosView: React.FC = () => {
         });
       },
       onToggleActive: () => toggleAccountActive(acc.id),
-      onDelete: () =>
-        setDeleteModal({
-          title: '¿Eliminar cuenta bancaria?',
-          description: `Se eliminará permanentemente "${acc.name}" de Supabase.`,
-          onConfirm: () => deleteAccount(acc.id),
-        }),
+      onDelete: isAdmin ? () => requestDeleteAccount(acc) : undefined,
     });
   };
 
@@ -488,12 +567,7 @@ export const CODCatalogosView: React.FC = () => {
         setEditCompData({ name: co.name, rfc: co.rfc || '' });
       },
       onToggleActive: () => toggleCompanyActive(co.id),
-      onDelete: () =>
-        setDeleteModal({
-          title: '¿Eliminar Sociedad Anónima?',
-          description: `Se eliminará permanentemente "${co.name}" de Supabase.`,
-          onConfirm: () => deleteCompany(co.id),
-        }),
+      onDelete: isAdmin ? () => requestDeleteCompany(co) : undefined,
     });
   };
 
@@ -1449,7 +1523,7 @@ export const CODCatalogosView: React.FC = () => {
                           )}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums">
-                          {isEditing ? (
+                          {isEditing && isAdmin ? (
                             <input
                               type="number"
                               step="0.01"
@@ -1491,9 +1565,10 @@ export const CODCatalogosView: React.FC = () => {
                                       accountNumber: editAccData.accountNumber.trim() || undefined,
                                       type: editAccData.type,
                                       companyId: editAccData.companyId,
-                                      initialBalance: Number.isFinite(num)
-                                        ? num
-                                        : acc.initialBalance,
+                                      initialBalance:
+                                        isAdmin && Number.isFinite(num)
+                                          ? num
+                                          : acc.initialBalance,
                                     });
                                     setEditingAccId(null);
                                   }}
@@ -1550,20 +1625,16 @@ export const CODCatalogosView: React.FC = () => {
                                 >
                                   <Power className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar cuenta bancaria?',
-                                      description: `Se eliminará permanentemente "${acc.name}" de Supabase.`,
-                                      onConfirm: () => deleteAccount(acc.id),
-                                    })
-                                  }
-                                  title="Eliminar cuenta"
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => requestDeleteAccount(acc)}
+                                    title="Eliminar cuenta"
+                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -1750,20 +1821,16 @@ export const CODCatalogosView: React.FC = () => {
                                 >
                                   <Power className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar Sociedad Anónima?',
-                                      description: `Se eliminará permanentemente "${co.name}" de Supabase.`,
-                                      onConfirm: () => deleteCompany(co.id),
-                                    })
-                                  }
-                                  title="Eliminar S.A."
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => requestDeleteCompany(co)}
+                                    title="Eliminar S.A."
+                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>

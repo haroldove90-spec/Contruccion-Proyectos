@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { ERPProvider, useERP } from './context/ERPContext';
 import { CODProvider, useCOD } from './context/CODContext';
 import { RoleSelectionScreen } from './components/RoleSelectionScreen';
@@ -35,7 +36,15 @@ const CDO_TABS = [
 
 const DashboardContent: React.FC = () => {
   const { currentRole, setCurrentRole, activeModule, setActiveModule } = useERP();
-  const { currentUser, unreadNotificationsCount, pendingApprovalsCount } = useCOD();
+  const {
+    currentUser,
+    unreadNotificationsCount,
+    pendingApprovalsCount,
+    lastSync,
+    clearLastSync,
+    isSyncing,
+    refreshFromSupabase,
+  } = useCOD();
 
   React.useEffect(() => {
     if (currentUser && currentRole !== currentUser.role) {
@@ -85,6 +94,47 @@ const DashboardContent: React.FC = () => {
         <DesktopSidebar />
 
         <main className="flex-1 p-4 md:p-6 pb-24 lg:pb-8 overflow-y-auto w-full space-y-4">
+          {lastSync?.isError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 bg-rose-50 border border-rose-300 text-rose-900 px-4 py-3 rounded-2xl shadow-2xs text-xs"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-black text-rose-950">
+                    {lastSync.title} (
+                    {new Date(lastSync.timestamp).toLocaleTimeString('es-MX', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                    )
+                  </div>
+                  <div className="text-rose-800 break-words mt-0.5">{lastSync.detail}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void refreshFromSupabase(false)}
+                  disabled={isSyncing}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white font-bold rounded-lg cursor-pointer transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  <span>Reintentar / Sincronizar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={clearLastSync}
+                  title="Cerrar aviso"
+                  className="p-1.5 text-rose-700 hover:bg-rose-100 rounded-lg cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2.5">
             {CDO_TABS.map((tab) => {
               const isActive =

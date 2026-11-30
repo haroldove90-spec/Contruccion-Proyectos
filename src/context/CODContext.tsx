@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   fetchAllCDOFromSupabase,
+  fetchCDOUsersFromSupabase,
+  subscribeToCDORealtime,
   dbUpsertCompany,
   dbDeleteCompany,
   dbUpsertClient,
@@ -23,6 +25,10 @@ import {
   dbDeleteUser,
   dbClearMovementsToZero,
   dbClearAllDataToZero,
+  dbPropagateCompanyName,
+  dbPropagateClientName,
+  dbPropagateProjectName,
+  dbPropagateAccountName,
 } from '../lib/cdoSupabaseSync';
 import { sha256Hex } from '../lib/hash';
 
@@ -253,6 +259,7 @@ export interface AddCODExpenseInput {
   companyId: string;
   accountId: string;
   subtotal: number;
+  exactTotal?: number;
   capturedVia: 'Manual' | 'WhatsApp OCR';
   expenseKind?: ExpenseKind;
   loanInstitution?: string;
@@ -288,7 +295,10 @@ export interface AddCODAccountInput {
 interface CODContextType {
   users: CDOUser[];
   currentUser: CDOUser | null;
-  login: (username: string, password: string) => { ok: true; user: CDOUser } | { ok: false; error: string };
+  login: (
+    username: string,
+    password: string
+  ) => Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }>;
   logout: () => void;
   updateCurrentUserProfile: (data: {
     fullName: string;
@@ -331,6 +341,9 @@ interface CODContextType {
   setSelectedProjectId: (id: string | null) => void;
   lastSync: CODSyncBanner | null;
   clearLastSync: () => void;
+  isSyncing: boolean;
+  lastRemoteSyncAt: number | null;
+  refreshFromSupabase: (silent?: boolean) => Promise<boolean>;
 
   // Incomes CRUD
   addIncome: (input: AddCODIncomeInput) => CODIncome;
@@ -446,6 +459,22 @@ function loadCODStored<T>(key: string, fallback: T): T {
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+const makeId = (prefix: string) =>
+  `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+const computeTaxBreakdown = (subtotalInput: number, exactTotal?: number) => {
+  if (exactTotal !== undefined && Number.isFinite(exactTotal) && exactTotal >= 0) {
+    const total = round2(Math.max(0, exactTotal));
+    const subtotal = round2(total / 1.16);
+    const iva = round2(total - subtotal);
+    return { subtotal, iva, total };
+  }
+  const subtotal = round2(Math.max(0, subtotalInput));
+  const iva = round2(subtotal * 0.16);
+  const total = round2(subtotal + iva);
+  return { subtotal, iva, total };
+};
+
 export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState<string>(() => {
     try {
@@ -534,21 +563,102 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     loadCODStored(STORAGE_KEYS.notifications, [])
   );
   const [lastSync, setLastSync] = useState<CODSyncBanner | null>(null);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [lastRemoteSyncAt, setLastRemoteSyncAt] = useState<number | null>(null);
+  const isFetchingRef = useRef(false);
+  const usersSyncedFromRemoteRef = useRef(false);
 
-  const persistToSupabase = (promise: Promise<unknown>, errorTitle: string) => {
-    void promise.catch((err) => {
-      const msg = err instanceof Error ? err.message : 'Error de conexión con Supabase';
-      console.error(`${errorTitle}:`, err);
-      setLastSync({
-        id: `sync-err-${Date.now()}`,
-        kind: 'catalogo',
-        title: errorTitle,
-        detail: msg,
-        isError: true,
-        timestamp: Date.now(),
+  const applyRemoteData = useCallback((remote: NonNullable<Awaited<ReturnType<typeof fetchAllCDOFromSupabase>>>) => {
+    if (remote.usersLoaded && remote.users.length > 0) {
+      usersSyncedFromRemoteRef.current = true;
+      setUsers(remote.users);
+    }
+    if (!remote.loaded) return;
+
+    setCompanies(remote.companies);
+    setClients(remote.clients);
+    setRawCostCenters(remote.costCenters);
+    setBaseAccounts(remote.accounts);
+    setConcepts(remote.concepts);
+    setRawIncomes(remote.incomes);
+    setRawExpenses(
+      remote.expenses.map((exp) => ({
+        ...exp,
+        expenseKind: exp.expenseKind || 'gasto',
+        approvalStatus: exp.approvalStatus || 'autorizado',
+        isActive: exp.isActive !== false,
+      }))
+    );
+    if (remote.loansLoaded) {
+      setRawLoans(remote.loansCredits);
+    }
+    if (remote.notificationsLoaded) {
+      setNotifications(remote.notifications);
+    }
+    setLastRemoteSyncAt(Date.now());
+  }, []);
+
+  const refreshFromSupabase = useCallback(
+    async (silent = false): Promise<boolean> => {
+      if (isFetchingRef.current) return false;
+      isFetchingRef.current = true;
+      if (!silent) setIsSyncing(true);
+      try {
+        const remote = await fetchAllCDOFromSupabase();
+        if (!remote) {
+          if (!silent) {
+            setLastSync({
+              id: makeId('sync-err'),
+              kind: 'catalogo',
+              title: 'No se pudo sincronizar con Supabase',
+              detail: 'Verifica tu conexión a internet e intenta de nuevo.',
+              isError: true,
+              timestamp: Date.now(),
+            });
+          }
+          return false;
+        }
+        applyRemoteData(remote);
+        if (!silent) {
+          setLastSync({
+            id: makeId('sync'),
+            kind: 'catalogo',
+            title: 'Datos actualizados desde Supabase',
+            detail: 'Todos los módulos y notificaciones están sincronizados al momento.',
+            timestamp: Date.now(),
+          });
+        }
+        return true;
+      } finally {
+        isFetchingRef.current = false;
+        if (!silent) setIsSyncing(false);
+      }
+    },
+    [applyRemoteData]
+  );
+
+  const persistToSupabase = useCallback(
+    (promise: Promise<unknown>, errorTitle: string, onRollback?: () => void) => {
+      void promise.catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Error de conexión con Supabase';
+        console.error(`${errorTitle}:`, err);
+        if (onRollback) {
+          onRollback();
+        } else {
+          void refreshFromSupabase(true);
+        }
+        setLastSync({
+          id: makeId('sync-err'),
+          kind: 'catalogo',
+          title: errorTitle,
+          detail: `${msg} · Se restauró el último estado confirmado de Supabase.`,
+          isError: true,
+          timestamp: Date.now(),
+        });
       });
-    });
-  };
+    },
+    [refreshFromSupabase]
+  );
 
   useEffect(() => {
     try {
@@ -559,41 +669,45 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Supabase hydration on mount — Supabase is the single source of truth (even when empty [])
+  // Supabase hydration on mount + Realtime subscription + window focus & periodic background sync
   useEffect(() => {
-    let active = true;
-    fetchAllCDOFromSupabase().then((remote) => {
-      if (!active || !remote) return;
-      if (remote.users.length > 0) {
-        setUsers(remote.users);
-      }
-      if (!remote.loaded) return;
+    void refreshFromSupabase(true);
 
-      setCompanies(remote.companies);
-      setClients(remote.clients);
-      setRawCostCenters(remote.costCenters);
-      setBaseAccounts(remote.accounts);
-      setConcepts(remote.concepts);
-      setRawIncomes(remote.incomes);
-      setRawExpenses(
-        remote.expenses.map((exp) => ({
-          ...exp,
-          expenseKind: exp.expenseKind || 'gasto',
-          approvalStatus: exp.approvalStatus || 'autorizado',
-          isActive: exp.isActive !== false,
-        }))
-      );
-      if (remote.loansLoaded) {
-        setRawLoans(remote.loansCredits);
-      }
-      if (remote.notificationsLoaded) {
-        setNotifications(remote.notifications);
-      }
+    const unsubscribeRealtime = subscribeToCDORealtime(() => {
+      void refreshFromSupabase(true);
     });
-    return () => {
-      active = false;
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshFromSupabase(true);
+      }
     };
-  }, []);
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshFromSupabase(true);
+      }
+    }, 20000);
+
+    return () => {
+      unsubscribeRealtime();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [refreshFromSupabase]);
+
+  // Reset selected company filter if the selected company becomes inactive or deleted
+  useEffect(() => {
+    if (selectedCompanyFilter === 'ALL') return;
+    const match = companies.find((c) => c.id === selectedCompanyFilter);
+    if (companies.length > 0 && (!match || match.isActive === false)) {
+      setSelectedCompanyFilter('ALL');
+    }
+  }, [companies, selectedCompanyFilter]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(users));
@@ -665,22 +779,41 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return found;
   }, [users, currentUserId]);
 
-  const login = (
+  const login = async (
     username: string,
     password: string
-  ): { ok: true; user: CDOUser } | { ok: false; error: string } => {
+  ): Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }> => {
     const normalized = username.trim().toLowerCase();
     if (!normalized || !password) {
       return { ok: false, error: 'Ingresa tu usuario y contraseña.' };
     }
-    const matched = users.find((u) => u.username.toLowerCase() === normalized);
+
+    const pwdHash = sha256Hex(password);
+    let pool = users;
+
+    // Ensure brand-new devices or recently changed credentials always validate against live Supabase
+    const localCandidate = pool.find((u) => u.username.toLowerCase() === normalized);
+    if (
+      !usersSyncedFromRemoteRef.current ||
+      !localCandidate ||
+      localCandidate.passwordHash !== pwdHash ||
+      localCandidate.isActive === false
+    ) {
+      const remoteUsers = await fetchCDOUsersFromSupabase();
+      if (remoteUsers && remoteUsers.length > 0) {
+        usersSyncedFromRemoteRef.current = true;
+        setUsers(remoteUsers);
+        pool = remoteUsers;
+      }
+    }
+
+    const matched = pool.find((u) => u.username.toLowerCase() === normalized);
     if (!matched) {
       return { ok: false, error: 'Usuario o contraseña incorrectos.' };
     }
     if (matched.isActive === false) {
       return { ok: false, error: 'Tu usuario está desactivado. Contacta al administrador.' };
     }
-    const pwdHash = sha256Hex(password);
     if (matched.passwordHash !== pwdHash) {
       return { ok: false, error: 'Usuario o contraseña incorrectos.' };
     }
@@ -813,7 +946,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const record: CDOUser = {
-      id: existing ? existing.id : `usr-${Date.now()}`,
+      id: existing ? existing.id : makeId('usr'),
       fullName: cleanFullName,
       username: cleanUsername,
       role: data.role,
@@ -1032,7 +1165,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rawIncomes.length > 0 ? Math.max(...rawIncomes.map((i) => i.movNumber)) + 1 : 1;
 
     const record: CODIncome = {
-      id: `inc-${Date.now()}`,
+      id: makeId('inc'),
       movNumber: nextMov,
       concept: input.concept.trim(),
       date: input.date,
@@ -1052,9 +1185,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRawIncomes((prev) => [...prev, record]);
-    persistToSupabase(dbUpsertIncome(record), 'Error al guardar ingreso en Supabase');
+    persistToSupabase(dbUpsertIncome(record), 'Error al guardar ingreso en Supabase', () => {
+      setRawIncomes((prev) => prev.filter((item) => item.id !== record.id));
+    });
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'ingreso',
       title: `Ingreso #${nextMov} registrado y sincronizado`,
       detail: `+$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA en ${record.accountName} (${record.companyName})`,
@@ -1144,9 +1279,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const subtotal = round2(Math.max(0, input.subtotal));
-    const iva = round2(subtotal * 0.16);
-    const total = round2(subtotal + iva);
+    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
     const nextMov =
       rawExpenses.length > 0 ? Math.max(...rawExpenses.map((e) => e.movNumber)) + 1 : 1;
 
@@ -1154,13 +1287,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isAdmin = currentUser?.role === 'admin';
     const approvalStatus: ExpenseApprovalStatus = isAdmin ? 'autorizado' : 'pendiente';
     const expenseKind: ExpenseKind = input.expenseKind || 'gasto';
-    const expenseId = `egr-${now}`;
+    const expenseId = makeId('egr');
 
     let linkedLoanId = input.linkedLoanId;
 
     // Sync into Préstamos y Tarjetas Bancarias if creating a loan or bank credit from Egresos
     if (expenseKind === 'prestamo' || expenseKind === 'credito_bancario') {
-      const loanId = `loan-${now}`;
+      const loanId = makeId('loan');
       linkedLoanId = loanId;
       const newLoan: CDOLoanCredit = {
         id: loanId,
@@ -1237,7 +1370,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRawExpenses((prev) => [...prev, record]);
-    persistToSupabase(dbUpsertExpense(record), 'Error al guardar egreso en Supabase');
+    persistToSupabase(dbUpsertExpense(record), 'Error al guardar egreso en Supabase', () => {
+      setRawExpenses((prev) => prev.filter((item) => item.id !== record.id));
+    });
 
     if (!isAdmin) {
       const kindLabel =
@@ -1250,7 +1385,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : 'Egreso';
 
       const notif: CDONotification = {
-        id: `notif-${now}`,
+        id: makeId('notif'),
         type:
           expenseKind === 'prestamo' || expenseKind === 'credito_bancario'
             ? 'solicitud_prestamo'
@@ -1283,7 +1418,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       persistToSupabase(dbUpsertNotification(notif), 'Error al guardar notificación en Supabase');
 
       setLastSync({
-        id: `sync-${now}`,
+        id: makeId('sync'),
         kind: 'notificacion',
         title: `Solicitud #${nextMov} enviada al Admin`,
         detail: `Pendiente de autorizar salida de $${total.toLocaleString('es-MX', {
@@ -1493,6 +1628,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existing = rawExpenses.find((item) => item.id === id);
     if (!existing) return;
 
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && existing.approvalStatus === 'autorizado') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'egreso',
+        title: 'Acción restringida al Admin',
+        detail: 'Un egreso ya autorizado solo puede ser editado por un usuario con rol Admin.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     const company = companies.find((c) => c.id === input.companyId) || companies[0];
     const account = baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
     const project = costCenters.find((p) => p.id === input.projectId) || costCenters[0];
@@ -1502,9 +1650,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const subtotal = round2(Math.max(0, input.subtotal));
-    const iva = round2(subtotal * 0.16);
-    const total = round2(subtotal + iva);
+    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
+    const nextKind = input.expenseKind || existing.expenseKind || 'gasto';
+    const nextLinkedLoanId =
+      nextKind === 'abono_prestamo'
+        ? input.linkedLoanId ?? existing.linkedLoanId
+        : nextKind === 'prestamo' || nextKind === 'credito_bancario'
+        ? existing.linkedLoanId
+        : undefined;
 
     const updated: CODExpense = {
       ...existing,
@@ -1522,12 +1675,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       iva,
       total,
       capturedVia: input.capturedVia,
-      expenseKind: input.expenseKind || existing.expenseKind || 'gasto',
+      expenseKind: nextKind,
+      linkedLoanId: nextLinkedLoanId,
     };
 
     setRawExpenses((prev) => prev.map((item) => (item.id === id ? updated : item)));
     persistToSupabase(dbUpsertExpense(updated), 'Error al actualizar egreso en Supabase');
 
+    // Sync linked Préstamo / Crédito created from this Expense
     if (
       updated.linkedLoanId &&
       (updated.expenseKind === 'prestamo' || updated.expenseKind === 'credito_bancario')
@@ -1561,8 +1716,54 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    // Sync linked Abono a Préstamo delta if already authorized & active
+    const wasAuthorizedActiveAbono =
+      existing.expenseKind === 'abono_prestamo' &&
+      existing.approvalStatus === 'autorizado' &&
+      existing.isActive !== false &&
+      Boolean(existing.linkedLoanId);
+    const isAuthorizedActiveAbono =
+      updated.expenseKind === 'abono_prestamo' &&
+      updated.approvalStatus === 'autorizado' &&
+      updated.isActive !== false &&
+      Boolean(updated.linkedLoanId);
+
+    if (wasAuthorizedActiveAbono || isAuthorizedActiveAbono) {
+      const loansToPersist: CDOLoanCredit[] = [];
+      setRawLoans((prev) =>
+        prev.map((loan) => {
+          let paidDelta = 0;
+          if (wasAuthorizedActiveAbono && loan.id === existing.linkedLoanId) {
+            paidDelta -= existing.total;
+          }
+          if (isAuthorizedActiveAbono && loan.id === updated.linkedLoanId) {
+            paidDelta += updated.total;
+          }
+          if (paidDelta === 0) return loan;
+          const nextPaid = round2(Math.max(0, loan.paidAmount + paidDelta));
+          const nextRem = round2(Math.max(0, loan.originalAmount - nextPaid));
+          const nextLoan: CDOLoanCredit = {
+            ...loan,
+            paidAmount: nextPaid,
+            remainingAmount: nextRem,
+            status:
+              loan.status === 'pendiente_autorizacion' || loan.status === 'rechazado'
+                ? loan.status
+                : nextRem <= 0
+                ? 'liquidado'
+                : 'activo',
+          };
+          loansToPersist.push(nextLoan);
+          return nextLoan;
+        })
+      );
+      loansToPersist.forEach((l) =>
+        persistToSupabase(dbUpsertLoanCredit(l), 'Error al recalcular abono en préstamo')
+      );
+    }
+
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'egreso',
       title: 'Egreso actualizado',
       detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA ajustado en ${account?.name || ''}`,
@@ -1573,24 +1774,130 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleExpenseActive = (id: string) => {
     const existing = rawExpenses.find((item) => item.id === id);
     if (!existing) return;
+
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && existing.approvalStatus === 'autorizado') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'egreso',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo el Admin puede desactivar o reactivar egresos ya autorizados.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     const nextActive = existing.isActive === false;
     const updated: CODExpense = { ...existing, isActive: nextActive };
     setRawExpenses((prev) => prev.map((item) => (item.id === id ? updated : item)));
     persistToSupabase(dbUpsertExpense(updated), 'Error al cambiar estado de egreso en Supabase');
+
+    // Bidirectional sync with Préstamos y Tarjetas
+    if (existing.linkedLoanId) {
+      const targetLoan = rawLoans.find((l) => l.id === existing.linkedLoanId);
+      if (targetLoan) {
+        if (existing.expenseKind === 'prestamo' || existing.expenseKind === 'credito_bancario') {
+          const syncedLoan: CDOLoanCredit = { ...targetLoan, isActive: nextActive };
+          setRawLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? syncedLoan : l)));
+          persistToSupabase(dbUpsertLoanCredit(syncedLoan), 'Error al sincronizar estado de préstamo');
+        } else if (
+          existing.expenseKind === 'abono_prestamo' &&
+          existing.approvalStatus === 'autorizado'
+        ) {
+          const delta = nextActive ? existing.total : -existing.total;
+          const nextPaid = round2(Math.max(0, targetLoan.paidAmount + delta));
+          const nextRem = round2(Math.max(0, targetLoan.originalAmount - nextPaid));
+          const syncedLoan: CDOLoanCredit = {
+            ...targetLoan,
+            paidAmount: nextPaid,
+            remainingAmount: nextRem,
+            status:
+              targetLoan.status === 'pendiente_autorizacion' || targetLoan.status === 'rechazado'
+                ? targetLoan.status
+                : nextRem <= 0
+                ? 'liquidado'
+                : 'activo',
+          };
+          setRawLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? syncedLoan : l)));
+          persistToSupabase(dbUpsertLoanCredit(syncedLoan), 'Error al ajustar saldo del préstamo');
+        }
+      }
+    }
+
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'egreso',
       title: nextActive ? `Egreso #${existing.movNumber} reactivado` : `Egreso #${existing.movNumber} desactivado`,
       detail: nextActive
-        ? 'Incluido nuevamente en saldos bancarios y resumen'
+        ? 'Incluido nuevamente en saldos bancarios, préstamos y resumen'
         : 'Excluido de saldos bancarios y totales sin perder historial',
       timestamp: Date.now(),
     });
   };
 
   const deleteExpense = (id: string) => {
+    const existing = rawExpenses.find((item) => item.id === id);
+    if (!existing) return;
+
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && existing.approvalStatus === 'autorizado') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'egreso',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo el Admin puede eliminar egresos que ya fueron autorizados.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     setRawExpenses((prev) => prev.filter((item) => item.id !== id));
     persistToSupabase(dbDeleteExpense(id), 'Error al eliminar egreso en Supabase');
+
+    // Clean up or revert linked loan
+    if (existing.linkedLoanId) {
+      const targetLoan = rawLoans.find((l) => l.id === existing.linkedLoanId);
+      if (targetLoan) {
+        if (existing.expenseKind === 'prestamo' || existing.expenseKind === 'credito_bancario') {
+          setRawLoans((prev) => prev.filter((l) => l.id !== targetLoan.id));
+          persistToSupabase(dbDeleteLoanCredit(targetLoan.id), 'Error al eliminar préstamo vinculado');
+        } else if (
+          existing.expenseKind === 'abono_prestamo' &&
+          existing.approvalStatus === 'autorizado' &&
+          existing.isActive !== false
+        ) {
+          const nextPaid = round2(Math.max(0, targetLoan.paidAmount - existing.total));
+          const nextRem = round2(Math.max(0, targetLoan.originalAmount - nextPaid));
+          const syncedLoan: CDOLoanCredit = {
+            ...targetLoan,
+            paidAmount: nextPaid,
+            remainingAmount: nextRem,
+            status:
+              targetLoan.status === 'pendiente_autorizacion' || targetLoan.status === 'rechazado'
+                ? targetLoan.status
+                : nextRem <= 0
+                ? 'liquidado'
+                : 'activo',
+          };
+          setRawLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? syncedLoan : l)));
+          persistToSupabase(dbUpsertLoanCredit(syncedLoan), 'Error al revertir abono en préstamo');
+        }
+      }
+    }
+
+    // Remove pending notifications referencing this deleted expense
+    const orphanNotifs = notifications.filter(
+      (n) => n.expenseId === id && n.actionStatus === 'pendiente'
+    );
+    if (orphanNotifs.length > 0) {
+      const orphanIds = new Set(orphanNotifs.map((n) => n.id));
+      setNotifications((prev) => prev.filter((n) => !orphanIds.has(n.id)));
+      orphanNotifs.forEach((n) =>
+        persistToSupabase(dbDeleteNotification(n.id), 'Error al limpiar notificación pendiente')
+      );
+    }
   };
 
   // LOANS & BANK CREDIT CARDS CRUD
@@ -1611,7 +1918,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const remainingAmount = round2(Math.max(0, originalAmount - paidAmount));
 
     const record: CDOLoanCredit = {
-      id: `loan-${now}`,
+      id: makeId('loan'),
       kind: input.kind,
       title: input.title.trim(),
       institution: input.institution.trim(),
@@ -1642,12 +1949,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRawLoans((prev) => [record, ...prev]);
-    persistToSupabase(dbUpsertLoanCredit(record), 'Error al guardar préstamo en Supabase');
+    persistToSupabase(dbUpsertLoanCredit(record), 'Error al guardar préstamo en Supabase', () => {
+      setRawLoans((prev) => prev.filter((l) => l.id !== record.id));
+    });
 
     if (!isAdmin) {
       const label = input.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta Bancaria';
       const notif: CDONotification = {
-        id: `notif-loan-${now}`,
+        id: makeId('notif-loan'),
         type: 'solicitud_prestamo',
         targetRole: 'admin',
         title: `Solicitud de ${label} ($${originalAmount.toLocaleString('es-MX', {
@@ -1678,7 +1987,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     setLastSync({
-      id: `sync-${now}`,
+      id: makeId('sync'),
       kind: 'prestamo',
       title: isAdmin
         ? `${input.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito'} registrado`
@@ -1696,18 +2005,33 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existing = rawLoans.find((l) => l.id === id);
     if (!existing) return;
 
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && (existing.status === 'activo' || existing.status === 'liquidado')) {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'prestamo',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo el Admin puede editar préstamos o créditos ya autorizados.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     const orig =
       data.originalAmount !== undefined ? round2(Math.max(0, data.originalAmount)) : existing.originalAmount;
     const paid =
       data.paidAmount !== undefined ? round2(Math.max(0, data.paidAmount)) : existing.paidAmount;
     const rem = round2(Math.max(0, orig - paid));
-    const nextStatus =
-      data.status ||
-      (existing.status === 'pendiente_autorizacion' || existing.status === 'rechazado'
-        ? existing.status
-        : rem <= 0
-        ? 'liquidado'
-        : 'activo');
+
+    // Role guard: Administración can NEVER self-approve a pending or rejected loan
+    let nextStatus: CDOLoanCredit['status'];
+    if (existing.status === 'pendiente_autorizacion' || existing.status === 'rechazado') {
+      nextStatus = isAdmin && data.status ? data.status : existing.status;
+    } else {
+      nextStatus = data.status || (rem <= 0 ? 'liquidado' : 'activo');
+    }
+
     const updated: CDOLoanCredit = {
       ...existing,
       ...data,
@@ -1719,6 +2043,33 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setRawLoans((prev) => prev.map((loan) => (loan.id === id ? updated : loan)));
     persistToSupabase(dbUpsertLoanCredit(updated), 'Error al actualizar préstamo en Supabase');
+
+    // Sync back to linked source expense if originated from Egresos
+    if (existing.sourceExpenseId) {
+      const sourceExp = rawExpenses.find((e) => e.id === existing.sourceExpenseId);
+      if (sourceExp) {
+        const { subtotal, iva, total } = computeTaxBreakdown(0, orig);
+        const syncedExp: CODExpense = {
+          ...sourceExp,
+          concept: updated.title,
+          date: updated.date,
+          companyId: updated.companyId,
+          companyName: updated.companyName,
+          clientId: updated.clientId,
+          clientName: updated.clientName,
+          projectId: updated.projectId || sourceExp.projectId,
+          projectName: updated.projectName || sourceExp.projectName,
+          accountId: updated.accountId || sourceExp.accountId,
+          accountName: updated.accountName || sourceExp.accountName,
+          subtotal,
+          iva,
+          total,
+          expenseKind: updated.kind,
+        };
+        setRawExpenses((prev) => prev.map((e) => (e.id === syncedExp.id ? syncedExp : e)));
+        persistToSupabase(dbUpsertExpense(syncedExp), 'Error al sincronizar egreso vinculado');
+      }
+    }
   };
 
   const registerLoanPayment = (
@@ -1729,8 +2080,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const loan = loansCredits.find((l) => l.id === loanId);
     if (!loan || amount <= 0) return;
 
+    const exactAmount = round2(amount);
+    const isAdmin = currentUser?.role === 'admin';
+
     if (options?.deductFromAccountId) {
-      const subtotalSinIva = round2(amount / 1.16);
       addExpense({
         concept: `Abono a ${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito'}: ${loan.title}`,
         date: options.date || new Date().toISOString().split('T')[0],
@@ -1738,7 +2091,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clientId: loan.clientId,
         companyId: loan.companyId,
         accountId: options.deductFromAccountId,
-        subtotal: subtotalSinIva,
+        subtotal: round2(exactAmount / 1.16),
+        exactTotal: exactAmount,
         capturedVia: 'Manual',
         expenseKind: 'abono_prestamo',
         linkedLoanId: loan.id,
@@ -1746,7 +2100,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const nextPaid = round2(loan.paidAmount + amount);
+    if (!isAdmin) {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'prestamo',
+        title: 'Selecciona una cuenta bancaria',
+        detail:
+          'Para registrar un abono como Administración debes seleccionar la cuenta de origen para enviar solicitud de autorización al Admin.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
+    const nextPaid = round2(loan.paidAmount + exactAmount);
     updateLoanCredit(loanId, {
       paidAmount: nextPaid,
       notes: options?.notes ? `${loan.notes ? loan.notes + ' · ' : ''}${options.notes}` : loan.notes,
@@ -1756,7 +2123,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const approveLoanDirect = (loanId: string) => {
     if (currentUser?.role !== 'admin') return;
     const loan = loansCredits.find((l) => l.id === loanId);
-    if (!loan) return;
+    if (!loan || loan.status === 'activo' || loan.status === 'liquidado') return;
     if (loan.sourceExpenseId) {
       approveExpense(loan.sourceExpenseId);
       return;
@@ -1813,7 +2180,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const rejectLoanDirect = (loanId: string, reason?: string) => {
     if (currentUser?.role !== 'admin') return;
     const loan = loansCredits.find((l) => l.id === loanId);
-    if (!loan) return;
+    if (!loan || loan.status === 'rechazado') return;
     if (loan.sourceExpenseId) {
       rejectExpense(loan.sourceExpenseId, reason);
       return;
@@ -1868,15 +2235,73 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleLoanCreditActive = (id: string) => {
     const existing = rawLoans.find((l) => l.id === id);
     if (!existing) return;
+
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && (existing.status === 'activo' || existing.status === 'liquidado')) {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'prestamo',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo el Admin puede desactivar o reactivar préstamos autorizados.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     const nextActive = existing.isActive === false;
     const updated: CDOLoanCredit = { ...existing, isActive: nextActive };
     setRawLoans((prev) => prev.map((l) => (l.id === id ? updated : l)));
     persistToSupabase(dbUpsertLoanCredit(updated), 'Error al cambiar estado de préstamo en Supabase');
+
+    if (existing.sourceExpenseId) {
+      const sourceExp = rawExpenses.find((e) => e.id === existing.sourceExpenseId);
+      if (sourceExp) {
+        const syncedExp: CODExpense = { ...sourceExp, isActive: nextActive };
+        setRawExpenses((prev) => prev.map((e) => (e.id === sourceExp.id ? syncedExp : e)));
+        persistToSupabase(dbUpsertExpense(syncedExp), 'Error al sincronizar egreso vinculado');
+      }
+    }
   };
 
   const deleteLoanCredit = (id: string) => {
+    const existing = rawLoans.find((l) => l.id === id);
+    if (!existing) return;
+
+    const isAdmin = currentUser?.role === 'admin';
+    if (!isAdmin && (existing.status === 'activo' || existing.status === 'liquidado')) {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'prestamo',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo el Admin puede eliminar préstamos o créditos ya autorizados.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     setRawLoans((prev) => prev.filter((l) => l.id !== id));
     persistToSupabase(dbDeleteLoanCredit(id), 'Error al eliminar préstamo en Supabase');
+
+    if (existing.sourceExpenseId) {
+      setRawExpenses((prev) => prev.filter((e) => e.id !== existing.sourceExpenseId));
+      persistToSupabase(
+        dbDeleteExpense(existing.sourceExpenseId),
+        'Error al eliminar egreso vinculado en Supabase'
+      );
+    }
+
+    const orphanNotifs = notifications.filter(
+      (n) => n.loanId === id && n.actionStatus === 'pendiente'
+    );
+    if (orphanNotifs.length > 0) {
+      const orphanIds = new Set(orphanNotifs.map((n) => n.id));
+      setNotifications((prev) => prev.filter((n) => !orphanIds.has(n.id)));
+      orphanNotifs.forEach((n) =>
+        persistToSupabase(dbDeleteNotification(n.id), 'Error al limpiar notificación pendiente')
+      );
+    }
   };
 
   const markNotificationRead = (id: string) => {
@@ -1911,6 +2336,30 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteNotification = (id: string) => {
+    const target = notifications.find((n) => n.id === id);
+    if (!target) return;
+    if (target.actionStatus === 'pendiente') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'notificacion',
+        title: 'No se puede eliminar una solicitud pendiente',
+        detail: 'Las solicitudes pendientes deben ser autorizadas o rechazadas por el Admin primero.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+    if (currentUser?.role !== 'admin' && target.targetRole !== currentUser?.role) {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'notificacion',
+        title: 'Acción restringida',
+        detail: 'Solo puedes eliminar notificaciones resueltas dirigidas a tu bandeja.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
     setNotifications((prev) => prev.filter((n) => n.id !== id));
     persistToSupabase(dbDeleteNotification(id), 'Error al eliminar notificación en Supabase');
   };
@@ -1919,16 +2368,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addCompany = (name: string, shortName?: string, rfc?: string): CODCompany => {
     const trimmed = name.trim();
     const newCo: CODCompany = {
-      id: `sa-${Date.now()}`,
+      id: makeId('sa'),
       name: trimmed,
       shortName: (shortName || trimmed).trim(),
       rfc: rfc?.trim() || undefined,
       isActive: true,
     };
     setCompanies((prev) => [...prev, newCo]);
-    persistToSupabase(dbUpsertCompany(newCo), 'Error al guardar S.A. en Supabase');
+    persistToSupabase(dbUpsertCompany(newCo), 'Error al guardar S.A. en Supabase', () => {
+      setCompanies((prev) => prev.filter((c) => c.id !== newCo.id));
+    });
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'catalogo',
       title: `S.A. "${newCo.name}" agregada`,
       detail: 'Columna añadida automáticamente al Resumen Consolidado',
@@ -1943,6 +2394,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updated: CODCompany = { ...existing, ...data };
     setCompanies((prev) => prev.map((c) => (c.id === id ? updated : c)));
     persistToSupabase(dbUpsertCompany(updated), 'Error al actualizar S.A. en Supabase');
+    if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
+      persistToSupabase(
+        dbPropagateCompanyName(id, data.name.trim()),
+        'Error al propagar nombre de S.A. en Supabase'
+      );
+    }
   };
 
   const toggleCompanyActive = (id: string) => {
@@ -1954,6 +2411,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteCompany = (id: string): boolean => {
+    if (currentUser?.role !== 'admin') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'catalogo',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo un usuario Admin puede eliminar Sociedades Anónimas (S.A.).',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return false;
+    }
     setCompanies((prev) => prev.filter((c) => c.id !== id));
     persistToSupabase(dbDeleteCompany(id), 'Error al eliminar S.A. en Supabase');
     if (selectedCompanyFilter === id) setSelectedCompanyFilter('ALL');
@@ -1963,16 +2431,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // CLIENTS CRUD
   const addClient = (name: string, rfc?: string, contact?: string): CODClient => {
     const newClient: CODClient = {
-      id: `cli-${Date.now()}`,
+      id: makeId('cli'),
       name: name.trim(),
       rfc: rfc?.trim() || undefined,
       contact: contact?.trim() || undefined,
       isActive: true,
     };
     setClients((prev) => [...prev, newClient]);
-    persistToSupabase(dbUpsertClient(newClient), 'Error al guardar cliente en Supabase');
+    persistToSupabase(dbUpsertClient(newClient), 'Error al guardar cliente en Supabase', () => {
+      setClients((prev) => prev.filter((c) => c.id !== newClient.id));
+    });
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'catalogo',
       title: `Cliente "${newClient.name}" agregado`,
       detail: 'Disponible en Proyectos, Ingresos y Catálogos',
@@ -1987,6 +2457,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updated: CODClient = { ...existing, ...data };
     setClients((prev) => prev.map((c) => (c.id === id ? updated : c)));
     persistToSupabase(dbUpsertClient(updated), 'Error al actualizar cliente en Supabase');
+    if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
+      persistToSupabase(
+        dbPropagateClientName(id, data.name.trim()),
+        'Error al propagar nombre de cliente en Supabase'
+      );
+    }
   };
 
   const toggleClientActive = (id: string) => {
@@ -2006,7 +2482,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addCostCenter = (name: string, companyId: string, clientId?: string): CODCostCenter => {
     const cli = clientId ? clients.find((c) => c.id === clientId) : undefined;
     const newObra: CODCostCenter = {
-      id: `obra-${Date.now()}`,
+      id: makeId('obra'),
       name: name.trim(),
       companyId,
       clientId: cli?.id,
@@ -2014,9 +2490,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isActive: true,
     };
     setRawCostCenters((prev) => [...prev, newObra]);
-    persistToSupabase(dbUpsertProject(newObra), 'Error al guardar proyecto en Supabase');
+    persistToSupabase(dbUpsertProject(newObra), 'Error al guardar proyecto en Supabase', () => {
+      setRawCostCenters((prev) => prev.filter((o) => o.id !== newObra.id));
+    });
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'catalogo',
       title: `Proyecto "${newObra.name}" creado`,
       detail: cli ? `Ligado al cliente ${cli.name}` : 'Disponible en Ingresos y Egresos',
@@ -2039,6 +2517,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setRawCostCenters((prev) => prev.map((o) => (o.id === id ? updated : o)));
     persistToSupabase(dbUpsertProject(updated), 'Error al actualizar proyecto en Supabase');
+    if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
+      persistToSupabase(
+        dbPropagateProjectName(id, data.name.trim()),
+        'Error al propagar nombre de proyecto en Supabase'
+      );
+    }
   };
 
   const toggleCostCenterActive = (id: string) => {
@@ -2057,7 +2541,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // ACCOUNTS (BANKS & CASH) CRUD
   const addAccount = (input: AddCODAccountInput): CODAccount => {
     const newAcc: CODAccount = {
-      id: `acc-${Date.now()}`,
+      id: makeId('acc'),
       name: input.name.trim(),
       accountNumber: input.accountNumber?.trim() || undefined,
       type: input.type,
@@ -2066,10 +2550,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isActive: true,
     };
     setBaseAccounts((prev) => [...prev, newAcc]);
-    persistToSupabase(dbUpsertAccount(newAcc), 'Error al guardar cuenta bancaria en Supabase');
+    persistToSupabase(dbUpsertAccount(newAcc), 'Error al guardar cuenta bancaria en Supabase', () => {
+      setBaseAccounts((prev) => prev.filter((a) => a.id !== newAcc.id));
+    });
     const companyName = companies.find((c) => c.id === input.companyId)?.name || input.companyId;
     setLastSync({
-      id: `sync-${Date.now()}`,
+      id: makeId('sync'),
       kind: 'cuenta',
       title: `Cuenta "${newAcc.name}" agregada`,
       detail: `Asociada a ${companyName} · Saldo Inicial $${newAcc.initialBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`,
@@ -2081,16 +2567,37 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateAccount = (id: string, data: Partial<Omit<CODAccount, 'id'>>) => {
     const existing = baseAccounts.find((acc) => acc.id === id);
     if (!existing) return;
+    const isAdmin = currentUser?.role === 'admin';
+    const nextInitial =
+      data.initialBalance !== undefined
+        ? round2(Math.max(0, data.initialBalance))
+        : existing.initialBalance;
+
+    if (!isAdmin && nextInitial !== existing.initialBalance) {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'cuenta',
+        title: 'Saldo inicial restringido al Admin',
+        detail: 'Solo un usuario Admin puede modificar el saldo inicial de una cuenta bancaria.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     const updated: CODAccount = {
       ...existing,
       ...data,
-      initialBalance:
-        data.initialBalance !== undefined
-          ? round2(Math.max(0, data.initialBalance))
-          : existing.initialBalance,
+      initialBalance: nextInitial,
     };
     setBaseAccounts((prev) => prev.map((acc) => (acc.id === id ? updated : acc)));
     persistToSupabase(dbUpsertAccount(updated), 'Error al actualizar cuenta bancaria en Supabase');
+    if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
+      persistToSupabase(
+        dbPropagateAccountName(id, data.name.trim()),
+        'Error al propagar nombre de cuenta en Supabase'
+      );
+    }
   };
 
   const updateAccountInitialBalance = (accountId: string, newInitialBalance: number) => {
@@ -2106,6 +2613,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteAccount = (id: string): boolean => {
+    if (currentUser?.role !== 'admin') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'cuenta',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo un usuario Admin puede eliminar cuentas bancarias o de efectivo.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return false;
+    }
     setBaseAccounts((prev) => prev.filter((a) => a.id !== id));
     persistToSupabase(dbDeleteAccount(id), 'Error al eliminar cuenta bancaria en Supabase');
     return true;
@@ -2114,13 +2632,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // CONCEPTS CRUD
   const addConcept = (name: string, kind: 'ingreso' | 'egreso'): CODConceptItem => {
     const newConcept: CODConceptItem = {
-      id: `con-${Date.now()}`,
+      id: makeId('con'),
       name: name.trim(),
       kind,
       isActive: true,
     };
     setConcepts((prev) => [...prev, newConcept]);
-    persistToSupabase(dbUpsertConcept(newConcept), 'Error al guardar concepto en Supabase');
+    persistToSupabase(dbUpsertConcept(newConcept), 'Error al guardar concepto en Supabase', () => {
+      setConcepts((prev) => prev.filter((c) => c.id !== newConcept.id));
+    });
     return newConcept;
   };
 
@@ -2149,8 +2669,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistToSupabase(dbDeleteConcept(id), 'Error al eliminar concepto en Supabase');
   };
 
-  // RESET / START FROM ZERO (Awaits Supabase + purges localStorage data keys)
+  // RESET / START FROM ZERO (Admin-only, awaits Supabase + purges localStorage data keys)
   const clearMovementsToZero = async (): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (currentUser?.role !== 'admin') {
+      return { ok: false, error: 'Solo el usuario Admin puede reiniciar movimientos.' };
+    }
     try {
       await dbClearMovementsToZero();
       setRawIncomes([]);
@@ -2159,7 +2682,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setNotifications([]);
       setBaseAccounts((prev) => prev.map((a) => ({ ...a, initialBalance: 0 })));
       setLastSync({
-        id: `sync-${Date.now()}`,
+        id: makeId('sync'),
         kind: 'catalogo',
         title: 'Movimientos y saldos en $0.00 en Supabase',
         detail: 'Catálogos conservados; listo para registrar operación real',
@@ -2169,7 +2692,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al limpiar movimientos en Supabase';
       setLastSync({
-        id: `sync-err-${Date.now()}`,
+        id: makeId('sync-err'),
         kind: 'catalogo',
         title: 'Error al limpiar movimientos en Supabase',
         detail: msg,
@@ -2181,6 +2704,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const clearAllToZero = async (): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (currentUser?.role !== 'admin') {
+      return { ok: false, error: 'Solo el usuario Admin puede borrar todos los datos.' };
+    }
     try {
       await dbClearAllDataToZero();
       setCompanies([]);
@@ -2259,6 +2785,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedProjectId,
         lastSync,
         clearLastSync: () => setLastSync(null),
+        isSyncing,
+        lastRemoteSyncAt,
+        refreshFromSupabase,
         addIncome,
         updateIncome,
         toggleIncomeActive,

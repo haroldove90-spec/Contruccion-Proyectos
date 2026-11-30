@@ -16,6 +16,7 @@ import type {
 
 export interface CDOHydratedData {
   users: CDOUser[];
+  usersLoaded: boolean;
   loaded: boolean;
   loansLoaded: boolean;
   notificationsLoaded: boolean;
@@ -108,6 +109,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               position: r.position || '',
               isActive: r.is_active !== false,
             })),
+      usersLoaded: !usrRes.error && Array.isArray(usrRes.data),
       loaded: true,
       loansLoaded: !loanRes.error,
       notificationsLoaded: !notifRes.error,
@@ -588,3 +590,103 @@ export async function dbClearAllDataToZero() {
   const delCo = await supabase.from('cdo_companies').delete().neq('id', '');
   assertOk(delCo, 'Eliminar empresas');
 }
+
+export async function fetchCDOUsersFromSupabase(): Promise<CDOUser[] | null> {
+  try {
+    const res = await supabase
+      .from('cdo_users')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (res.error || !res.data) return null;
+    return res.data.map((r) => ({
+      id: r.id,
+      fullName: r.full_name,
+      username: r.username,
+      passwordHash: r.password_hash,
+      role: r.role as 'admin' | 'administracion',
+      email: r.email || '',
+      phone: r.phone || '',
+      position: r.position || '',
+      isActive: r.is_active !== false,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+export async function dbPropagateCompanyName(companyId: string, newName: string) {
+  const results = await Promise.all([
+    supabase.from('cdo_incomes').update({ company_name: newName }).eq('company_id', companyId),
+    supabase.from('cdo_expenses').update({ company_name: newName }).eq('company_id', companyId),
+    supabase.from('cdo_loans_credits').update({ company_name: newName }).eq('company_id', companyId),
+  ]);
+  results.forEach((r, idx) => assertOk(r, `Propagar nombre de S.A. (${idx})`));
+}
+
+export async function dbPropagateClientName(clientId: string, newName: string) {
+  const results = await Promise.all([
+    supabase.from('cdo_projects').update({ client_name: newName }).eq('client_id', clientId),
+    supabase.from('cdo_incomes').update({ client_name: newName }).eq('client_id', clientId),
+    supabase.from('cdo_expenses').update({ client_name: newName }).eq('client_id', clientId),
+    supabase.from('cdo_loans_credits').update({ client_name: newName }).eq('client_id', clientId),
+  ]);
+  results.forEach((r, idx) => assertOk(r, `Propagar nombre de cliente (${idx})`));
+}
+
+export async function dbPropagateProjectName(projectId: string, newName: string) {
+  const results = await Promise.all([
+    supabase.from('cdo_incomes').update({ project_name: newName }).eq('project_id', projectId),
+    supabase.from('cdo_expenses').update({ project_name: newName }).eq('project_id', projectId),
+    supabase.from('cdo_loans_credits').update({ project_name: newName }).eq('project_id', projectId),
+  ]);
+  results.forEach((r, idx) => assertOk(r, `Propagar nombre de proyecto (${idx})`));
+}
+
+export async function dbPropagateAccountName(accountId: string, newName: string) {
+  const results = await Promise.all([
+    supabase.from('cdo_incomes').update({ account_name: newName }).eq('account_id', accountId),
+    supabase.from('cdo_expenses').update({ account_name: newName }).eq('account_id', accountId),
+    supabase.from('cdo_loans_credits').update({ account_name: newName }).eq('account_id', accountId),
+  ]);
+  results.forEach((r, idx) => assertOk(r, `Propagar nombre de cuenta (${idx})`));
+}
+
+const REALTIME_TABLES = [
+  'cdo_users',
+  'cdo_companies',
+  'cdo_clients',
+  'cdo_projects',
+  'cdo_accounts',
+  'cdo_concepts',
+  'cdo_incomes',
+  'cdo_expenses',
+  'cdo_loans_credits',
+  'cdo_notifications',
+] as const;
+
+export function subscribeToCDORealtime(onRemoteChange: () => void): () => void {
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      onRemoteChange();
+    }, 450);
+  };
+
+  let channel = supabase.channel(`cdo-realtime-${Date.now()}`);
+  REALTIME_TABLES.forEach((table) => {
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table },
+      () => trigger()
+    );
+  });
+
+  channel.subscribe();
+
+  return () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    void supabase.removeChannel(channel);
+  };
+}
+

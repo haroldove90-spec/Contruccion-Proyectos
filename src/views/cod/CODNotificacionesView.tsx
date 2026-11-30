@@ -336,17 +336,20 @@ export const CODNotificacionesView: React.FC = () => {
                       <Eye className="w-4 h-4" />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeletingNotif(n);
-                      }}
-                      title="Eliminar notificación"
-                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {n.actionStatus !== 'pendiente' &&
+                      (isAdmin || n.targetRole === currentUser?.role) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeletingNotif(n);
+                          }}
+                          title="Eliminar notificación resuelta"
+                          className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                   </div>
 
                   {canApproveReject && (
@@ -465,7 +468,12 @@ export const CODNotificacionesView: React.FC = () => {
             { label: 'Motivo de Rechazo', value: viewingNotif.rejectionReason || '—' },
           ]}
           notes={viewingNotif.message}
-          onDelete={() => setDeletingNotif(viewingNotif)}
+          onDelete={
+            viewingNotif.actionStatus !== 'pendiente' &&
+            (isAdmin || viewingNotif.targetRole === currentUser?.role)
+              ? () => setDeletingNotif(viewingNotif)
+              : undefined
+          }
         />
       )}
 

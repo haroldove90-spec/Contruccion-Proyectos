@@ -38,50 +38,36 @@ import {
   Power,
   FileSpreadsheet,
   FileText,
+  Lock,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
   n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-interface OCRTicketPreset {
-  id: string;
-  label: string;
-  provider: string;
-  rawText: string;
-  totalWithIva: number;
-  suggestedObraId: string;
-  suggestedCompanyId: string;
+function extractAmountFromWhatsAppText(raw: string): number | null {
+  // 1) Prioritize explicit currency patterns like "$18,560.50", "MXN 14,500", "Total: 12,300"
+  const currencyPatterns = [
+    /\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g,
+    /(?:total|monto|importe|pago|pagado|mxn|pesos)\s*[:=]?\s*\$?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi,
+  ];
+  for (const regex of currencyPatterns) {
+    const matches: number[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(raw)) !== null) {
+      const val = parseFloat(m[1].replace(/,/g, ''));
+      if (Number.isFinite(val) && val > 0) matches.push(val);
+    }
+    if (matches.length > 0) {
+      return matches[matches.length - 1];
+    }
+  }
+  // 2) Fallback: pick the largest valid monetary number (ignores small counts like "40 bultos")
+  const allNums = [...raw.matchAll(/\b(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\b/g)]
+    .map((m) => parseFloat(m[1].replace(/,/g, '')))
+    .filter((v) => Number.isFinite(v) && v > 0);
+  if (allNums.length === 0) return null;
+  return Math.max(...allNums);
 }
-
-const OCR_PRESETS: OCRTicketPreset[] = [
-  {
-    id: 'ocr-1',
-    label: 'Ferretería / Cemento',
-    provider: 'Materiales El Constructor SA · Ticket #8814',
-    rawText: '40 bultos cemento gris + malla electrosoldada · Obra Juárez 150',
-    totalWithIva: 18560,
-    suggestedObraId: 'obra-juarez',
-    suggestedCompanyId: 'sa-1',
-  },
-  {
-    id: 'ocr-2',
-    label: 'Renta Maquinaria',
-    provider: 'Maquinaria Pesada del Centro · Factura #3092',
-    rawText: 'Renta retroexcavadora 3 días · Corporativo Reforma',
-    totalWithIva: 27840,
-    suggestedObraId: 'obra-corp',
-    suggestedCompanyId: 'sa-2',
-  },
-  {
-    id: 'ocr-3',
-    label: 'Herrajes y Pintura',
-    provider: 'Comex / Herrajes Técnicos · Nota #1209',
-    rawText: 'Sellador poliuretano y pintura electrostática · Mobiliario Especial',
-    totalWithIva: 11600,
-    suggestedObraId: 'obra-mob',
-    suggestedCompanyId: 'sa-3',
-  },
-];
 
 const EXPENSE_KIND_LABELS: Record<ExpenseKind, string> = {
   gasto: 'Gasto Operativo',
@@ -143,7 +129,6 @@ export const CODEgresosView: React.FC = () => {
   const [dueDate, setDueDate] = useState('');
   const [linkedLoanId, setLinkedLoanId] = useState('');
 
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(OCR_PRESETS[0].id);
   const [whatsappRawText, setWhatsappRawText] = useState('');
 
   // Quick-add inline drawers
@@ -194,20 +179,19 @@ export const CODEgresosView: React.FC = () => {
     return Number.isFinite(val) && val > 0 ? val : 0;
   }, [amountInput]);
 
-  const subtotal = useMemo(() => {
-    if (amountInputType === 'sin_iva') return Math.round((parsedAmount + Number.EPSILON) * 100) / 100;
-    return Math.round(((parsedAmount / 1.16) + Number.EPSILON) * 100) / 100;
+  const { subtotal, iva, total } = useMemo(() => {
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (amountInputType === 'con_iva') {
+      const exactTot = r2(parsedAmount);
+      const calcSub = r2(exactTot / 1.16);
+      const calcIva = r2(exactTot - calcSub);
+      return { subtotal: calcSub, iva: calcIva, total: exactTot };
+    }
+    const calcSub = r2(parsedAmount);
+    const calcIva = r2(calcSub * 0.16);
+    const calcTot = r2(calcSub + calcIva);
+    return { subtotal: calcSub, iva: calcIva, total: calcTot };
   }, [parsedAmount, amountInputType]);
-
-  const iva = useMemo(
-    () => Math.round((subtotal * 0.16 + Number.EPSILON) * 100) / 100,
-    [subtotal]
-  );
-
-  const total = useMemo(
-    () => Math.round((subtotal + iva + Number.EPSILON) * 100) / 100,
-    [subtotal, iva]
-  );
 
   const handleCompanyChange = (newCompanyId: string) => {
     setCompanyId(newCompanyId);
@@ -237,49 +221,67 @@ export const CODEgresosView: React.FC = () => {
     }
   };
 
-  const handleLoadOCRPreset = (preset: OCRTicketPreset) => {
-    setSelectedPresetId(preset.id);
-    setConcept(preset.provider);
-    setAmountInputType('con_iva');
-    setAmountInput(String(preset.totalWithIva));
-    setWhatsappRawText(preset.rawText);
-    if (costCenters.some((o) => o.id === preset.suggestedObraId)) {
-      handleProjectChange(preset.suggestedObraId);
-    }
-    if (companies.some((c) => c.id === preset.suggestedCompanyId)) {
-      handleCompanyChange(preset.suggestedCompanyId);
-    }
-  };
-
-  const handleSimulateCustomWhatsApp = () => {
+  const handleParseWhatsAppText = () => {
     const text = whatsappRawText.trim();
     if (!text) return;
-    const numMatch = text.replace(/,/g, '').match(/(\d+(?:\.\d{1,2})?)/);
-    if (numMatch) {
+    const detectedAmount = extractAmountFromWhatsAppText(text);
+    if (detectedAmount !== null) {
       setAmountInputType('con_iva');
-      setAmountInput(numMatch[1]);
+      setAmountInput(String(detectedAmount));
     }
-    setConcept(`Ticket WhatsApp OCR · ${text.slice(0, 48)}`);
+
+    // Auto-match existing active Project or Company mentioned in the pasted WhatsApp message
+    const lowerText = text.toLowerCase();
+    const matchedProj = selectableProjects.find((p) =>
+      lowerText.includes(p.name.trim().toLowerCase())
+    );
+    if (matchedProj) {
+      handleProjectChange(matchedProj.id);
+    } else {
+      const matchedComp = selectableCompanies.find((c) =>
+        lowerText.includes(c.name.trim().toLowerCase())
+      );
+      if (matchedComp) {
+        handleCompanyChange(matchedComp.id);
+      }
+    }
+
+    const cleanedConcept = text
+      .replace(/\$\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    setConcept(cleanedConcept.slice(0, 72) || text.slice(0, 72));
   };
 
   const handleQuickAddSave = () => {
     if (!quickText.trim()) return;
+    const resolvedCompanyId = companyId || selectableCompanies[0]?.id || '';
     if (quickAdd === 'client') {
       const created = addClient(quickText);
       setClientId(created.id);
     } else if (quickAdd === 'project') {
-      const created = addCostCenter(
-        quickText,
-        companyId || companies[0]?.id || '',
-        clientId || undefined
-      );
+      if (!resolvedCompanyId) {
+        setFeedback({
+          kind: 'pending',
+          text: 'Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear un proyecto.',
+        });
+        return;
+      }
+      const created = addCostCenter(quickText, resolvedCompanyId, clientId || undefined);
       setProjectId(created.id);
     } else if (quickAdd === 'account') {
+      if (!resolvedCompanyId) {
+        setFeedback({
+          kind: 'pending',
+          text: 'Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear una cuenta.',
+        });
+        return;
+      }
       const initBal = parseFloat(quickInitialBal);
       const created = addAccount({
         name: quickText,
         type: 'banco',
-        companyId: companyId || companies[0]?.id || '',
+        companyId: resolvedCompanyId,
         initialBalance: Number.isFinite(initBal) ? initBal : 0,
       });
       setAccountId(created.id);
@@ -313,8 +315,9 @@ export const CODEgresosView: React.FC = () => {
     setClientId(row.clientId || '');
     setCompanyId(row.companyId);
     setAccountId(row.accountId);
-    setAmountInputType('sin_iva');
-    setAmountInput(String(row.subtotal));
+    // Preserve exact total c/IVA so editing never introduces 1-centavo rounding drift
+    setAmountInputType('con_iva');
+    setAmountInput(String(row.total));
     setLinkedLoanId(row.linkedLoanId || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -331,6 +334,7 @@ export const CODEgresosView: React.FC = () => {
       companyId,
       accountId,
       subtotal,
+      exactTotal: amountInputType === 'con_iva' ? total : undefined,
       capturedVia: captureMode,
       expenseKind,
       loanInstitution:
@@ -415,17 +419,29 @@ export const CODEgresosView: React.FC = () => {
   }, [expenses, selectedCompanyFilter, statusFilter, kindFilter, activeFilter, filter]);
 
   const totals = useMemo(() => {
-    return filteredExpenses
-      .filter((e) => e.isActive !== false)
-      .reduce(
-        (acc, e) => ({
-          subtotal: acc.subtotal + e.subtotal,
-          iva: acc.iva + e.iva,
-          total: acc.total + e.total,
-          activeCount: acc.activeCount + 1,
-        }),
-        { subtotal: 0, iva: 0, total: 0, activeCount: 0 }
-      );
+    const activeRows = filteredExpenses.filter((e) => e.isActive !== false);
+    const authorizedRows = activeRows.filter((e) => e.approvalStatus === 'autorizado');
+    const pendingRows = activeRows.filter((e) => e.approvalStatus === 'pendiente');
+
+    const authTotals = authorizedRows.reduce(
+      (acc, e) => ({
+        subtotal: acc.subtotal + e.subtotal,
+        iva: acc.iva + e.iva,
+        total: acc.total + e.total,
+      }),
+      { subtotal: 0, iva: 0, total: 0 }
+    );
+
+    const pendingTotal = pendingRows.reduce((s, e) => s + e.total, 0);
+
+    return {
+      subtotal: authTotals.subtotal,
+      iva: authTotals.iva,
+      total: authTotals.total,
+      authorizedCount: authorizedRows.length,
+      pendingFilteredCount: pendingRows.length,
+      pendingTotal,
+    };
   }, [filteredExpenses]);
 
   const pendingCount = useMemo(
@@ -437,12 +453,14 @@ export const CODEgresosView: React.FC = () => {
     filename: 'CDO_Egresos',
     sheetName: 'Egresos',
     title: 'Registro Centralizado de Egresos',
-    subtitle: `${filteredExpenses.length} movimientos listados (${totals.activeCount} activos)`,
+    subtitle: `${filteredExpenses.length} movimientos listados (${totals.authorizedCount} autorizados activos${
+      totals.pendingFilteredCount > 0 ? ` · ${totals.pendingFilteredCount} por autorizar` : ''
+    })`,
     kpis: [
-      { label: 'Egresos Activos', value: String(totals.activeCount) },
+      { label: 'Autorizados Activos', value: String(totals.authorizedCount) },
       { label: 'Subtotal s/IVA', value: `$${fmt(totals.subtotal)}` },
       { label: 'IVA (16%)', value: `$${fmt(totals.iva)}` },
-      { label: 'Total c/IVA', value: `$${fmt(totals.total)}` },
+      { label: 'Total Autorizado c/IVA', value: `$${fmt(totals.total)}` },
     ],
     columns: [
       { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
@@ -475,7 +493,7 @@ export const CODEgresosView: React.FC = () => {
       estado: r.isActive === false ? 'Inactivo' : 'Activo',
     })),
     summaryRow: {
-      concept: `TOTALES ACTIVOS (${totals.activeCount})`,
+      concept: `TOTALES AUTORIZADOS ACTIVOS (${totals.authorizedCount})`,
       subtotal: totals.subtotal,
       iva: totals.iva,
       total: totals.total,
@@ -512,10 +530,7 @@ export const CODEgresosView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setCaptureMode('WhatsApp OCR');
-              if (!concept && !editingId) handleLoadOCRPreset(OCR_PRESETS[0]);
-            }}
+            onClick={() => setCaptureMode('WhatsApp OCR')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
               captureMode === 'WhatsApp OCR'
                 ? 'bg-emerald-700 text-white shadow-2xs'
@@ -523,7 +538,7 @@ export const CODEgresosView: React.FC = () => {
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>Simulador WhatsApp OCR</span>
+            <span>Pegar Texto WhatsApp</span>
           </button>
         </div>
       </div>
@@ -558,7 +573,7 @@ export const CODEgresosView: React.FC = () => {
               {editingId
                 ? 'Editando Egreso Registrado'
                 : captureMode === 'WhatsApp OCR'
-                ? 'Simulador WhatsApp OCR → Egreso Sincronizado'
+                ? 'Captura Rápida desde Mensaje de WhatsApp'
                 : 'Registrar Nuevo Egreso / Préstamo / Crédito'}
             </h2>
           </div>
@@ -691,30 +706,14 @@ export const CODEgresosView: React.FC = () => {
           </div>
         )}
 
-        {/* WhatsApp OCR Simulator Drawer */}
+        {/* WhatsApp Text Quick Extractor Drawer */}
         {captureMode === 'WhatsApp OCR' && (
-          <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-                <Sparkles className="w-4 h-4 text-emerald-600" />
-                <span>Selecciona un ticket recibido por WhatsApp o escribe el mensaje OCR:</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {OCR_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleLoadOCRPreset(preset)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                      selectedPresetId === preset.id
-                        ? 'bg-emerald-700 text-white border-emerald-700'
-                        : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                    }`}
-                  >
-                    {preset.label} (${fmt(preset.totalWithIva)})
-                  </button>
-                ))}
-              </div>
+          <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+              <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                Pega el mensaje o ticket copiado de WhatsApp: el sistema detecta automáticamente el importe (c/IVA), concepto y proyecto mencionado.
+              </span>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">
@@ -722,15 +721,16 @@ export const CODEgresosView: React.FC = () => {
                 type="text"
                 value={whatsappRawText}
                 onChange={(e) => setWhatsappRawText(e.target.value)}
-                placeholder="Simular mensaje WhatsApp: Ej. Ticket ferretería cemento $14,500..."
+                placeholder="Ej. 40 bultos cemento ferretería Obra Norte total $18,560.00"
                 className="flex-1 px-3 py-2 text-xs bg-white border border-emerald-300 rounded-xl focus:outline-hidden focus:border-emerald-600"
               />
               <button
                 type="button"
-                onClick={handleSimulateCustomWhatsApp}
-                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shrink-0"
+                onClick={handleParseWhatsAppText}
+                disabled={!whatsappRawText.trim()}
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shrink-0"
               >
-                Extraer OCR del Ticket
+                Extraer Datos del Mensaje
               </button>
             </div>
           </div>
@@ -997,6 +997,10 @@ export const CODEgresosView: React.FC = () => {
               )}
               <span>{feedback.text}</span>
             </div>
+          ) : !projectId || !companyId || !accountId ? (
+            <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
+              Para registrar un egreso debes tener al menos una Obra/Proyecto, una S.A. y una Cuenta Bancaria activas.
+            </span>
           ) : (
             <span className="text-[11px] text-slate-500">
               {isAdmin
@@ -1007,7 +1011,7 @@ export const CODEgresosView: React.FC = () => {
 
           <button
             type="submit"
-            disabled={!projectId}
+            disabled={!projectId || !companyId || !accountId}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-40"
           >
             <PlusCircle className="w-4 h-4 text-amber-400" />
@@ -1123,6 +1127,7 @@ export const CODEgresosView: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {filteredExpenses.map((row) => {
                 const isAct = row.isActive !== false;
+                const canModifyRow = isAdmin || row.approvalStatus !== 'autorizado';
                 return (
                   <tr
                     key={row.id}
@@ -1243,34 +1248,45 @@ export const CODEgresosView: React.FC = () => {
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleStartEdit(row)}
-                          title="Editar egreso"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleExpenseActive(row.id)}
-                          title={isAct ? 'Desactivar egreso' : 'Reactivar egreso'}
-                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                            isAct
-                              ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                              : 'text-emerald-600 hover:bg-emerald-50'
-                          }`}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDelete(row)}
-                          title="Eliminar egreso"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canModifyRow ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(row)}
+                              title="Editar egreso"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleExpenseActive(row.id)}
+                              title={isAct ? 'Desactivar egreso' : 'Reactivar egreso'}
+                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                isAct
+                                  ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                  : 'text-emerald-600 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(row)}
+                              title="Eliminar egreso"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            title="Autorizado por Admin: solo el rol Admin puede editar, desactivar o eliminar este egreso."
+                            className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-slate-400 bg-slate-100 text-[10px] font-semibold"
+                          >
+                            <Lock className="w-3 h-3" />
+                          </span>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1287,7 +1303,12 @@ export const CODEgresosView: React.FC = () => {
             <tfoot>
               <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
                 <td colSpan={5} className="py-3 px-3 text-right uppercase text-[11px]">
-                  Totales Activos ({totals.activeCount} de {filteredExpenses.length})
+                  Totales Autorizados Activos ({totals.authorizedCount} de {filteredExpenses.length})
+                  {totals.pendingFilteredCount > 0 && (
+                    <span className="ml-2 font-semibold normal-case text-amber-800">
+                      · Pendientes: ${fmt(totals.pendingTotal)} ({totals.pendingFilteredCount})
+                    </span>
+                  )}
                 </td>
                 <td className="py-3 px-3 text-right font-mono tabular-nums">
                   ${fmt(totals.subtotal)}
@@ -1332,9 +1353,21 @@ export const CODEgresosView: React.FC = () => {
             { label: 'Total c/IVA', value: `$${fmt(viewingExpense.total)}`, highlight: true },
           ]}
           notes={viewingExpense.rejectionReason ? `Motivo de rechazo: ${viewingExpense.rejectionReason}` : undefined}
-          onEdit={() => handleStartEdit(viewingExpense)}
-          onToggleActive={() => toggleExpenseActive(viewingExpense.id)}
-          onDelete={() => setConfirmDelete(viewingExpense)}
+          onEdit={
+            isAdmin || viewingExpense.approvalStatus !== 'autorizado'
+              ? () => handleStartEdit(viewingExpense)
+              : undefined
+          }
+          onToggleActive={
+            isAdmin || viewingExpense.approvalStatus !== 'autorizado'
+              ? () => toggleExpenseActive(viewingExpense.id)
+              : undefined
+          }
+          onDelete={
+            isAdmin || viewingExpense.approvalStatus !== 'autorizado'
+              ? () => setConfirmDelete(viewingExpense)
+              : undefined
+          }
         />
       )}
 
@@ -1345,6 +1378,13 @@ export const CODEgresosView: React.FC = () => {
           confirmDelete
             ? `¿Deseas eliminar permanentemente el Egreso #${confirmDelete.movNumber} ("${confirmDelete.concept}") por $${fmt(confirmDelete.total)} de Supabase?`
             : ''
+        }
+        warningNotice={
+          confirmDelete?.linkedLoanId
+            ? confirmDelete.expenseKind === 'abono_prestamo'
+              ? 'Este egreso corresponde a un abono vinculado: al eliminarlo, el saldo abonado del préstamo/tarjeta se revertirá automáticamente.'
+              : 'Este egreso está sincronizado con un Préstamo/Tarjeta Bancaria: al eliminarlo, también se eliminará el registro vinculado en Préstamos y Tarjetas.'
+            : undefined
         }
         onConfirm={() => {
           if (confirmDelete) {

@@ -4,7 +4,8 @@ import { useCOD } from '../context/CODContext';
 import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ExecutivePDFModal } from './ExecutivePDFModal';
-import { LogOut, Building2, Printer, UserCircle2, Bell } from 'lucide-react';
+import { exportUserManualToPDF } from '../lib/userManualPdf';
+import { LogOut, Building2, Printer, UserCircle2, Bell, RefreshCw, BookOpen } from 'lucide-react';
 import { UserRole } from '../types/erp';
 
 const ROLE_NAMES: Record<UserRole, { label: string; badgeClass: string }> = {
@@ -22,9 +23,12 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
     currentUser,
     unreadNotificationsCount,
     pendingApprovalsCount,
+    isSyncing,
+    refreshFromSupabase,
     logout,
   } = useCOD();
 
+  const activeCompanies = companies.filter((c) => c.isActive !== false);
   const activeRoleData = currentRole ? ROLE_NAMES[currentRole] : null;
   const bellBadge =
     currentRole === 'admin'
@@ -50,8 +54,8 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
               onChange={(e) => setSelectedCompanyFilter(e.target.value)}
               className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
-              <option value="ALL">Consolidado Grupo ({companies.length} S.A.)</option>
-              {companies.map((c) => (
+              <option value="ALL">Consolidado Grupo ({activeCompanies.length} S.A.)</option>
+              {activeCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
@@ -96,6 +100,27 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
               </span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => void refreshFromSupabase(false)}
+            disabled={isSyncing}
+            title="Sincronizar datos en tiempo real con Supabase"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span className="hidden lg:inline">{isSyncing ? 'Sincronizando...' : 'Sincronizar'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportUserManualToPDF()}
+            title="Descargar Manual de Usuario completo en PDF"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-[#0B2545] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-blue-700" />
+            <span className="hidden sm:inline">Manual PDF</span>
+          </button>
 
           <button
             onClick={() => setShowPDFModal(true)}
