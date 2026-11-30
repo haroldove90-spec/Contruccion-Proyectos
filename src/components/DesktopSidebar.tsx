@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useERP } from '../context/ERPContext';
 import { useCOD } from '../context/CODContext';
 import {
   PieChart,
@@ -91,10 +90,17 @@ const CDO_MODULES: CDOModuleItem[] = [
 ];
 
 export const DesktopSidebar: React.FC = () => {
-  const { activeModule, setActiveModule, currentRole } = useERP();
-  const { lastSync, currentUser, unreadNotificationsCount, pendingApprovalsCount } = useCOD();
+  const {
+    activeModule,
+    setActiveModule,
+    lastSync,
+    currentUser,
+    unreadNotificationsCount,
+    pendingApprovalsCount,
+  } = useCOD();
   const [collapsed, setCollapsed] = useState(false);
 
+  const currentRole = currentUser?.role ?? 'administracion';
   const roleLabel = currentRole === 'admin' ? 'Admin' : 'Administración';
   const notifCount =
     currentRole === 'admin'

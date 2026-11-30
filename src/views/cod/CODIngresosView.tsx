@@ -25,6 +25,7 @@ import {
   Power,
   FileSpreadsheet,
   FileText,
+  Lock,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -32,6 +33,7 @@ const fmt = (n: number) =>
 
 export const CODIngresosView: React.FC = () => {
   const {
+    currentUser,
     companies,
     clients,
     accounts,
@@ -39,6 +41,8 @@ export const CODIngresosView: React.FC = () => {
     concepts,
     incomes,
     selectedCompanyFilter,
+    pendingAction,
+    clearPendingAction,
     addIncome,
     updateIncome,
     toggleIncomeActive,
@@ -48,6 +52,8 @@ export const CODIngresosView: React.FC = () => {
     addAccount,
     addConcept,
   } = useCOD();
+
+  const isAdmin = currentUser?.role === 'admin';
 
   const incomeConcepts = useMemo(
     () => concepts.filter((c) => c.kind === 'ingreso' && c.isActive !== false),
@@ -63,6 +69,7 @@ export const CODIngresosView: React.FC = () => {
   const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [subtotalInput, setSubtotalInput] = useState('');
+  const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva'>('sin_iva');
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -87,40 +94,63 @@ export const CODIngresosView: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!companyId && selectableCompanies.length > 0) {
-      setCompanyId(selectableCompanies[0].id);
+    const active = companies.filter((c) => c.isActive !== false);
+    const exists = companies.some((c) => c.id === companyId);
+    if (!companyId || !exists || (!editingId && !active.some((c) => c.id === companyId))) {
+      setCompanyId(active[0]?.id || '');
     }
-  }, [companyId, selectableCompanies]);
+  }, [companyId, companies, editingId]);
 
   useEffect(() => {
-    if (!accountId && selectableAccounts.length > 0) {
-      setAccountId(selectableAccounts[0].id);
+    const active = accounts.filter((a) => a.isActive !== false);
+    const exists = accounts.some((a) => a.id === accountId);
+    if (!accountId || !exists || (!editingId && !active.some((a) => a.id === accountId))) {
+      const sameCo = active.find((a) => a.companyId === companyId);
+      setAccountId(sameCo?.id || active[0]?.id || '');
     }
-  }, [accountId, selectableAccounts]);
+  }, [accountId, accounts, companyId, editingId]);
+
+  useEffect(() => {
+    if (projectId && !costCenters.some((p) => p.id === projectId)) {
+      setProjectId('');
+    }
+  }, [projectId, costCenters]);
+
+  useEffect(() => {
+    if (clientId && !clients.some((c) => c.id === clientId)) {
+      setClientId('');
+    }
+  }, [clientId, clients]);
 
   // Quick-add inline drawers
   const [quickAdd, setQuickAdd] = useState<'client' | 'project' | 'account' | 'concept' | null>(null);
   const [quickText, setQuickText] = useState('');
   const [quickInitialBal, setQuickInitialBal] = useState('0');
 
-  const numericSubtotal = useMemo(() => {
+  const parsedAmount = useMemo(() => {
     const parsed = parseFloat(subtotalInput);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, [subtotalInput]);
 
-  const calculatedIva = useMemo(
-    () => Math.round((numericSubtotal * 0.16 + Number.EPSILON) * 100) / 100,
-    [numericSubtotal]
-  );
-
-  const calculatedTotal = useMemo(
-    () => Math.round((numericSubtotal + calculatedIva + Number.EPSILON) * 100) / 100,
-    [numericSubtotal, calculatedIva]
-  );
+  const { numericSubtotal, calculatedIva, calculatedTotal } = useMemo(() => {
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (amountInputType === 'con_iva') {
+      const exactTot = r2(parsedAmount);
+      const calcSub = r2(exactTot / 1.16);
+      const calcIva = r2(exactTot - calcSub);
+      return { numericSubtotal: calcSub, calculatedIva: calcIva, calculatedTotal: exactTot };
+    }
+    const calcSub = r2(parsedAmount);
+    const calcIva = r2(calcSub * 0.16);
+    const calcTot = r2(calcSub + calcIva);
+    return { numericSubtotal: calcSub, calculatedIva: calcIva, calculatedTotal: calcTot };
+  }, [parsedAmount, amountInputType]);
 
   const handleCompanyChange = (newCompanyId: string) => {
     setCompanyId(newCompanyId);
-    const matchingAccount = accounts.find((a) => a.companyId === newCompanyId);
+    const matchingAccount = accounts.find(
+      (a) => a.companyId === newCompanyId && a.isActive !== false
+    );
     if (matchingAccount) {
       setAccountId(matchingAccount.id);
     }
@@ -156,7 +186,7 @@ export const CODIngresosView: React.FC = () => {
         name: quickText,
         type: 'banco',
         companyId: resolvedCompanyId,
-        initialBalance: Number.isFinite(initBal) ? initBal : 0,
+        initialBalance: isAdmin && Number.isFinite(initBal) ? initBal : 0,
       });
       setAccountId(created.id);
     } else if (quickAdd === 'concept') {
@@ -184,9 +214,27 @@ export const CODIngresosView: React.FC = () => {
     setAccountId(row.accountId);
     setProjectId(row.projectId || '');
     setClientId(row.clientId || '');
-    setSubtotalInput(String(row.subtotal));
+    setAmountInputType('con_iva');
+    setSubtotalInput(String(row.total));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Consume quick-create or edit jump triggered from Project Dossier
+  useEffect(() => {
+    if (!pendingAction) return;
+    if (pendingAction.type === 'new_income') {
+      resetForm();
+      handleProjectChange(pendingAction.projectId);
+      clearPendingAction();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (pendingAction.type === 'edit_income') {
+      const target = incomes.find((i) => i.id === pendingAction.recordId);
+      if (target) {
+        handleStartEdit(target);
+      }
+      clearPendingAction();
+    }
+  }, [pendingAction, incomes, clearPendingAction]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,6 +247,7 @@ export const CODIngresosView: React.FC = () => {
       date,
       companyId: resolvedCompanyId,
       subtotal: numericSubtotal,
+      exactTotal: amountInputType === 'con_iva' ? calculatedTotal : undefined,
       accountId: resolvedAccountId,
       projectId: projectId || undefined,
       clientId: clientId || undefined,
@@ -402,15 +451,19 @@ export const CODIngresosView: React.FC = () => {
               />
             </div>
             {quickAdd === 'account' && (
-              <div className="w-full sm:w-36">
-                <label className="block text-[11px] font-bold text-amber-900 mb-1">Saldo Inicial:</label>
+              <div className="w-full sm:w-40">
+                <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                  Saldo Inicial {isAdmin ? '' : '(Solo Admin)'}:
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
-                  value={quickInitialBal}
+                  disabled={!isAdmin}
+                  value={isAdmin ? quickInitialBal : '0'}
                   onChange={(e) => setQuickInitialBal(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-lg"
+                  title={!isAdmin ? 'Solo el rol Admin puede asignar saldo inicial a una cuenta' : undefined}
+                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             )}
@@ -568,10 +621,21 @@ export const CODIngresosView: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
-                <Calculator className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Monto s/IVA *</span>
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                  <Calculator className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{amountInputType === 'sin_iva' ? 's/IVA *' : 'c/IVA *'}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAmountInputType((prev) => (prev === 'sin_iva' ? 'con_iva' : 'sin_iva'))
+                  }
+                  className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
+                >
+                  {amountInputType === 'sin_iva' ? 'Usar c/IVA' : 'Usar s/IVA'}
+                </button>
+              </div>
               <input
                 type="number"
                 step="0.01"
@@ -586,8 +650,10 @@ export const CODIngresosView: React.FC = () => {
 
             <div className="bg-slate-900 text-white rounded-xl px-2.5 py-1.5 flex flex-col justify-center">
               <div className="flex items-center justify-between text-[10px] text-slate-300">
-                <span>IVA 16%:</span>
-                <span className="font-mono tabular-nums">${fmt(calculatedIva)}</span>
+                <span>{amountInputType === 'con_iva' ? 's/IVA:' : 'IVA 16%:'}</span>
+                <span className="font-mono tabular-nums">
+                  ${fmt(amountInputType === 'con_iva' ? numericSubtotal : calculatedIva)}
+                </span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-black text-amber-400 mt-0.5">
                 <span>Total:</span>
@@ -609,7 +675,9 @@ export const CODIngresosView: React.FC = () => {
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
-              Cálculo automático: IVA (16%) = Monto s/IVA × 0.16 · Total c/IVA = Monto s/IVA + IVA
+              {amountInputType === 'sin_iva'
+                ? 'Modo s/IVA: IVA (16%) = Monto × 0.16 · Total c/IVA = Monto + IVA'
+                : 'Modo c/IVA: Desglose exacto automático de Subtotal s/IVA e IVA (16%) desde el depósito total'}
             </span>
           )}
 
@@ -758,14 +826,23 @@ export const CODIngresosView: React.FC = () => {
                         >
                           <Power className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDelete(row)}
-                          title="Eliminar ingreso"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {isAdmin ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(row)}
+                            title="Eliminar ingreso"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <span
+                            title="Solo el rol Admin puede eliminar ingresos permanentemente"
+                            className="inline-flex items-center p-1.5 rounded-lg text-slate-300"
+                          >
+                            <Lock className="w-3 h-3" />
+                          </span>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -822,7 +899,7 @@ export const CODIngresosView: React.FC = () => {
           ]}
           onEdit={() => handleStartEdit(viewingIncome)}
           onToggleActive={() => toggleIncomeActive(viewingIncome.id)}
-          onDelete={() => setConfirmDelete(viewingIncome)}
+          onDelete={isAdmin ? () => setConfirmDelete(viewingIncome) : undefined}
         />
       )}
 

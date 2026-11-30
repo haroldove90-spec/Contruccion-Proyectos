@@ -7,7 +7,6 @@ import {
   CODCompany,
   CODConceptItem,
 } from '../../context/CODContext';
-import { useERP } from '../../context/ERPContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
@@ -75,6 +74,7 @@ export const CODCatalogosView: React.FC = () => {
     expenses,
     loansCredits,
     setSelectedProjectId,
+    setActiveModule,
     addClient,
     updateClient,
     toggleClientActive,
@@ -98,7 +98,6 @@ export const CODCatalogosView: React.FC = () => {
     clearMovementsToZero,
     clearAllToZero,
   } = useCOD();
-  const { setActiveModule } = useERP();
 
   const isAdmin = currentUser?.role === 'admin';
 
@@ -194,15 +193,21 @@ export const CODCatalogosView: React.FC = () => {
     kind: 'ingreso' | 'egreso';
   }>({ name: '', kind: 'ingreso' });
 
-  // Sync default selects when Supabase hydrates
+  // Sync defaults and clear stale IDs when Supabase hydrates or catalogs change
   useEffect(() => {
-    if (!projCompanyId && activeCompanies[0]?.id) {
-      setProjCompanyId(activeCompanies[0].id);
+    if (!projCompanyId || !activeCompanies.some((c) => c.id === projCompanyId)) {
+      setProjCompanyId(activeCompanies[0]?.id || '');
     }
-    if (!accCompanyId && activeCompanies[0]?.id) {
-      setAccCompanyId(activeCompanies[0].id);
+    if (!accCompanyId || !activeCompanies.some((c) => c.id === accCompanyId)) {
+      setAccCompanyId(activeCompanies[0]?.id || '');
     }
   }, [activeCompanies, projCompanyId, accCompanyId]);
+
+  useEffect(() => {
+    if (projClientId && !activeClients.some((c) => c.id === projClientId)) {
+      setProjClientId('');
+    }
+  }, [activeClients, projClientId]);
 
   const matchesStatus = (isActive?: boolean) => {
     const act = isActive !== false;
@@ -295,7 +300,7 @@ export const CODCatalogosView: React.FC = () => {
       accountNumber: accNumber,
       type: accType,
       companyId: resolvedCompanyId,
-      initialBalance: Number.isFinite(initVal) ? initVal : 0,
+      initialBalance: isAdmin && Number.isFinite(initVal) ? initVal : 0,
     });
     setAccName('');
     setAccNumber('');
@@ -1401,15 +1406,22 @@ export const CODCatalogosView: React.FC = () => {
             </div>
             <div className="flex gap-2">
               <div className="flex-1">
-                <label className="block text-xs font-bold text-slate-700 mb-1">Saldo Inicial *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Saldo Inicial {isAdmin ? '*' : '· Solo Admin'}
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
                   required
-                  value={accInitial}
+                  disabled={!isAdmin}
+                  value={isAdmin ? accInitial : '0'}
                   onChange={(e) => setAccInitial(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className={`w-full px-3 py-2 text-xs font-mono font-bold border rounded-xl focus:outline-hidden ${
+                    isAdmin
+                      ? 'bg-slate-50 border-slate-300 focus:border-amber-500 focus:bg-white'
+                      : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                  }`}
                 />
               </div>
               <button

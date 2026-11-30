@@ -1,5 +1,4 @@
 import React from 'react';
-import { useERP } from '../context/ERPContext';
 import { useCOD } from '../context/CODContext';
 import {
   PieChart,
@@ -26,8 +25,14 @@ const CDO_MOBILE_TABS = [
 ];
 
 export const MobileBottomBar: React.FC = () => {
-  const { activeModule, setActiveModule, currentRole } = useERP();
-  const { unreadNotificationsCount, pendingApprovalsCount } = useCOD();
+  const {
+    activeModule,
+    setActiveModule,
+    currentUser,
+    unreadNotificationsCount,
+    pendingApprovalsCount,
+  } = useCOD();
+  const currentRole = currentUser?.role ?? 'administracion';
 
   const notifCount =
     currentRole === 'admin'

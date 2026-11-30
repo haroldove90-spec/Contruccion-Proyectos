@@ -1,12 +1,10 @@
 import React, { useState } from 'react';
-import { useERP } from '../context/ERPContext';
 import { useCOD } from '../context/CODContext';
 import { BrandLogo } from './BrandLogo';
 import { ShieldCheck, Lock, User, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 
 export const RoleSelectionScreen: React.FC = () => {
-  const { setCurrentRole, setActiveModule } = useERP();
-  const { login } = useCOD();
+  const { login, setActiveModule } = useCOD();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -25,7 +23,6 @@ export const RoleSelectionScreen: React.FC = () => {
         setError(res.error);
         return;
       }
-      setCurrentRole(res.user.role);
       setActiveModule('cdo_resumen');
     } finally {
       setIsLoggingIn(false);

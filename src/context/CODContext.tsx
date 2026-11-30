@@ -246,10 +246,18 @@ export interface AddCODIncomeInput {
   date: string;
   companyId: string;
   subtotal: number;
+  exactTotal?: number;
   accountId: string;
   projectId?: string;
   clientId?: string;
 }
+
+export type CDOPendingAction =
+  | { type: 'new_income'; projectId: string }
+  | { type: 'new_expense'; projectId: string }
+  | { type: 'edit_income'; recordId: string }
+  | { type: 'edit_expense'; recordId: string }
+  | { type: 'edit_loan'; recordId: string };
 
 export interface AddCODExpenseInput {
   concept: string;
@@ -335,6 +343,11 @@ interface CODContextType {
   notifications: CDONotification[];
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
+  activeModule: string;
+  setActiveModule: (mod: string) => void;
+  pendingAction: CDOPendingAction | null;
+  setPendingAction: (action: CDOPendingAction | null) => void;
+  clearPendingAction: () => void;
   selectedCompanyFilter: string;
   setSelectedCompanyFilter: (id: string) => void;
   selectedProjectId: string | null;
@@ -442,7 +455,51 @@ const LEGACY_STORAGE_KEYS = [
   'pc_cdo_v2_expenses',
   'pc_cdo_v2_loans',
   'pc_cdo_v2_notifications',
+  'pc_erp_schema_v2',
+  'pc_erp_role',
+  'pc_erp_active_module',
+  'pc_erp_v2_projects',
+  'pc_erp_v2_accounts',
+  'pc_erp_v2_incomes',
+  'pc_erp_v2_expenses',
+  'pc_erp_v2_movements',
+  'pc_erp_v2_payables',
+  'pc_erp_v2_receivables',
+  'pc_erp_v2_estimations',
+  'pc_erp_v2_seats',
+  'pc_erp_controlled_projects',
+  'pc_erp_active_controlled_proj_id',
+  'pc_erp_tipo1_by_project',
+  'pc_erp_control_tipo1',
+  'pc_erp_tipo3m_by_project',
+  'pc_erp_control_tipo4d',
 ];
+
+const VALID_CDO_MODULES = new Set([
+  'cdo_resumen',
+  'cdo_proyectos',
+  'cdo_ingresos',
+  'cdo_egresos',
+  'cdo_bancos',
+  'cdo_prestamos',
+  'cdo_notificaciones',
+  'cdo_catalogos',
+  'cdo_perfil',
+]);
+
+function readInitialCdoModule(): string {
+  try {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (VALID_CDO_MODULES.has(hash)) return hash;
+    const saved =
+      localStorage.getItem('pc_cdo_active_module') ||
+      sessionStorage.getItem('pc_cdo_active_module');
+    if (saved && VALID_CDO_MODULES.has(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return 'cdo_resumen';
+}
 
 function loadCODStored<T>(key: string, fallback: T): T {
   try {
@@ -476,6 +533,40 @@ const computeTaxBreakdown = (subtotalInput: number, exactTotal?: number) => {
 };
 
 export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeModule, setActiveModuleState] = useState<string>(() => readInitialCdoModule());
+  const [pendingAction, setPendingAction] = useState<CDOPendingAction | null>(null);
+
+  const setActiveModule = useCallback((mod: string) => {
+    const next = VALID_CDO_MODULES.has(mod) ? mod : 'cdo_resumen';
+    setActiveModuleState(next);
+    try {
+      localStorage.setItem('pc_cdo_active_module', next);
+      sessionStorage.setItem('pc_cdo_active_module', next);
+      if (window.location.hash !== `#${next}`) {
+        window.history.replaceState(null, '', `#${next}`);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hashMod = window.location.hash.replace(/^#/, '');
+      if (VALID_CDO_MODULES.has(hashMod)) {
+        setActiveModuleState(hashMod);
+        try {
+          localStorage.setItem('pc_cdo_active_module', hashMod);
+          sessionStorage.setItem('pc_cdo_active_module', hashMod);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState<string>(() => {
     try {
       return (
@@ -662,7 +753,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     try {
-      LEGACY_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
+      LEGACY_STORAGE_KEYS.forEach((k) => {
+        localStorage.removeItem(k);
+        sessionStorage.removeItem(k);
+      });
       localStorage.setItem(STORAGE_KEYS.version, '3');
     } catch {
       // ignore
@@ -708,6 +802,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedCompanyFilter('ALL');
     }
   }, [companies, selectedCompanyFilter]);
+
+  // Reset selected project dossier if the project was deleted remotely or via reset
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    if (lastRemoteSyncAt !== null && !rawCostCenters.some((p) => p.id === selectedProjectId)) {
+      setSelectedProjectId(null);
+    }
+  }, [rawCostCenters, selectedProjectId, lastRemoteSyncAt]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(users));
@@ -829,6 +931,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = () => {
     setCurrentUserId(null);
+    setPendingAction(null);
+    setActiveModule('cdo_resumen');
     try {
       localStorage.removeItem(STORAGE_KEYS.sessionUserId);
       sessionStorage.removeItem(STORAGE_KEYS.sessionUserId);
@@ -1158,9 +1262,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const subtotal = round2(Math.max(0, input.subtotal));
-    const iva = round2(subtotal * 0.16);
-    const total = round2(subtotal + iva);
+    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
     const nextMov =
       rawIncomes.length > 0 ? Math.max(...rawIncomes.map((i) => i.movNumber)) + 1 : 1;
 
@@ -1212,9 +1314,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const subtotal = round2(Math.max(0, input.subtotal));
-    const iva = round2(subtotal * 0.16);
-    const total = round2(subtotal + iva);
+    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
 
     const updated: CODIncome = {
       ...existing,
@@ -1264,6 +1364,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteIncome = (id: string) => {
+    if (currentUser?.role !== 'admin') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'ingreso',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo un usuario con rol Admin puede eliminar ingresos permanentemente.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
     setRawIncomes((prev) => prev.filter((item) => item.id !== id));
     persistToSupabase(dbDeleteIncome(id), 'Error al eliminar ingreso en Supabase');
   };
@@ -1651,13 +1762,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : undefined;
 
     const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
-    const nextKind = input.expenseKind || existing.expenseKind || 'gasto';
+    // Preserve classification on edit so linked Préstamos / Créditos never become orphaned or missing
+    const nextKind: ExpenseKind = existing.expenseKind || 'gasto';
     const nextLinkedLoanId =
       nextKind === 'abono_prestamo'
         ? input.linkedLoanId ?? existing.linkedLoanId
         : nextKind === 'prestamo' || nextKind === 'credito_bancario'
         ? existing.linkedLoanId
         : undefined;
+
+    // If Administración edits a rejected expense, automatically re-submit it for Admin approval
+    const isResubmitting = !isAdmin && existing.approvalStatus === 'rechazado';
+    const now = Date.now();
 
     const updated: CODExpense = {
       ...existing,
@@ -1677,6 +1793,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       capturedVia: input.capturedVia,
       expenseKind: nextKind,
       linkedLoanId: nextLinkedLoanId,
+      ...(isResubmitting
+        ? {
+            approvalStatus: 'pendiente' as ExpenseApprovalStatus,
+            rejectionReason: undefined,
+            reviewedByUserId: undefined,
+            reviewedByName: undefined,
+            reviewedAt: undefined,
+            requestedByUserId: currentUser?.id,
+            requestedByName: currentUser?.fullName || existing.requestedByName,
+          }
+        : {}),
     };
 
     setRawExpenses((prev) => prev.map((item) => (item.id === id ? updated : item)));
@@ -1693,6 +1820,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const syncedLoan: CDOLoanCredit = {
           ...linkedLoan,
           title: updated.concept,
+          institution: input.loanInstitution?.trim() || linkedLoan.institution,
+          cardLast4: input.cardLast4 !== undefined ? input.cardLast4.trim() || undefined : linkedLoan.cardLast4,
+          dueDate: input.dueDate !== undefined ? input.dueDate.trim() || undefined : linkedLoan.dueDate,
           date: updated.date,
           companyId: updated.companyId,
           companyName: updated.companyName,
@@ -1704,12 +1834,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           accountName: updated.accountName,
           originalAmount: total,
           remainingAmount: nextRem,
-          status:
-            linkedLoan.status === 'pendiente_autorizacion' || linkedLoan.status === 'rechazado'
-              ? linkedLoan.status
-              : nextRem <= 0
-              ? 'liquidado'
-              : 'activo',
+          status: isResubmitting
+            ? 'pendiente_autorizacion'
+            : linkedLoan.status === 'pendiente_autorizacion' || linkedLoan.status === 'rechazado'
+            ? linkedLoan.status
+            : nextRem <= 0
+            ? 'liquidado'
+            : 'activo',
         };
         setRawLoans((prev) => prev.map((l) => (l.id === syncedLoan.id ? syncedLoan : l)));
         persistToSupabase(dbUpsertLoanCredit(syncedLoan), 'Error al sincronizar préstamo en Supabase');
@@ -1762,13 +1893,54 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    setLastSync({
-      id: makeId('sync'),
-      kind: 'egreso',
-      title: 'Egreso actualizado',
-      detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA ajustado en ${account?.name || ''}`,
-      timestamp: Date.now(),
-    });
+    if (isResubmitting) {
+      const notif: CDONotification = {
+        id: makeId('notif'),
+        type:
+          updated.expenseKind === 'prestamo' || updated.expenseKind === 'credito_bancario'
+            ? 'solicitud_prestamo'
+            : 'solicitud_egreso',
+        targetRole: 'admin',
+        title: `Solicitud Corregida y Reenviada · Egreso #${updated.movNumber} ($${total.toLocaleString('es-MX', {
+          minimumFractionDigits: 2,
+        })})`,
+        message: `${currentUser?.fullName || 'Administración'} corrigió y reenvió la solicitud de $${total.toLocaleString(
+          'es-MX',
+          { minimumFractionDigits: 2 }
+        )} en ${updated.accountName} (${updated.companyName}) · Obra: ${updated.projectName}. Concepto: ${updated.concept}`,
+        expenseId: updated.id,
+        loanId: updated.linkedLoanId,
+        amount: total,
+        accountName: updated.accountName,
+        companyName: updated.companyName,
+        projectName: updated.projectName,
+        clientName: updated.clientName,
+        expenseKind: updated.expenseKind,
+        createdByUserId: currentUser?.id || 'usr-contadora',
+        createdByName: currentUser?.fullName || 'Administración',
+        readByUserIds: [],
+        actionStatus: 'pendiente',
+        timestamp: now,
+      };
+      setNotifications((prev) => [notif, ...prev]);
+      persistToSupabase(dbUpsertNotification(notif), 'Error al reenviar notificación en Supabase');
+
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'notificacion',
+        title: `Egreso #${updated.movNumber} corregido y reenviado al Admin`,
+        detail: `Nueva solicitud enviada por $${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA en ${updated.accountName}`,
+        timestamp: now,
+      });
+    } else {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'egreso',
+        title: 'Egreso actualizado',
+        detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA ajustado en ${account?.name || ''}`,
+        timestamp: now,
+      });
+    }
   };
 
   const toggleExpenseActive = (id: string) => {
@@ -2020,13 +2192,30 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const orig =
       data.originalAmount !== undefined ? round2(Math.max(0, data.originalAmount)) : existing.originalAmount;
+
+    // Prevent manual paidAmount override if this loan already has authorized linked abono expenses in Egresos
+    const hasLinkedAbonoExpenses = rawExpenses.some(
+      (e) =>
+        e.linkedLoanId === id &&
+        e.expenseKind === 'abono_prestamo' &&
+        e.approvalStatus === 'autorizado' &&
+        e.isActive !== false
+    );
     const paid =
-      data.paidAmount !== undefined ? round2(Math.max(0, data.paidAmount)) : existing.paidAmount;
+      data.paidAmount !== undefined && !hasLinkedAbonoExpenses
+        ? round2(Math.max(0, data.paidAmount))
+        : existing.paidAmount;
     const rem = round2(Math.max(0, orig - paid));
+
+    // If Administración edits a rejected loan, automatically re-submit it for Admin approval
+    const isResubmitting = !isAdmin && existing.status === 'rechazado';
+    const now = Date.now();
 
     // Role guard: Administración can NEVER self-approve a pending or rejected loan
     let nextStatus: CDOLoanCredit['status'];
-    if (existing.status === 'pendiente_autorizacion' || existing.status === 'rechazado') {
+    if (isResubmitting) {
+      nextStatus = 'pendiente_autorizacion';
+    } else if (existing.status === 'pendiente_autorizacion' || existing.status === 'rechazado') {
       nextStatus = isAdmin && data.status ? data.status : existing.status;
     } else {
       nextStatus = data.status || (rem <= 0 ? 'liquidado' : 'activo');
@@ -2065,10 +2254,56 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           iva,
           total,
           expenseKind: updated.kind,
+          ...(isResubmitting
+            ? {
+                approvalStatus: 'pendiente' as ExpenseApprovalStatus,
+                rejectionReason: undefined,
+                reviewedByUserId: undefined,
+                reviewedByName: undefined,
+                reviewedAt: undefined,
+              }
+            : {}),
         };
         setRawExpenses((prev) => prev.map((e) => (e.id === syncedExp.id ? syncedExp : e)));
         persistToSupabase(dbUpsertExpense(syncedExp), 'Error al sincronizar egreso vinculado');
       }
+    }
+
+    if (isResubmitting) {
+      const notif: CDONotification = {
+        id: makeId('notif'),
+        type: 'solicitud_prestamo',
+        targetRole: 'admin',
+        title: `Solicitud Corregida y Reenviada · ${
+          updated.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'
+        } ($${orig.toLocaleString('es-MX', { minimumFractionDigits: 2 })})`,
+        message: `${currentUser?.fullName || 'Administración'} corrigió y reenvió "${updated.title}" (${updated.institution}) por $${orig.toLocaleString(
+          'es-MX',
+          { minimumFractionDigits: 2 }
+        )} en ${updated.companyName}.`,
+        expenseId: existing.sourceExpenseId,
+        loanId: updated.id,
+        amount: orig,
+        accountName: updated.accountName || updated.institution,
+        companyName: updated.companyName,
+        projectName: updated.projectName,
+        clientName: updated.clientName,
+        expenseKind: updated.kind,
+        createdByUserId: currentUser?.id || 'usr-contadora',
+        createdByName: currentUser?.fullName || 'Administración',
+        readByUserIds: [],
+        actionStatus: 'pendiente',
+        timestamp: now,
+      };
+      setNotifications((prev) => [notif, ...prev]);
+      persistToSupabase(dbUpsertNotification(notif), 'Error al reenviar notificación en Supabase');
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'notificacion',
+        title: 'Préstamo / Crédito corregido y reenviado al Admin',
+        detail: `"${updated.title}" vuelve a estar pendiente de autorización`,
+        timestamp: now,
+      });
     }
   };
 
@@ -2113,10 +2348,25 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const nextPaid = round2(loan.paidAmount + exactAmount);
-    updateLoanCredit(loanId, {
+    const rawTarget = rawLoans.find((l) => l.id === loanId);
+    if (!rawTarget) return;
+    const nextPaid = round2(rawTarget.paidAmount + exactAmount);
+    const nextRem = round2(Math.max(0, rawTarget.originalAmount - nextPaid));
+    const updatedLoan: CDOLoanCredit = {
+      ...rawTarget,
       paidAmount: nextPaid,
-      notes: options?.notes ? `${loan.notes ? loan.notes + ' · ' : ''}${options.notes}` : loan.notes,
+      remainingAmount: nextRem,
+      status: nextRem <= 0 ? 'liquidado' : 'activo',
+      notes: options?.notes ? `${rawTarget.notes ? rawTarget.notes + ' · ' : ''}${options.notes}` : rawTarget.notes,
+    };
+    setRawLoans((prev) => prev.map((l) => (l.id === loanId ? updatedLoan : l)));
+    persistToSupabase(dbUpsertLoanCredit(updatedLoan), 'Error al registrar abono en Supabase');
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'prestamo',
+      title: 'Abono registrado sin cargo bancario',
+      detail: `$${exactAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} aplicado a "${rawTarget.title}"`,
+      timestamp: Date.now(),
     });
   };
 
@@ -2540,13 +2790,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ACCOUNTS (BANKS & CASH) CRUD
   const addAccount = (input: AddCODAccountInput): CODAccount => {
+    const isAdmin = currentUser?.role === 'admin';
+    const safeInitialBalance = isAdmin ? round2(Math.max(0, input.initialBalance)) : 0;
     const newAcc: CODAccount = {
       id: makeId('acc'),
       name: input.name.trim(),
       accountNumber: input.accountNumber?.trim() || undefined,
       type: input.type,
       companyId: input.companyId,
-      initialBalance: round2(Math.max(0, input.initialBalance)),
+      initialBalance: safeInitialBalance,
       isActive: true,
     };
     setBaseAccounts((prev) => [...prev, newAcc]);
@@ -2779,6 +3031,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notifications,
         unreadNotificationsCount,
         pendingApprovalsCount,
+        activeModule,
+        setActiveModule,
+        pendingAction,
+        setPendingAction,
+        clearPendingAction: () => setPendingAction(null),
         selectedCompanyFilter,
         setSelectedCompanyFilter,
         selectedProjectId,

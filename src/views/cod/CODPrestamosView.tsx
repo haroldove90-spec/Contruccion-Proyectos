@@ -30,6 +30,7 @@ import {
   FileText,
   Save,
   Lock,
+  Bell,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -55,8 +56,11 @@ export const CODPrestamosView: React.FC = () => {
     clients,
     costCenters,
     accounts,
+    expenses,
     loansCredits,
     selectedCompanyFilter,
+    pendingAction,
+    clearPendingAction,
     addLoanCredit,
     updateLoanCredit,
     toggleLoanCreditActive,
@@ -102,18 +106,89 @@ export const CODPrestamosView: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Sync defaults when Supabase finishes hydrating
+  // Sync defaults & clear stale IDs when Supabase hydrates or catalogs change
   useEffect(() => {
-    if (!editingId && !companyId && activeCompanies[0]?.id) {
-      setCompanyId(activeCompanies[0].id);
+    if (!editingId) {
+      if (!companyId || !activeCompanies.some((c) => c.id === companyId)) {
+        setCompanyId(activeCompanies[0]?.id || '');
+      }
+    } else if (companyId && !companies.some((c) => c.id === companyId)) {
+      setCompanyId(activeCompanies[0]?.id || '');
     }
-  }, [activeCompanies, companyId, editingId]);
+  }, [activeCompanies, companies, companyId, editingId]);
 
   useEffect(() => {
-    if (!editingId && !accountId && activeAccounts[0]?.id) {
-      setAccountId(activeAccounts[0].id);
+    if (!editingId) {
+      if (accountId && !activeAccounts.some((a) => a.id === accountId)) {
+        setAccountId(activeAccounts[0]?.id || '');
+      } else if (!accountId && activeAccounts[0]?.id) {
+        setAccountId(activeAccounts[0].id);
+      }
+    } else if (accountId && !accounts.some((a) => a.id === accountId)) {
+      setAccountId('');
     }
-  }, [activeAccounts, accountId, editingId]);
+  }, [activeAccounts, accounts, accountId, editingId]);
+
+  useEffect(() => {
+    if (projectId) {
+      const valid = editingId
+        ? costCenters.some((p) => p.id === projectId)
+        : activeProjects.some((p) => p.id === projectId);
+      if (!valid) setProjectId('');
+    }
+  }, [activeProjects, costCenters, projectId, editingId]);
+
+  useEffect(() => {
+    if (clientId) {
+      const valid = editingId
+        ? clients.some((c) => c.id === clientId)
+        : activeClients.some((c) => c.id === clientId);
+      if (!valid) setClientId('');
+    }
+  }, [activeClients, clients, clientId, editingId]);
+
+  // Consume cross-module quick edit action from Project Dossier
+  useEffect(() => {
+    if (pendingAction?.type !== 'edit_loan') return;
+    const target = loansCredits.find((l) => l.id === pendingAction.recordId);
+    if (target) {
+      setEditingId(target.id);
+      setKind(target.kind);
+      setTitle(target.title);
+      setInstitution(target.institution);
+      setCardLast4(target.cardLast4 || '');
+      setDate(target.date);
+      setDueDate(target.dueDate || '');
+      setCompanyId(target.companyId);
+      setClientId(target.clientId || '');
+      setProjectId(target.projectId || '');
+      setAccountId(target.accountId || '');
+      setOriginalAmount(String(target.originalAmount));
+      setPaidAmountInput(String(target.paidAmount));
+      setNotes(target.notes || '');
+      setFeedback(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    clearPendingAction();
+  }, [pendingAction, loansCredits, clearPendingAction]);
+
+  const editingLoan = useMemo(
+    () => (editingId ? loansCredits.find((l) => l.id === editingId) || null : null),
+    [editingId, loansCredits]
+  );
+
+  const isResubmittingRejected = Boolean(!isAdmin && editingLoan?.status === 'rechazado');
+
+  const hasLinkedAbonoExpenses = Boolean(
+    editingId &&
+      expenses.some(
+        (e) =>
+          e.linkedLoanId === editingId &&
+          e.expenseKind === 'abono_prestamo' &&
+          e.approvalStatus === 'autorizado' &&
+          e.isActive !== false
+      )
+  );
 
   // Payment inline drawer
   const [payingLoanId, setPayingLoanId] = useState<string | null>(null);
@@ -187,7 +262,10 @@ export const CODPrestamosView: React.FC = () => {
     }
 
     if (editingId) {
-      const parsedPaid = Math.max(0, parseFloat(paidAmountInput) || 0);
+      const canEditPaidManually = isAdmin && !hasLinkedAbonoExpenses;
+      const parsedPaid = canEditPaidManually
+        ? Math.max(0, parseFloat(paidAmountInput) || 0)
+        : editingLoan?.paidAmount ?? 0;
       const remaining = Math.max(0, parsedAmount - parsedPaid);
       const companyObj = companies.find((c) => c.id === resolvedCompanyId);
       const clientObj = clients.find((c) => c.id === clientId);
@@ -210,11 +288,14 @@ export const CODPrestamosView: React.FC = () => {
         accountId: accountId || undefined,
         accountName: accountObj?.name,
         originalAmount: parsedAmount,
-        paidAmount: parsedPaid,
-        remainingAmount: remaining,
+        ...(canEditPaidManually ? { paidAmount: parsedPaid, remainingAmount: remaining } : {}),
         notes: notes.trim() || undefined,
       });
-      setFeedback(`Registro "${title.trim()}" actualizado correctamente en Supabase.`);
+      setFeedback(
+        isResubmittingRejected
+          ? `Solicitud "${title.trim()}" corregida y reenviada al Admin para autorización.`
+          : `Registro "${title.trim()}" actualizado correctamente en Supabase.`
+      );
       resetForm();
       return;
     }
@@ -545,6 +626,17 @@ export const CODPrestamosView: React.FC = () => {
           </div>
         </div>
 
+        {isResubmittingRejected && (
+          <div className="flex items-start gap-2.5 px-3.5 py-2.5 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900">
+            <Bell className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold">Reenvío automático a autorización:</span> Esta solicitud fue
+              rechazada anteriormente. Al guardar tus correcciones volverá a estatus{' '}
+              <strong>Por Autorizar</strong> y se notificará nuevamente al Admin.
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div className="lg:col-span-2">
             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -724,16 +816,37 @@ export const CODPrestamosView: React.FC = () => {
           {editingId && (
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Monto Ya Abonado (MXN)
+                Monto Ya Abonado (MXN){' '}
+                {hasLinkedAbonoExpenses
+                  ? '· Controlado por Egresos'
+                  : !isAdmin
+                  ? '· Solo Admin'
+                  : ''}
               </label>
               <input
                 type="number"
                 step="0.01"
                 min="0"
-                value={paidAmountInput}
+                disabled={hasLinkedAbonoExpenses || !isAdmin}
+                value={
+                  hasLinkedAbonoExpenses || !isAdmin
+                    ? String(editingLoan?.paidAmount ?? 0)
+                    : paidAmountInput
+                }
                 onChange={(e) => setPaidAmountInput(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-emerald-50 border border-emerald-300 rounded-xl focus:outline-hidden focus:border-emerald-500"
+                className={`w-full px-3 py-2 text-xs font-mono font-bold border rounded-xl focus:outline-hidden ${
+                  hasLinkedAbonoExpenses || !isAdmin
+                    ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'bg-emerald-50 border-emerald-300 focus:border-emerald-500'
+                }`}
               />
+              <p className="text-[10px] text-slate-500 mt-1">
+                {hasLinkedAbonoExpenses
+                  ? 'Sincronizado con abonos en Egresos; usa "+ Abonar" para registrar pagos.'
+                  : !isAdmin
+                  ? 'Para registrar pagos usa el botón "+ Abonar" en la tabla.'
+                  : 'Solo ajuste histórico; para pagos nuevos usa "+ Abonar".'}
+              </p>
             </div>
           )}
 
@@ -789,7 +902,9 @@ export const CODPrestamosView: React.FC = () => {
             )}
             <span>
               {editingId
-                ? 'Guardar Cambios'
+                ? isResubmittingRejected
+                  ? 'Corregir y Reenviar a Autorización'
+                  : 'Guardar Cambios'
                 : isAdmin
                 ? kind === 'prestamo'
                   ? 'Registrar Préstamo'

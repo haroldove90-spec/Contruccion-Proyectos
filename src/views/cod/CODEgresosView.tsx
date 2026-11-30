@@ -87,6 +87,8 @@ export const CODEgresosView: React.FC = () => {
     expenses,
     loansCredits,
     selectedCompanyFilter,
+    pendingAction,
+    clearPendingAction,
     addExpense,
     updateExpense,
     toggleExpenseActive,
@@ -162,17 +164,44 @@ export const CODEgresosView: React.FC = () => {
     [costCenters, projectId]
   );
 
-  useEffect(() => {
-    if (!companyId && selectableCompanies.length > 0) setCompanyId(selectableCompanies[0].id);
-  }, [companyId, selectableCompanies]);
+  const editingExpense = useMemo(
+    () => (editingId ? expenses.find((e) => e.id === editingId) || null : null),
+    [editingId, expenses]
+  );
+  const isResubmittingRejected = Boolean(
+    !isAdmin && editingExpense && editingExpense.approvalStatus === 'rechazado'
+  );
 
   useEffect(() => {
-    if (!accountId && selectableAccounts.length > 0) setAccountId(selectableAccounts[0].id);
-  }, [accountId, selectableAccounts]);
+    const active = companies.filter((c) => c.isActive !== false);
+    const exists = companies.some((c) => c.id === companyId);
+    if (!companyId || !exists || (!editingId && !active.some((c) => c.id === companyId))) {
+      setCompanyId(active[0]?.id || '');
+    }
+  }, [companyId, companies, editingId]);
 
   useEffect(() => {
-    if (!projectId && selectableProjects.length > 0) setProjectId(selectableProjects[0].id);
-  }, [projectId, selectableProjects]);
+    const active = accounts.filter((a) => a.isActive !== false);
+    const exists = accounts.some((a) => a.id === accountId);
+    if (!accountId || !exists || (!editingId && !active.some((a) => a.id === accountId))) {
+      const sameCo = active.find((a) => a.companyId === companyId);
+      setAccountId(sameCo?.id || active[0]?.id || '');
+    }
+  }, [accountId, accounts, companyId, editingId]);
+
+  useEffect(() => {
+    const active = costCenters.filter((p) => p.isActive !== false);
+    const exists = costCenters.some((p) => p.id === projectId);
+    if (!projectId || !exists || (!editingId && !active.some((p) => p.id === projectId))) {
+      setProjectId(active[0]?.id || '');
+    }
+  }, [projectId, costCenters, editingId]);
+
+  useEffect(() => {
+    if (clientId && !clients.some((c) => c.id === clientId)) {
+      setClientId('');
+    }
+  }, [clientId, clients]);
 
   const parsedAmount = useMemo(() => {
     const val = parseFloat(amountInput);
@@ -195,7 +224,9 @@ export const CODEgresosView: React.FC = () => {
 
   const handleCompanyChange = (newCompanyId: string) => {
     setCompanyId(newCompanyId);
-    const matchingAccount = accounts.find((a) => a.companyId === newCompanyId);
+    const matchingAccount = accounts.find(
+      (a) => a.companyId === newCompanyId && a.isActive !== false
+    );
     if (matchingAccount) {
       setAccountId(matchingAccount.id);
     }
@@ -282,7 +313,7 @@ export const CODEgresosView: React.FC = () => {
         name: quickText,
         type: 'banco',
         companyId: resolvedCompanyId,
-        initialBalance: Number.isFinite(initBal) ? initBal : 0,
+        initialBalance: isAdmin && Number.isFinite(initBal) ? initBal : 0,
       });
       setAccountId(created.id);
     } else if (quickAdd === 'concept') {
@@ -319,8 +350,35 @@ export const CODEgresosView: React.FC = () => {
     setAmountInputType('con_iva');
     setAmountInput(String(row.total));
     setLinkedLoanId(row.linkedLoanId || '');
+    if (row.linkedLoanId && (row.expenseKind === 'prestamo' || row.expenseKind === 'credito_bancario')) {
+      const linked = loansCredits.find((l) => l.id === row.linkedLoanId);
+      setLoanInstitution(linked?.institution || '');
+      setCardLast4(linked?.cardLast4 || '');
+      setDueDate(linked?.dueDate || '');
+    } else {
+      setLoanInstitution('');
+      setCardLast4('');
+      setDueDate('');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Consume quick-create or edit jump triggered from Project Dossier
+  useEffect(() => {
+    if (!pendingAction) return;
+    if (pendingAction.type === 'new_expense') {
+      resetForm();
+      handleProjectChange(pendingAction.projectId);
+      clearPendingAction();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (pendingAction.type === 'edit_expense') {
+      const target = expenses.find((e) => e.id === pendingAction.recordId);
+      if (target) {
+        handleStartEdit(target);
+      }
+      clearPendingAction();
+    }
+  }, [pendingAction, expenses, clearPendingAction]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -350,10 +408,13 @@ export const CODEgresosView: React.FC = () => {
     };
 
     if (editingId) {
+      const wasRejectedNonAdmin = isResubmittingRejected;
       updateExpense(editingId, payload);
       setFeedback({
-        kind: 'success',
-        text: `Egreso actualizado: Total c/IVA $${fmt(total)} recalculado en tiempo real.`,
+        kind: wasRejectedNonAdmin ? 'pending' : 'success',
+        text: wasRejectedNonAdmin
+          ? `Egreso corregido y reenviado al Admin para autorización ($${fmt(total)} c/IVA).`
+          : `Egreso actualizado: Total c/IVA $${fmt(total)} recalculado en tiempo real.`,
       });
       resetForm();
     } else {
@@ -595,11 +656,32 @@ export const CODEgresosView: React.FC = () => {
           </div>
         </div>
 
+        {isResubmittingRejected && editingExpense && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2.5">
+            <Bell className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold">Corrigiendo solicitud rechazada:</span>{' '}
+              {editingExpense.rejectionReason
+                ? `Motivo indicado por Admin: "${editingExpense.rejectionReason}". `
+                : ''}
+              Al guardar los cambios, el egreso volverá automáticamente a <strong>Pendiente</strong> y se enviará una nueva notificación al Admin.
+            </div>
+          </div>
+        )}
+
         {/* Expense Classification Selector (Syncs with Préstamos y Tarjetas Bancarias) */}
         <div className="space-y-1.5">
-          <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            Clasificación del Movimiento:
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Clasificación del Movimiento:
+            </span>
+            {editingId && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+                <Lock className="w-3 h-3" />
+                <span>Clasificación fija al editar para mantener sincronizado Préstamos y Bancos</span>
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -611,15 +693,21 @@ export const CODEgresosView: React.FC = () => {
             ).map((opt) => {
               const Icon = opt.icon;
               const active = expenseKind === opt.id;
+              const locked = Boolean(editingId && !active);
               return (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setExpenseKind(opt.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  disabled={Boolean(editingId)}
+                  onClick={() => {
+                    if (!editingId) setExpenseKind(opt.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
                     active
                       ? 'bg-[#0B2545] text-white border-[#0B2545]'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      : locked
+                      ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-50 cursor-not-allowed'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
                   }`}
                 >
                   <Icon className={`w-3.5 h-3.5 ${active ? 'text-amber-400' : 'text-slate-500'}`} />
@@ -675,15 +763,19 @@ export const CODEgresosView: React.FC = () => {
               />
             </div>
             {quickAdd === 'account' && (
-              <div className="w-full sm:w-36">
-                <label className="block text-[11px] font-bold text-amber-900 mb-1">Saldo Inicial:</label>
+              <div className="w-full sm:w-40">
+                <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                  Saldo Inicial {isAdmin ? '' : '(Solo Admin)'}:
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   min="0"
-                  value={quickInitialBal}
+                  disabled={!isAdmin}
+                  value={isAdmin ? quickInitialBal : '0'}
                   onChange={(e) => setQuickInitialBal(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-lg"
+                  title={!isAdmin ? 'Solo el rol Admin puede asignar saldo inicial a una cuenta' : undefined}
+                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             )}
@@ -1016,7 +1108,9 @@ export const CODEgresosView: React.FC = () => {
           >
             <PlusCircle className="w-4 h-4 text-amber-400" />
             <span>
-              {editingId
+              {isResubmittingRejected
+                ? 'Corregir y Reenviar a Autorización'
+                : editingId
                 ? 'Guardar Cambios del Egreso'
                 : !isAdmin
                 ? 'Enviar Solicitud al Admin'

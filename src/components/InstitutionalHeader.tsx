@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useERP } from '../context/ERPContext';
 import { useCOD } from '../context/CODContext';
 import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -15,12 +14,12 @@ const ROLE_NAMES: Record<UserRole, { label: string; badgeClass: string }> = {
 
 export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = () => {
   const [showPDFModal, setShowPDFModal] = useState(false);
-  const { currentRole, setCurrentRole, setActiveModule } = useERP();
   const {
     companies,
     selectedCompanyFilter,
     setSelectedCompanyFilter,
     currentUser,
+    setActiveModule,
     unreadNotificationsCount,
     pendingApprovalsCount,
     isSyncing,
@@ -28,6 +27,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
     logout,
   } = useCOD();
 
+  const currentRole = currentUser?.role ?? null;
   const activeCompanies = companies.filter((c) => c.isActive !== false);
   const activeRoleData = currentRole ? ROLE_NAMES[currentRole] : null;
   const bellBadge =
@@ -37,7 +37,6 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
 
   const handleLogout = () => {
     logout();
-    setCurrentRole(null);
   };
 
   return (

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { useCOD } from '../../context/CODContext';
-import { useERP } from '../../context/ERPContext';
 import { exportTableToExcel, exportTableToPDF, RecordDetailField } from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import {
@@ -36,8 +35,8 @@ export const CODResumenView: React.FC = () => {
     pendingApprovalsCount,
     selectedCompanyFilter,
     setSelectedProjectId,
+    setActiveModule,
   } = useCOD();
-  const { setActiveModule } = useERP();
 
   const [taxMode, setTaxMode] = useState<'con_iva' | 'sin_iva'>('con_iva');
   const [detailModal, setDetailModal] = useState<{

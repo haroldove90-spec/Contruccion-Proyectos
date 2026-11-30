@@ -5,7 +5,6 @@
 
 import React from 'react';
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
-import { ERPProvider, useERP } from './context/ERPContext';
 import { CODProvider, useCOD } from './context/CODContext';
 import { RoleSelectionScreen } from './components/RoleSelectionScreen';
 import { InstitutionalHeader } from './components/InstitutionalHeader';
@@ -35,9 +34,10 @@ const CDO_TABS = [
 ];
 
 const DashboardContent: React.FC = () => {
-  const { currentRole, setCurrentRole, activeModule, setActiveModule } = useERP();
   const {
     currentUser,
+    activeModule,
+    setActiveModule,
     unreadNotificationsCount,
     pendingApprovalsCount,
     lastSync,
@@ -46,17 +46,11 @@ const DashboardContent: React.FC = () => {
     refreshFromSupabase,
   } = useCOD();
 
-  React.useEffect(() => {
-    if (currentUser && currentRole !== currentUser.role) {
-      setCurrentRole(currentUser.role);
-    }
-  }, [currentUser, currentRole, setCurrentRole]);
-
   if (!currentUser) {
     return <RoleSelectionScreen />;
   }
 
-  const effectiveRole = currentRole || currentUser.role;
+  const effectiveRole = currentUser.role;
   const notifCount =
     effectiveRole === 'admin'
       ? Math.max(unreadNotificationsCount, pendingApprovalsCount)
@@ -173,10 +167,8 @@ const DashboardContent: React.FC = () => {
 
 export default function App() {
   return (
-    <ERPProvider>
-      <CODProvider>
-        <DashboardContent />
-      </CODProvider>
-    </ERPProvider>
+    <CODProvider>
+      <DashboardContent />
+    </CODProvider>
   );
 }

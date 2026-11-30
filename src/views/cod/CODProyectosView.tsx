@@ -55,6 +55,7 @@ interface DetailModalData {
   extraBadge?: string;
   fields: RecordDetailField[];
   notes?: string;
+  onEdit?: () => void;
   onToggleActive?: () => void;
   onDelete?: () => void;
 }
@@ -80,6 +81,8 @@ export const CODProyectosView: React.FC = () => {
     selectedCompanyFilter,
     selectedProjectId,
     setSelectedProjectId,
+    setActiveModule,
+    setPendingAction,
     addCostCenter,
     updateCostCenter,
     toggleCostCenterActive,
@@ -254,6 +257,31 @@ export const CODProyectosView: React.FC = () => {
     setNewProjClientId('');
     setShowNewForm(false);
     setSelectedProjectId(created.id);
+  };
+
+  const jumpNewIncome = (projectId: string) => {
+    setPendingAction({ type: 'new_income', projectId });
+    setActiveModule('cdo_ingresos');
+  };
+
+  const jumpNewExpense = (projectId: string) => {
+    setPendingAction({ type: 'new_expense', projectId });
+    setActiveModule('cdo_egresos');
+  };
+
+  const jumpEditIncome = (recordId: string) => {
+    setPendingAction({ type: 'edit_income', recordId });
+    setActiveModule('cdo_ingresos');
+  };
+
+  const jumpEditExpense = (recordId: string) => {
+    setPendingAction({ type: 'edit_expense', recordId });
+    setActiveModule('cdo_egresos');
+  };
+
+  const jumpEditLoan = (recordId: string) => {
+    setPendingAction({ type: 'edit_loan', recordId });
+    setActiveModule('cdo_prestamos');
   };
 
   const handleExportDirectory = (format: 'excel' | 'pdf') => {
@@ -728,6 +756,26 @@ export const CODProyectosView: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isProjActive && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => jumpNewIncome(proj.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>Nuevo Ingreso</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpNewExpense(proj.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>Nuevo Egreso</span>
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -997,16 +1045,19 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
                                     { label: 'Total c/IVA', value: `$${fmt(r.total)}`, highlight: true },
                                   ],
+                                  onEdit: () => jumpEditIncome(r.id),
                                   onToggleActive: () => toggleIncomeActive(r.id),
-                                  onDelete: () =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar ingreso?',
-                                      description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
-                                      onConfirm: () => {
-                                        deleteIncome(r.id);
-                                        setDeleteModal(null);
-                                      },
-                                    }),
+                                  onDelete: isAdmin
+                                    ? () =>
+                                        setDeleteModal({
+                                          title: '¿Eliminar ingreso?',
+                                          description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
+                                          onConfirm: () => {
+                                            deleteIncome(r.id);
+                                            setDeleteModal(null);
+                                          },
+                                        })
+                                    : undefined,
                                 });
                               } else {
                                 const r = item.raw;
@@ -1030,6 +1081,7 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'Autorización', value: r.approvalStatus },
                                   ],
                                   notes: r.rejectionReason,
+                                  onEdit: canModExp ? () => jumpEditExpense(r.id) : undefined,
                                   onToggleActive: canModExp ? () => toggleExpenseActive(r.id) : undefined,
                                   onDelete: canModExp
                                     ? () =>
@@ -1137,13 +1189,33 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'IVA 16%', value: `$${fmt(inc.iva)}` },
                                     { label: 'Total c/IVA', value: `$${fmt(inc.total)}`, highlight: true },
                                   ],
+                                  onEdit: () => jumpEditIncome(inc.id),
                                   onToggleActive: () => toggleIncomeActive(inc.id),
+                                  onDelete: isAdmin
+                                    ? () =>
+                                        setDeleteModal({
+                                          title: '¿Eliminar ingreso?',
+                                          description: `Se eliminará "${inc.concept}" por $${fmt(inc.total)} de Supabase.`,
+                                          onConfirm: () => {
+                                            deleteIncome(inc.id);
+                                            setDeleteModal(null);
+                                          },
+                                        })
+                                    : undefined,
                                 })
                               }
                               className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
                               title="Ver"
                             >
                               <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => jumpEditIncome(inc.id)}
+                              className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                              title="Editar en Ingresos"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
@@ -1157,23 +1229,25 @@ export const CODProyectosView: React.FC = () => {
                             >
                               <Power className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteModal({
-                                  title: '¿Eliminar ingreso?',
-                                  description: `Se eliminará "${inc.concept}" por $${fmt(inc.total)} de Supabase.`,
-                                  onConfirm: () => {
-                                    deleteIncome(inc.id);
-                                    setDeleteModal(null);
-                                  },
-                                })
-                              }
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteModal({
+                                    title: '¿Eliminar ingreso?',
+                                    description: `Se eliminará "${inc.concept}" por $${fmt(inc.total)} de Supabase.`,
+                                    onConfirm: () => {
+                                      deleteIncome(inc.id);
+                                      setDeleteModal(null);
+                                    },
+                                  })
+                                }
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                title="Eliminar (Solo Admin)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1293,7 +1367,24 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'Estatus', value: exp.approvalStatus },
                                   ],
                                   notes: exp.rejectionReason,
+                                  onEdit: canModExp ? () => jumpEditExpense(exp.id) : undefined,
                                   onToggleActive: canModExp ? () => toggleExpenseActive(exp.id) : undefined,
+                                  onDelete: canModExp
+                                    ? () =>
+                                        setDeleteModal({
+                                          title: '¿Eliminar egreso?',
+                                          description: `Se eliminará "${exp.concept}" por $${fmt(exp.total)} de Supabase.`,
+                                          warningNotice: exp.linkedLoanId
+                                            ? exp.expenseKind === 'abono_prestamo'
+                                              ? 'Al eliminar este abono, el saldo pagado del préstamo vinculado se revertirá.'
+                                              : 'Al eliminar este egreso, también se eliminará el préstamo o crédito vinculado.'
+                                            : undefined,
+                                          onConfirm: () => {
+                                            deleteExpense(exp.id);
+                                            setDeleteModal(null);
+                                          },
+                                        })
+                                    : undefined,
                                 })
                               }
                               className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
@@ -1303,6 +1394,14 @@ export const CODProyectosView: React.FC = () => {
                             </button>
                             {canModExp && (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => jumpEditExpense(exp.id)}
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                  title="Editar en Egresos"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => toggleExpenseActive(exp.id)}
@@ -1449,7 +1548,22 @@ export const CODProyectosView: React.FC = () => {
                                     },
                                   ],
                                   notes: loan.notes,
+                                  onEdit: canModLoan ? () => jumpEditLoan(loan.id) : undefined,
                                   onToggleActive: canModLoan ? () => toggleLoanCreditActive(loan.id) : undefined,
+                                  onDelete: canModLoan
+                                    ? () =>
+                                        setDeleteModal({
+                                          title: '¿Eliminar préstamo / crédito?',
+                                          description: `Se eliminará "${loan.title}" de Supabase.`,
+                                          warningNotice: loan.sourceExpenseId
+                                            ? 'Este préstamo se creó desde Egresos: al eliminarlo, también se eliminará el egreso de origen.'
+                                            : undefined,
+                                          onConfirm: () => {
+                                            deleteLoanCredit(loan.id);
+                                            setDeleteModal(null);
+                                          },
+                                        })
+                                    : undefined,
                                 })
                               }
                               className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
@@ -1459,6 +1573,14 @@ export const CODProyectosView: React.FC = () => {
                             </button>
                             {canModLoan && (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => jumpEditLoan(loan.id)}
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                  title="Editar en Préstamos"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => toggleLoanCreditActive(loan.id)}
@@ -1523,6 +1645,7 @@ export const CODProyectosView: React.FC = () => {
             extraBadge={detailModal.extraBadge}
             fields={detailModal.fields}
             notes={detailModal.notes}
+            onEdit={detailModal.onEdit}
             onToggleActive={detailModal.onToggleActive}
             onDelete={detailModal.onDelete}
           />
