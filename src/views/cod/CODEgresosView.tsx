@@ -118,12 +118,12 @@ export const CODEgresosView: React.FC = () => {
   const [expenseKind, setExpenseKind] = useState<ExpenseKind>('gasto');
   const [concept, setConcept] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [projectId, setProjectId] = useState(costCenters.find((p) => p.isActive !== false)?.id || '');
-  const [clientId, setClientId] = useState(costCenters.find((p) => p.isActive !== false)?.clientId || '');
+  const [projectId, setProjectId] = useState('');
+  const [clientId, setClientId] = useState('');
   const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [amountInput, setAmountInput] = useState('');
-  const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva'>('sin_iva');
+  const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
 
   // Conditional loan / credit fields
   const [loanInstitution, setLoanInstitution] = useState('');
@@ -190,12 +190,10 @@ export const CODEgresosView: React.FC = () => {
   }, [accountId, accounts, companyId, editingId]);
 
   useEffect(() => {
-    const active = costCenters.filter((p) => p.isActive !== false);
-    const exists = costCenters.some((p) => p.id === projectId);
-    if (!projectId || !exists || (!editingId && !active.some((p) => p.id === projectId))) {
-      setProjectId(active[0]?.id || '');
+    if (projectId && !costCenters.some((p) => p.id === projectId)) {
+      setProjectId('');
     }
-  }, [projectId, costCenters, editingId]);
+  }, [projectId, costCenters]);
 
   useEffect(() => {
     if (clientId && !clients.some((c) => c.id === clientId)) {
@@ -210,6 +208,10 @@ export const CODEgresosView: React.FC = () => {
 
   const { subtotal, iva, total } = useMemo(() => {
     const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (amountInputType === 'exento') {
+      const exactAmt = r2(parsedAmount);
+      return { subtotal: exactAmt, iva: 0, total: exactAmt };
+    }
     if (amountInputType === 'con_iva') {
       const exactTot = r2(parsedAmount);
       const calcSub = r2(exactTot / 1.16);
@@ -291,14 +293,7 @@ export const CODEgresosView: React.FC = () => {
       const created = addClient(quickText);
       setClientId(created.id);
     } else if (quickAdd === 'project') {
-      if (!resolvedCompanyId) {
-        setFeedback({
-          kind: 'pending',
-          text: 'Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear un proyecto.',
-        });
-        return;
-      }
-      const created = addCostCenter(quickText, resolvedCompanyId, clientId || undefined);
+      const created = addCostCenter(quickText, undefined, clientId || undefined);
       setProjectId(created.id);
     } else if (quickAdd === 'account') {
       if (!resolvedCompanyId) {
@@ -342,12 +337,12 @@ export const CODEgresosView: React.FC = () => {
     setExpenseKind(row.expenseKind || 'gasto');
     setConcept(row.concept);
     setDate(row.date);
-    setProjectId(row.projectId);
+    setProjectId(row.projectId || '');
     setClientId(row.clientId || '');
     setCompanyId(row.companyId);
     setAccountId(row.accountId);
-    // Preserve exact total c/IVA so editing never introduces 1-centavo rounding drift
-    setAmountInputType('con_iva');
+    // Preserve exact total (or Sin IVA 0%) so editing never introduces rounding drift
+    setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
     setAmountInput(String(row.total));
     setLinkedLoanId(row.linkedLoanId || '');
     if (row.linkedLoanId && (row.expenseKind === 'prestamo' || row.expenseKind === 'credito_bancario')) {
@@ -382,17 +377,19 @@ export const CODEgresosView: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!concept.trim() || !projectId || !companyId || !accountId || subtotal <= 0) return;
+    if (!concept.trim() || !companyId || !accountId || subtotal <= 0) return;
 
+    const isExempt = amountInputType === 'exento';
     const payload = {
       concept,
       date,
-      projectId,
+      projectId: projectId || undefined,
       clientId: clientId || undefined,
       companyId,
       accountId,
       subtotal,
-      exactTotal: amountInputType === 'con_iva' ? total : undefined,
+      exactTotal: amountInputType === 'con_iva' || isExempt ? total : undefined,
+      taxExempt: isExempt,
       capturedVia: captureMode,
       expenseKind,
       loanInstitution:
@@ -407,14 +404,15 @@ export const CODEgresosView: React.FC = () => {
       linkedLoanId: expenseKind === 'abono_prestamo' ? linkedLoanId || undefined : undefined,
     };
 
+    const taxTag = isExempt ? 'Sin IVA (0%)' : 'c/IVA';
     if (editingId) {
       const wasRejectedNonAdmin = isResubmittingRejected;
       updateExpense(editingId, payload);
       setFeedback({
         kind: wasRejectedNonAdmin ? 'pending' : 'success',
         text: wasRejectedNonAdmin
-          ? `Egreso corregido y reenviado al Admin para autorización ($${fmt(total)} c/IVA).`
-          : `Egreso actualizado: Total c/IVA $${fmt(total)} recalculado en tiempo real.`,
+          ? `Egreso corregido y reenviado al Admin para autorización ($${fmt(total)} ${taxTag}).`
+          : `Egreso actualizado: Total $${fmt(total)} (${taxTag}) recalculado en tiempo real.`,
       });
       resetForm();
     } else {
@@ -422,7 +420,7 @@ export const CODEgresosView: React.FC = () => {
       if (created.approvalStatus === 'pendiente') {
         setFeedback({
           kind: 'pending',
-          text: `Solicitud #${created.movNumber} enviada al Admin: $${fmt(created.total)} c/IVA desde ${created.accountName} (${created.projectName}). Se reflejará en bancos al ser autorizada.`,
+          text: `Solicitud #${created.movNumber} enviada al Admin: $${fmt(created.total)} (${taxTag}) desde ${created.accountName} (${created.projectName}). Se reflejará en bancos al ser autorizada.`,
         });
       } else {
         const loanExtra =
@@ -433,7 +431,7 @@ export const CODEgresosView: React.FC = () => {
             : '';
         setFeedback({
           kind: 'success',
-          text: `Egreso #${created.movNumber} (${created.capturedVia}) aplicado: -$${fmt(created.total)} c/IVA descontado de ${created.accountName} · Obra: ${created.projectName} (${created.companyName})${loanExtra}`,
+          text: `Egreso #${created.movNumber} (${created.capturedVia}) aplicado: -$${fmt(created.total)} (${taxTag}) descontado de ${created.accountName} · Destino: ${created.projectName} (${created.companyName})${loanExtra}`,
         });
       }
       resetForm();
@@ -472,6 +470,7 @@ export const CODEgresosView: React.FC = () => {
           projectId: item.projectId,
           clientId: item.clientId,
           amount: item.total,
+          altAmount: item.subtotal,
           searchableText,
         },
         filter
@@ -571,7 +570,7 @@ export const CODEgresosView: React.FC = () => {
             Módulo de Egresos
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Registra gastos, préstamos o créditos bancarios ligados a Obra, Cliente, S.A. y Cuenta de Origen · Con flujo de autorización
+            Registra gastos de obra o gastos generales de oficina (indirectos), préstamos o créditos · s/IVA, c/IVA o 0% Efectivo
           </p>
         </div>
 
@@ -651,7 +650,7 @@ export const CODEgresosView: React.FC = () => {
               </button>
             )}
             <span className="text-[11px] font-mono font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg">
-              Vínculo Obligatorio: Obra + S.A. + Cuenta
+              Vínculo: S.A. + Cuenta · Obra opcional (Gastos Indirectos)
             </span>
           </div>
         </div>
@@ -685,7 +684,7 @@ export const CODEgresosView: React.FC = () => {
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: 'gasto', label: 'Gasto / Compra de Obra', icon: Receipt },
+                { id: 'gasto', label: 'Gasto / Compra (Obra u Oficina)', icon: Receipt },
                 { id: 'prestamo', label: 'Préstamo (Sincroniza a Préstamos)', icon: HandCoins },
                 { id: 'credito_bancario', label: 'Crédito / Tarjeta Bancaria', icon: CreditCard },
                 { id: 'abono_prestamo', label: 'Abono a Préstamo / Tarjeta', icon: CheckCircle2 },
@@ -930,7 +929,7 @@ export const CODEgresosView: React.FC = () => {
             <div className="flex items-center justify-between mb-1">
               <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
                 <HardHat className="w-3.5 h-3.5 text-amber-600" />
-                <span>1. Obra / Proyecto *</span>
+                <span>1. Obra / Proyecto (Opcional)</span>
               </label>
               <button
                 type="button"
@@ -941,12 +940,11 @@ export const CODEgresosView: React.FC = () => {
               </button>
             </div>
             <select
-              required
               value={projectId}
               onChange={(e) => handleProjectChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {selectableProjects.length === 0 && <option value="">-- Crea un proyecto primero --</option>}
+              <option value="">-- Gasto General / Oficina (Indirecto) --</option>
               {selectableProjects.map((obra) => (
                 <option key={obra.id} value={obra.id}>
                   {obra.name}
@@ -1034,19 +1032,46 @@ export const CODEgresosView: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-bold text-slate-700">
-                  {amountInputType === 'sin_iva' ? 's/IVA *' : 'c/IVA *'}
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAmountInputType((prev) => (prev === 'sin_iva' ? 'con_iva' : 'sin_iva'))
-                  }
-                  className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
-                >
-                  {amountInputType === 'sin_iva' ? 'Usar c/IVA' : 'Usar s/IVA'}
-                </button>
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label className="text-[11px] font-bold text-slate-700 shrink-0">Monto *</label>
+                <div className="inline-flex bg-slate-100 rounded-md p-0.5 border border-slate-200 text-[9px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setAmountInputType('sin_iva')}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                      amountInputType === 'sin_iva'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Capturar subtotal y sumar 16% de IVA"
+                  >
+                    s/IVA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAmountInputType('con_iva')}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                      amountInputType === 'con_iva'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Capturar total ya con 16% de IVA incluido"
+                  >
+                    c/IVA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAmountInputType('exento')}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                      amountInputType === 'exento'
+                        ? 'bg-rose-700 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Sin IVA / Pago en efectivo (IVA = $0.00)"
+                  >
+                    0% Efec.
+                  </button>
+                </div>
               </div>
               <input
                 type="number"
@@ -1062,8 +1087,16 @@ export const CODEgresosView: React.FC = () => {
 
             <div className="bg-slate-900 text-white rounded-xl px-2.5 py-1.5 flex flex-col justify-center">
               <div className="flex items-center justify-between text-[10px] text-slate-300">
-                <span>IVA 16%:</span>
-                <span className="font-mono tabular-nums">${fmt(iva)}</span>
+                <span>
+                  {amountInputType === 'exento'
+                    ? 'IVA 0%:'
+                    : amountInputType === 'con_iva'
+                    ? 's/IVA:'
+                    : 'IVA 16%:'}
+                </span>
+                <span className="font-mono tabular-nums">
+                  ${fmt(amountInputType === 'exento' ? 0 : amountInputType === 'con_iva' ? subtotal : iva)}
+                </span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-black text-amber-400 mt-0.5">
                 <span>Total:</span>
@@ -1089,12 +1122,15 @@ export const CODEgresosView: React.FC = () => {
               )}
               <span>{feedback.text}</span>
             </div>
-          ) : !projectId || !companyId || !accountId ? (
+          ) : !companyId || !accountId ? (
             <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
-              Para registrar un egreso debes tener al menos una Obra/Proyecto, una S.A. y una Cuenta Bancaria activas.
+              Para registrar un egreso debes tener al menos una S.A. y una Cuenta Bancaria activas.
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
+              {amountInputType === 'exento'
+                ? 'Modo 0% Efectivo / Sin IVA (IVA = $0.00). '
+                : ''}
               {isAdmin
                 ? 'Como Admin, el egreso se autoriza automáticamente y actualiza Bancos y Préstamos en tiempo real.'
                 : 'Al enviar, el Admin recibirá la notificación para autorizar la salida de la cuenta bancaria.'}
@@ -1103,7 +1139,7 @@ export const CODEgresosView: React.FC = () => {
 
           <button
             type="submit"
-            disabled={!projectId || !companyId || !accountId}
+            disabled={!companyId || !accountId}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-40"
           >
             <PlusCircle className="w-4 h-4 text-amber-400" />
@@ -1162,6 +1198,8 @@ export const CODEgresosView: React.FC = () => {
           onChange={setFilter}
           projects={costCenters}
           clients={clients}
+          includeUnassignedProject
+          unassignedProjectLabel="Gasto General / Oficina (Indirectos)"
           placeholder="Buscar concepto, proveedor, S.A., banco..."
           extraSlot={
             <div className="flex flex-wrap items-center gap-2">

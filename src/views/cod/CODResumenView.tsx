@@ -36,6 +36,7 @@ export const CODResumenView: React.FC = () => {
     selectedCompanyFilter,
     setSelectedProjectId,
     setActiveModule,
+    setPendingAction,
   } = useCOD();
 
   const [taxMode, setTaxMode] = useState<'con_iva' | 'sin_iva'>('con_iva');
@@ -149,8 +150,14 @@ export const CODResumenView: React.FC = () => {
   const costCenterSummary = useMemo(() => {
     return activeCostCenters
       .map((obra) => {
-        const companyName = companies.find((c) => c.id === obra.companyId)?.name || '';
-        const obraExpenses = authorizedExpenses.filter((e) => e.projectId === obra.id);
+        const companyName = obra.companyId
+          ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
+          : 'Multi-empresa';
+        const obraExpenses = authorizedExpenses.filter(
+          (e) =>
+            e.projectId === obra.id &&
+            (selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter)
+        );
         const spent = obraExpenses.reduce(
           (s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal),
           0
@@ -162,8 +169,25 @@ export const CODResumenView: React.FC = () => {
           spent,
         };
       })
-      .filter((item) => selectedCompanyFilter === 'ALL' || item.obra.companyId === selectedCompanyFilter);
+      .filter(
+        (item) =>
+          selectedCompanyFilter === 'ALL' ||
+          item.obra.companyId === selectedCompanyFilter ||
+          !item.obra.companyId ||
+          item.count > 0
+      );
   }, [activeCostCenters, companies, authorizedExpenses, selectedCompanyFilter, taxMode]);
+
+  // Indirect / Office expenses (no project assigned)
+  const indirectExpensesSummary = useMemo(() => {
+    const rows = authorizedExpenses.filter(
+      (e) =>
+        !e.projectId &&
+        (selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter)
+    );
+    const spent = rows.reduce((s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal), 0);
+    return { count: rows.length, spent };
+  }, [authorizedExpenses, selectedCompanyFilter, taxMode]);
 
   const buildResumenExportConfig = () => {
     const columns = [
@@ -298,6 +322,19 @@ export const CODResumenView: React.FC = () => {
           </button>
 
           <button
+            type="button"
+            onClick={() => {
+              setPendingAction({ type: 'open_catalog_tab', tab: 'empresas' });
+              setActiveModule('cdo_catalogos');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            title="Administrar, editar o agregar Sociedades Anónimas (S.A.)"
+          >
+            <Building2 className="w-3.5 h-3.5 text-amber-700" />
+            <span>Empresas (S.A.)</span>
+          </button>
+
+          <button
             onClick={() => setActiveModule('cdo_catalogos')}
             className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
           >
@@ -371,7 +408,7 @@ export const CODResumenView: React.FC = () => {
             ${fmt(consolidado.totalEgresos)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {consolidado.expenseCount} egresos vinculados a obra ({taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
+            {consolidado.expenseCount} egresos autorizados · obra y oficina ({taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
           </div>
         </div>
 
@@ -675,7 +712,41 @@ export const CODResumenView: React.FC = () => {
                 </div>
               </div>
             ))}
-            {costCenterSummary.length === 0 && (
+            {indirectExpensesSummary.count > 0 && (
+              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-amber-50/40 hover:bg-amber-50/70">
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('cdo_egresos')}
+                  className="min-w-0 text-left cursor-pointer group"
+                >
+                  <div className="text-xs font-bold text-slate-900 group-hover:text-amber-800 truncate">
+                    Gastos Generales / Oficina (Indirectos)
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Sin proyecto asignado · {indirectExpensesSummary.count}{' '}
+                    {indirectExpensesSummary.count === 1 ? 'egreso' : 'egresos'}
+                  </div>
+                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-sm font-black text-amber-800">
+                      ${fmt(indirectExpensesSummary.spent)}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('cdo_egresos')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold cursor-pointer"
+                  >
+                    <span>Ver Egresos</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {costCenterSummary.length === 0 && indirectExpensesSummary.count === 0 && (
               <div className="px-4 py-6 text-center text-xs text-slate-400">
                 No hay obras o proyectos activos registrados.
               </div>

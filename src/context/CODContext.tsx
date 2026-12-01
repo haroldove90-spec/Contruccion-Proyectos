@@ -65,7 +65,7 @@ export interface CODCostCenter {
   name: string;
   clientId?: string;
   clientName?: string;
-  companyId: string;
+  companyId?: string;
   isActive?: boolean;
 }
 
@@ -121,7 +121,7 @@ export interface CODExpense {
   movNumber: number;
   concept: string;
   date: string;
-  projectId: string;
+  projectId?: string;
   projectName: string;
   clientId?: string;
   clientName?: string;
@@ -247,6 +247,7 @@ export interface AddCODIncomeInput {
   companyId: string;
   subtotal: number;
   exactTotal?: number;
+  taxExempt?: boolean;
   accountId: string;
   projectId?: string;
   clientId?: string;
@@ -257,17 +258,19 @@ export type CDOPendingAction =
   | { type: 'new_expense'; projectId: string }
   | { type: 'edit_income'; recordId: string }
   | { type: 'edit_expense'; recordId: string }
-  | { type: 'edit_loan'; recordId: string };
+  | { type: 'edit_loan'; recordId: string }
+  | { type: 'open_catalog_tab'; tab: 'clientes' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos' };
 
 export interface AddCODExpenseInput {
   concept: string;
   date: string;
-  projectId: string;
+  projectId?: string;
   clientId?: string;
   companyId: string;
   accountId: string;
   subtotal: number;
   exactTotal?: number;
+  taxExempt?: boolean;
   capturedVia: 'Manual' | 'WhatsApp OCR';
   expenseKind?: ExpenseKind;
   loanInstitution?: string;
@@ -403,7 +406,7 @@ interface CODContextType {
   deleteClient: (id: string) => void;
 
   // Projects / Obras (Cost Centers) CRUD
-  addCostCenter: (name: string, companyId: string, clientId?: string) => CODCostCenter;
+  addCostCenter: (name: string, companyId?: string, clientId?: string) => CODCostCenter;
   updateCostCenter: (id: string, data: Partial<Omit<CODCostCenter, 'id'>>) => void;
   toggleCostCenterActive: (id: string) => void;
   deleteCostCenter: (id: string) => void;
@@ -519,7 +522,15 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const makeId = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-const computeTaxBreakdown = (subtotalInput: number, exactTotal?: number) => {
+const computeTaxBreakdown = (
+  subtotalInput: number,
+  exactTotal?: number,
+  taxExempt?: boolean
+) => {
+  if (taxExempt) {
+    const base = round2(Math.max(0, exactTotal !== undefined && Number.isFinite(exactTotal) ? exactTotal : subtotalInput));
+    return { subtotal: base, iva: 0, total: base };
+  }
   if (exactTotal !== undefined && Number.isFinite(exactTotal) && exactTotal >= 0) {
     const total = round2(Math.max(0, exactTotal));
     const subtotal = round2(total / 1.16);
@@ -658,6 +669,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastRemoteSyncAt, setLastRemoteSyncAt] = useState<number | null>(null);
   const isFetchingRef = useRef(false);
   const usersSyncedFromRemoteRef = useRef(false);
+  const pendingMutationsRef = useRef(0);
+  const queuedRefreshRef = useRef(false);
+
+  const writeCacheSync = useCallback((key: string, value: unknown) => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.version, '3');
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
 
   const applyRemoteData = useCallback((remote: NonNullable<Awaited<ReturnType<typeof fetchAllCDOFromSupabase>>>) => {
     if (remote.usersLoaded && remote.users.length > 0) {
@@ -666,20 +688,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (!remote.loaded) return;
 
+    const normalizedExpenses = remote.expenses.map((exp) => ({
+      ...exp,
+      expenseKind: exp.expenseKind || 'gasto',
+      approvalStatus: exp.approvalStatus || 'autorizado',
+      isActive: exp.isActive !== false,
+    }));
+
     setCompanies(remote.companies);
     setClients(remote.clients);
     setRawCostCenters(remote.costCenters);
     setBaseAccounts(remote.accounts);
     setConcepts(remote.concepts);
     setRawIncomes(remote.incomes);
-    setRawExpenses(
-      remote.expenses.map((exp) => ({
-        ...exp,
-        expenseKind: exp.expenseKind || 'gasto',
-        approvalStatus: exp.approvalStatus || 'autorizado',
-        isActive: exp.isActive !== false,
-      }))
-    );
+    setRawExpenses(normalizedExpenses);
     if (remote.loansLoaded) {
       setRawLoans(remote.loansCredits);
     }
@@ -691,6 +713,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshFromSupabase = useCallback(
     async (silent = false): Promise<boolean> => {
+      // Never let a background poll or Realtime event overwrite an in-flight delete/save
+      if (silent && pendingMutationsRef.current > 0) {
+        queuedRefreshRef.current = true;
+        return false;
+      }
       if (isFetchingRef.current) return false;
       isFetchingRef.current = true;
       if (!silent) setIsSyncing(true);
@@ -707,6 +734,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               timestamp: Date.now(),
             });
           }
+          return false;
+        }
+        // Re-check in case a mutation started while the fetch was in flight
+        if (silent && pendingMutationsRef.current > 0) {
+          queuedRefreshRef.current = true;
           return false;
         }
         applyRemoteData(remote);
@@ -730,23 +762,32 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const persistToSupabase = useCallback(
     (promise: Promise<unknown>, errorTitle: string, onRollback?: () => void) => {
-      void promise.catch((err) => {
-        const msg = err instanceof Error ? err.message : 'Error de conexión con Supabase';
-        console.error(`${errorTitle}:`, err);
-        if (onRollback) {
-          onRollback();
-        } else {
-          void refreshFromSupabase(true);
-        }
-        setLastSync({
-          id: makeId('sync-err'),
-          kind: 'catalogo',
-          title: errorTitle,
-          detail: `${msg} · Se restauró el último estado confirmado de Supabase.`,
-          isError: true,
-          timestamp: Date.now(),
+      pendingMutationsRef.current += 1;
+      void promise
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : 'Error de conexión con Supabase';
+          console.error(`${errorTitle}:`, err);
+          if (onRollback) {
+            onRollback();
+          } else {
+            queuedRefreshRef.current = true;
+          }
+          setLastSync({
+            id: makeId('sync-err'),
+            kind: 'catalogo',
+            title: errorTitle,
+            detail: `${msg} · Se restauró el último estado confirmado de Supabase.`,
+            isError: true,
+            timestamp: Date.now(),
+          });
+        })
+        .finally(() => {
+          pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1);
+          if (pendingMutationsRef.current === 0 && queuedRefreshRef.current) {
+            queuedRefreshRef.current = false;
+            void refreshFromSupabase(true);
+          }
         });
-      });
     },
     [refreshFromSupabase]
   );
@@ -1262,7 +1303,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
+    const { subtotal, iva, total } = computeTaxBreakdown(
+      input.subtotal,
+      input.exactTotal,
+      input.taxExempt
+    );
     const nextMov =
       rawIncomes.length > 0 ? Math.max(...rawIncomes.map((i) => i.movNumber)) + 1 : 1;
 
@@ -1286,15 +1331,25 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: Date.now(),
     };
 
-    setRawIncomes((prev) => [...prev, record]);
+    setRawIncomes((prev) => {
+      const next = [...prev, record];
+      writeCacheSync(STORAGE_KEYS.incomes, next);
+      return next;
+    });
     persistToSupabase(dbUpsertIncome(record), 'Error al guardar ingreso en Supabase', () => {
-      setRawIncomes((prev) => prev.filter((item) => item.id !== record.id));
+      setRawIncomes((prev) => {
+        const next = prev.filter((item) => item.id !== record.id);
+        writeCacheSync(STORAGE_KEYS.incomes, next);
+        return next;
+      });
     });
     setLastSync({
       id: makeId('sync'),
       kind: 'ingreso',
       title: `Ingreso #${nextMov} registrado y sincronizado`,
-      detail: `+$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA en ${record.accountName} (${record.companyName})`,
+      detail: `+$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
+        iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
+      } en ${record.accountName} (${record.companyName})`,
       timestamp: Date.now(),
     });
 
@@ -1314,7 +1369,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
+    const { subtotal, iva, total } = computeTaxBreakdown(
+      input.subtotal,
+      input.exactTotal,
+      input.taxExempt
+    );
 
     const updated: CODIncome = {
       ...existing,
@@ -1333,14 +1392,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       total,
     };
 
-    setRawIncomes((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    setRawIncomes((prev) => {
+      const next = prev.map((item) => (item.id === id ? updated : item));
+      writeCacheSync(STORAGE_KEYS.incomes, next);
+      return next;
+    });
     persistToSupabase(dbUpsertIncome(updated), 'Error al actualizar ingreso en Supabase');
 
     setLastSync({
       id: `sync-${Date.now()}`,
       kind: 'ingreso',
       title: 'Ingreso actualizado',
-      detail: `Recálculo automático aplicado: $${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA en ${account?.name || ''}`,
+      detail: `Recálculo automático aplicado: $${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
+        iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
+      } en ${account?.name || ''}`,
       timestamp: Date.now(),
     });
   };
@@ -1350,7 +1415,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!existing) return;
     const nextActive = existing.isActive === false;
     const updated: CODIncome = { ...existing, isActive: nextActive };
-    setRawIncomes((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    setRawIncomes((prev) => {
+      const next = prev.map((item) => (item.id === id ? updated : item));
+      writeCacheSync(STORAGE_KEYS.incomes, next);
+      return next;
+    });
     persistToSupabase(dbUpsertIncome(updated), 'Error al cambiar estado de ingreso en Supabase');
     setLastSync({
       id: `sync-${Date.now()}`,
@@ -1375,22 +1444,40 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return;
     }
-    setRawIncomes((prev) => prev.filter((item) => item.id !== id));
+    const existing = rawIncomes.find((item) => item.id === id);
+    setRawIncomes((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      writeCacheSync(STORAGE_KEYS.incomes, next);
+      return next;
+    });
     persistToSupabase(dbDeleteIncome(id), 'Error al eliminar ingreso en Supabase');
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'ingreso',
+        title: `Ingreso #${existing.movNumber} eliminado de Supabase`,
+        detail: `"${existing.concept}" borrado definitivamente y descontado de caché local`,
+        timestamp: Date.now(),
+      });
+    }
   };
 
   // EXPENSES CRUD + LOAN SYNC + NOTIFICATION WORKFLOW
   const addExpense = (input: AddCODExpenseInput): CODExpense => {
     const company = companies.find((c) => c.id === input.companyId) || companies[0];
     const account = baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
-    const project = costCenters.find((p) => p.id === input.projectId) || costCenters[0];
+    const project = input.projectId ? costCenters.find((p) => p.id === input.projectId) : undefined;
     const client = input.clientId
       ? clients.find((c) => c.id === input.clientId)
       : project?.clientId
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
+    const { subtotal, iva, total } = computeTaxBreakdown(
+      input.subtotal,
+      input.exactTotal,
+      input.taxExempt
+    );
     const nextMov =
       rawExpenses.length > 0 ? Math.max(...rawExpenses.map((e) => e.movNumber)) + 1 : 1;
 
@@ -1418,8 +1505,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         companyName: company?.name || input.companyId,
         clientId: client?.id,
         clientName: client?.name,
-        projectId: project?.id || input.projectId,
-        projectName: project?.name || 'Obra General',
+        projectId: project?.id,
+        projectName: project?.name,
         accountId: account?.id || input.accountId,
         accountName: account?.name || input.accountId,
         originalAmount: total,
@@ -1433,7 +1520,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isActive: true,
         timestamp: now,
       };
-      setRawLoans((prev) => [newLoan, ...prev]);
+      setRawLoans((prev) => {
+        const next = [newLoan, ...prev];
+        writeCacheSync(STORAGE_KEYS.loans, next);
+        return next;
+      });
       persistToSupabase(dbUpsertLoanCredit(newLoan), 'Error al guardar préstamo en Supabase');
     } else if (expenseKind === 'abono_prestamo' && linkedLoanId && isAdmin) {
       const targetLoan = rawLoans.find((l) => l.id === linkedLoanId);
@@ -1446,7 +1537,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           remainingAmount: nextRemaining,
           status: nextRemaining <= 0 ? 'liquidado' : 'activo',
         };
-        setRawLoans((prev) => prev.map((loan) => (loan.id === linkedLoanId ? updatedLoan : loan)));
+        setRawLoans((prev) => {
+          const next = prev.map((loan) => (loan.id === linkedLoanId ? updatedLoan : loan));
+          writeCacheSync(STORAGE_KEYS.loans, next);
+          return next;
+        });
         persistToSupabase(dbUpsertLoanCredit(updatedLoan), 'Error al actualizar abono en Supabase');
       }
     }
@@ -1456,8 +1551,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       movNumber: nextMov,
       concept: input.concept.trim(),
       date: input.date,
-      projectId: project?.id || input.projectId,
-      projectName: project?.name || 'Obra General',
+      projectId: project?.id || '',
+      projectName: project?.name || 'Gasto General / Oficina',
       clientId: client?.id,
       clientName: client?.name,
       companyId: company?.id || input.companyId,
@@ -1480,9 +1575,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: now,
     };
 
-    setRawExpenses((prev) => [...prev, record]);
+    setRawExpenses((prev) => {
+      const next = [...prev, record];
+      writeCacheSync(STORAGE_KEYS.expenses, next);
+      return next;
+    });
     persistToSupabase(dbUpsertExpense(record), 'Error al guardar egreso en Supabase', () => {
-      setRawExpenses((prev) => prev.filter((item) => item.id !== record.id));
+      setRawExpenses((prev) => {
+        const next = prev.filter((item) => item.id !== record.id);
+        writeCacheSync(STORAGE_KEYS.expenses, next);
+        return next;
+      });
     });
 
     if (!isAdmin) {
@@ -1547,7 +1650,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : expenseKind === 'credito_bancario'
             ? `Egreso #${nextMov} y Crédito Bancario sincronizados`
             : `Egreso #${nextMov} (${input.capturedVia}) sincronizado`,
-        detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA de ${record.accountName} · Obra: ${record.projectName} (${record.companyName})`,
+        detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
+          iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
+        } de ${record.accountName} · ${record.projectName} (${record.companyName})`,
         timestamp: now,
       });
     }
@@ -1754,14 +1859,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const company = companies.find((c) => c.id === input.companyId) || companies[0];
     const account = baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
-    const project = costCenters.find((p) => p.id === input.projectId) || costCenters[0];
+    const project = input.projectId ? costCenters.find((p) => p.id === input.projectId) : undefined;
     const client = input.clientId
       ? clients.find((c) => c.id === input.clientId)
       : project?.clientId
       ? clients.find((c) => c.id === project.clientId)
       : undefined;
 
-    const { subtotal, iva, total } = computeTaxBreakdown(input.subtotal, input.exactTotal);
+    const { subtotal, iva, total } = computeTaxBreakdown(
+      input.subtotal,
+      input.exactTotal,
+      input.taxExempt
+    );
     // Preserve classification on edit so linked Préstamos / Créditos never become orphaned or missing
     const nextKind: ExpenseKind = existing.expenseKind || 'gasto';
     const nextLinkedLoanId =
@@ -1779,8 +1888,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...existing,
       concept: input.concept.trim(),
       date: input.date,
-      projectId: project?.id || input.projectId,
-      projectName: project?.name || existing.projectName,
+      projectId: project?.id || '',
+      projectName: project?.name || 'Gasto General / Oficina',
       clientId: client?.id,
       clientName: client?.name,
       companyId: company?.id || input.companyId,
@@ -1806,7 +1915,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : {}),
     };
 
-    setRawExpenses((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    setRawExpenses((prev) => {
+      const next = prev.map((item) => (item.id === id ? updated : item));
+      writeCacheSync(STORAGE_KEYS.expenses, next);
+      return next;
+    });
     persistToSupabase(dbUpsertExpense(updated), 'Error al actualizar egreso en Supabase');
 
     // Sync linked Préstamo / Crédito created from this Expense
@@ -1929,7 +2042,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: makeId('sync'),
         kind: 'notificacion',
         title: `Egreso #${updated.movNumber} corregido y reenviado al Admin`,
-        detail: `Nueva solicitud enviada por $${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA en ${updated.accountName}`,
+        detail: `Nueva solicitud enviada por $${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
+          iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
+        } en ${updated.accountName}`,
         timestamp: now,
       });
     } else {
@@ -1937,7 +2052,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: makeId('sync'),
         kind: 'egreso',
         title: 'Egreso actualizado',
-        detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} c/IVA ajustado en ${account?.name || ''}`,
+        detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
+          iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
+        } ajustado en ${account?.name || ''}`,
         timestamp: now,
       });
     }
@@ -2025,7 +2142,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    setRawExpenses((prev) => prev.filter((item) => item.id !== id));
+    setRawExpenses((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      writeCacheSync(STORAGE_KEYS.expenses, next);
+      return next;
+    });
     persistToSupabase(dbDeleteExpense(id), 'Error al eliminar egreso en Supabase');
 
     // Clean up or revert linked loan
@@ -2033,7 +2154,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetLoan = rawLoans.find((l) => l.id === existing.linkedLoanId);
       if (targetLoan) {
         if (existing.expenseKind === 'prestamo' || existing.expenseKind === 'credito_bancario') {
-          setRawLoans((prev) => prev.filter((l) => l.id !== targetLoan.id));
+          setRawLoans((prev) => {
+            const next = prev.filter((l) => l.id !== targetLoan.id);
+            writeCacheSync(STORAGE_KEYS.loans, next);
+            return next;
+          });
           persistToSupabase(dbDeleteLoanCredit(targetLoan.id), 'Error al eliminar préstamo vinculado');
         } else if (
           existing.expenseKind === 'abono_prestamo' &&
@@ -2053,7 +2178,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ? 'liquidado'
                 : 'activo',
           };
-          setRawLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? syncedLoan : l)));
+          setRawLoans((prev) => {
+            const next = prev.map((l) => (l.id === targetLoan.id ? syncedLoan : l));
+            writeCacheSync(STORAGE_KEYS.loans, next);
+            return next;
+          });
           persistToSupabase(dbUpsertLoanCredit(syncedLoan), 'Error al revertir abono en préstamo');
         }
       }
@@ -2065,11 +2194,23 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (orphanNotifs.length > 0) {
       const orphanIds = new Set(orphanNotifs.map((n) => n.id));
-      setNotifications((prev) => prev.filter((n) => !orphanIds.has(n.id)));
+      setNotifications((prev) => {
+        const next = prev.filter((n) => !orphanIds.has(n.id));
+        writeCacheSync(STORAGE_KEYS.notifications, next);
+        return next;
+      });
       orphanNotifs.forEach((n) =>
         persistToSupabase(dbDeleteNotification(n.id), 'Error al limpiar notificación pendiente')
       );
     }
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'egreso',
+      title: `Egreso #${existing.movNumber} eliminado de Supabase`,
+      detail: `"${existing.concept}" borrado definitivamente y descontado de caché local`,
+      timestamp: Date.now(),
+    });
   };
 
   // LOANS & BANK CREDIT CARDS CRUD
@@ -2237,7 +2378,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (existing.sourceExpenseId) {
       const sourceExp = rawExpenses.find((e) => e.id === existing.sourceExpenseId);
       if (sourceExp) {
-        const { subtotal, iva, total } = computeTaxBreakdown(0, orig);
+        const { subtotal, iva, total } = computeTaxBreakdown(0, orig, sourceExp.iva === 0);
         const syncedExp: CODExpense = {
           ...sourceExp,
           concept: updated.title,
@@ -2246,8 +2387,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           companyName: updated.companyName,
           clientId: updated.clientId,
           clientName: updated.clientName,
-          projectId: updated.projectId || sourceExp.projectId,
-          projectName: updated.projectName || sourceExp.projectName,
+          projectId: updated.projectId || '',
+          projectName: updated.projectName || 'Gasto General / Oficina',
           accountId: updated.accountId || sourceExp.accountId,
           accountName: updated.accountName || sourceExp.accountName,
           subtotal,
@@ -2264,7 +2405,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             : {}),
         };
-        setRawExpenses((prev) => prev.map((e) => (e.id === syncedExp.id ? syncedExp : e)));
+        setRawExpenses((prev) => {
+          const next = prev.map((e) => (e.id === syncedExp.id ? syncedExp : e));
+          writeCacheSync(STORAGE_KEYS.expenses, next);
+          return next;
+        });
         persistToSupabase(dbUpsertExpense(syncedExp), 'Error al sincronizar egreso vinculado');
       }
     }
@@ -2322,12 +2467,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addExpense({
         concept: `Abono a ${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito'}: ${loan.title}`,
         date: options.date || new Date().toISOString().split('T')[0],
-        projectId: loan.projectId || costCenters[0]?.id || '',
+        projectId: loan.projectId || undefined,
         clientId: loan.clientId,
         companyId: loan.companyId,
         accountId: options.deductFromAccountId,
-        subtotal: round2(exactAmount / 1.16),
+        subtotal: exactAmount,
         exactTotal: exactAmount,
+        taxExempt: true,
         capturedVia: 'Manual',
         expenseKind: 'abono_prestamo',
         linkedLoanId: loan.id,
@@ -2531,11 +2677,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    setRawLoans((prev) => prev.filter((l) => l.id !== id));
+    setRawLoans((prev) => {
+      const next = prev.filter((l) => l.id !== id);
+      writeCacheSync(STORAGE_KEYS.loans, next);
+      return next;
+    });
     persistToSupabase(dbDeleteLoanCredit(id), 'Error al eliminar préstamo en Supabase');
 
     if (existing.sourceExpenseId) {
-      setRawExpenses((prev) => prev.filter((e) => e.id !== existing.sourceExpenseId));
+      setRawExpenses((prev) => {
+        const next = prev.filter((e) => e.id !== existing.sourceExpenseId);
+        writeCacheSync(STORAGE_KEYS.expenses, next);
+        return next;
+      });
       persistToSupabase(
         dbDeleteExpense(existing.sourceExpenseId),
         'Error al eliminar egreso vinculado en Supabase'
@@ -2547,11 +2701,23 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (orphanNotifs.length > 0) {
       const orphanIds = new Set(orphanNotifs.map((n) => n.id));
-      setNotifications((prev) => prev.filter((n) => !orphanIds.has(n.id)));
+      setNotifications((prev) => {
+        const next = prev.filter((n) => !orphanIds.has(n.id));
+        writeCacheSync(STORAGE_KEYS.notifications, next);
+        return next;
+      });
       orphanNotifs.forEach((n) =>
         persistToSupabase(dbDeleteNotification(n.id), 'Error al limpiar notificación pendiente')
       );
     }
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'prestamo',
+      title: 'Préstamo / Crédito eliminado de Supabase',
+      detail: `"${existing.title}" borrado definitivamente y descontado de caché local`,
+      timestamp: Date.now(),
+    });
   };
 
   const markNotificationRead = (id: string) => {
@@ -2610,7 +2776,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return;
     }
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setNotifications((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      writeCacheSync(STORAGE_KEYS.notifications, next);
+      return next;
+    });
     persistToSupabase(dbDeleteNotification(id), 'Error al eliminar notificación en Supabase');
   };
 
@@ -2672,9 +2842,23 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return false;
     }
-    setCompanies((prev) => prev.filter((c) => c.id !== id));
+    const existing = companies.find((c) => c.id === id);
+    setCompanies((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      writeCacheSync(STORAGE_KEYS.companies, next);
+      return next;
+    });
     persistToSupabase(dbDeleteCompany(id), 'Error al eliminar S.A. en Supabase');
     if (selectedCompanyFilter === id) setSelectedCompanyFilter('ALL');
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'catalogo',
+        title: `Empresa "${existing.name}" eliminada de Supabase`,
+        detail: 'Borrado sincronizado con la base de datos y caché local',
+        timestamp: Date.now(),
+      });
+    }
     return true;
   };
 
@@ -2724,30 +2908,53 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteClient = (id: string) => {
-    setClients((prev) => prev.filter((c) => c.id !== id));
+    const existing = clients.find((c) => c.id === id);
+    setClients((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      writeCacheSync(STORAGE_KEYS.clients, next);
+      return next;
+    });
     persistToSupabase(dbDeleteClient(id), 'Error al eliminar cliente en Supabase');
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'catalogo',
+        title: `Cliente "${existing.name}" eliminado de Supabase`,
+        detail: 'Borrado sincronizado con la base de datos y caché local',
+        timestamp: Date.now(),
+      });
+    }
   };
 
   // COST CENTERS (PROJECTS / OBRAS) CRUD
-  const addCostCenter = (name: string, companyId: string, clientId?: string): CODCostCenter => {
+  const addCostCenter = (name: string, companyId?: string, clientId?: string): CODCostCenter => {
     const cli = clientId ? clients.find((c) => c.id === clientId) : undefined;
+    const cleanCompanyId = companyId?.trim() || undefined;
     const newObra: CODCostCenter = {
       id: makeId('obra'),
       name: name.trim(),
-      companyId,
+      companyId: cleanCompanyId,
       clientId: cli?.id,
       clientName: cli?.name,
       isActive: true,
     };
-    setRawCostCenters((prev) => [...prev, newObra]);
+    setRawCostCenters((prev) => {
+      const next = [...prev, newObra];
+      writeCacheSync(STORAGE_KEYS.costCenters, next);
+      return next;
+    });
     persistToSupabase(dbUpsertProject(newObra), 'Error al guardar proyecto en Supabase', () => {
-      setRawCostCenters((prev) => prev.filter((o) => o.id !== newObra.id));
+      setRawCostCenters((prev) => {
+        const next = prev.filter((o) => o.id !== newObra.id);
+        writeCacheSync(STORAGE_KEYS.costCenters, next);
+        return next;
+      });
     });
     setLastSync({
       id: makeId('sync'),
       kind: 'catalogo',
       title: `Proyecto "${newObra.name}" creado`,
-      detail: cli ? `Ligado al cliente ${cli.name}` : 'Disponible en Ingresos y Egresos',
+      detail: cli ? `Ligado al cliente ${cli.name}` : 'Disponible en Ingresos y Egresos (Multi-empresa)',
       timestamp: Date.now(),
     });
     return newObra;
@@ -2763,9 +2970,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updated: CODCostCenter = {
       ...existing,
       ...data,
+      companyId:
+        data.companyId !== undefined ? data.companyId?.trim() || undefined : existing.companyId,
       clientName: data.clientId !== undefined ? cli?.name : existing.clientName,
     };
-    setRawCostCenters((prev) => prev.map((o) => (o.id === id ? updated : o)));
+    setRawCostCenters((prev) => {
+      const next = prev.map((o) => (o.id === id ? updated : o));
+      writeCacheSync(STORAGE_KEYS.costCenters, next);
+      return next;
+    });
     persistToSupabase(dbUpsertProject(updated), 'Error al actualizar proyecto en Supabase');
     if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
       persistToSupabase(
@@ -2779,13 +2992,31 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existing = rawCostCenters.find((o) => o.id === id);
     if (!existing) return;
     const updated: CODCostCenter = { ...existing, isActive: existing.isActive === false };
-    setRawCostCenters((prev) => prev.map((o) => (o.id === id ? updated : o)));
+    setRawCostCenters((prev) => {
+      const next = prev.map((o) => (o.id === id ? updated : o));
+      writeCacheSync(STORAGE_KEYS.costCenters, next);
+      return next;
+    });
     persistToSupabase(dbUpsertProject(updated), 'Error al cambiar estado de proyecto en Supabase');
   };
 
   const deleteCostCenter = (id: string) => {
-    setRawCostCenters((prev) => prev.filter((o) => o.id !== id));
+    const existing = rawCostCenters.find((o) => o.id === id);
+    setRawCostCenters((prev) => {
+      const next = prev.filter((o) => o.id !== id);
+      writeCacheSync(STORAGE_KEYS.costCenters, next);
+      return next;
+    });
     persistToSupabase(dbDeleteProject(id), 'Error al eliminar proyecto en Supabase');
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'catalogo',
+        title: `Proyecto "${existing.name}" eliminado de Supabase`,
+        detail: 'Borrado sincronizado con la base de datos y caché local',
+        timestamp: Date.now(),
+      });
+    }
   };
 
   // ACCOUNTS (BANKS & CASH) CRUD
@@ -2876,8 +3107,22 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return false;
     }
-    setBaseAccounts((prev) => prev.filter((a) => a.id !== id));
+    const existing = baseAccounts.find((a) => a.id === id);
+    setBaseAccounts((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      writeCacheSync(STORAGE_KEYS.accounts, next);
+      return next;
+    });
     persistToSupabase(dbDeleteAccount(id), 'Error al eliminar cuenta bancaria en Supabase');
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'cuenta',
+        title: `Cuenta "${existing.name}" eliminada de Supabase`,
+        detail: 'Borrado sincronizado con la base de datos y caché local',
+        timestamp: Date.now(),
+      });
+    }
     return true;
   };
 
@@ -2889,9 +3134,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       kind,
       isActive: true,
     };
-    setConcepts((prev) => [...prev, newConcept]);
+    setConcepts((prev) => {
+      const next = [...prev, newConcept];
+      writeCacheSync(STORAGE_KEYS.concepts, next);
+      return next;
+    });
     persistToSupabase(dbUpsertConcept(newConcept), 'Error al guardar concepto en Supabase', () => {
-      setConcepts((prev) => prev.filter((c) => c.id !== newConcept.id));
+      setConcepts((prev) => {
+        const next = prev.filter((c) => c.id !== newConcept.id);
+        writeCacheSync(STORAGE_KEYS.concepts, next);
+        return next;
+      });
     });
     return newConcept;
   };
@@ -2904,7 +3157,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...data,
       name: data.name !== undefined ? data.name.trim() : existing.name,
     };
-    setConcepts((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    setConcepts((prev) => {
+      const next = prev.map((c) => (c.id === id ? updated : c));
+      writeCacheSync(STORAGE_KEYS.concepts, next);
+      return next;
+    });
     persistToSupabase(dbUpsertConcept(updated), 'Error al actualizar concepto en Supabase');
   };
 
@@ -2912,12 +3169,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existing = concepts.find((c) => c.id === id);
     if (!existing) return;
     const updated: CODConceptItem = { ...existing, isActive: existing.isActive === false };
-    setConcepts((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    setConcepts((prev) => {
+      const next = prev.map((c) => (c.id === id ? updated : c));
+      writeCacheSync(STORAGE_KEYS.concepts, next);
+      return next;
+    });
     persistToSupabase(dbUpsertConcept(updated), 'Error al cambiar estado de concepto en Supabase');
   };
 
   const deleteConcept = (id: string) => {
-    setConcepts((prev) => prev.filter((c) => c.id !== id));
+    setConcepts((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      writeCacheSync(STORAGE_KEYS.concepts, next);
+      return next;
+    });
     persistToSupabase(dbDeleteConcept(id), 'Error al eliminar concepto en Supabase');
   };
 

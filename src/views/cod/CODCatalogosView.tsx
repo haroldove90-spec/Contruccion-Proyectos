@@ -75,6 +75,8 @@ export const CODCatalogosView: React.FC = () => {
     loansCredits,
     setSelectedProjectId,
     setActiveModule,
+    pendingAction,
+    clearPendingAction,
     addClient,
     updateClient,
     toggleClientActive,
@@ -140,6 +142,13 @@ export const CODCatalogosView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (pendingAction?.type === 'open_catalog_tab') {
+      setActiveTab(pendingAction.tab);
+      clearPendingAction();
+    }
+  }, [pendingAction, clearPendingAction]);
+
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [confirmReset, setConfirmReset] = useState<'movements' | 'all' | null>(null);
   const [resetLoading, setResetLoading] = useState(false);
@@ -159,7 +168,7 @@ export const CODCatalogosView: React.FC = () => {
   // Project form state
   const [projName, setProjName] = useState('');
   const [projClientId, setProjClientId] = useState(activeClients[0]?.id || '');
-  const [projCompanyId, setProjCompanyId] = useState(activeCompanies[0]?.id || '');
+  const [projCompanyId, setProjCompanyId] = useState('');
   const [editingProjId, setEditingProjId] = useState<string | null>(null);
   const [editProjData, setEditProjData] = useState({ name: '', clientId: '', companyId: '' });
 
@@ -195,8 +204,8 @@ export const CODCatalogosView: React.FC = () => {
 
   // Sync defaults and clear stale IDs when Supabase hydrates or catalogs change
   useEffect(() => {
-    if (!projCompanyId || !activeCompanies.some((c) => c.id === projCompanyId)) {
-      setProjCompanyId(activeCompanies[0]?.id || '');
+    if (projCompanyId && !activeCompanies.some((c) => c.id === projCompanyId)) {
+      setProjCompanyId('');
     }
     if (!accCompanyId || !activeCompanies.some((c) => c.id === accCompanyId)) {
       setAccCompanyId(activeCompanies[0]?.id || '');
@@ -272,16 +281,10 @@ export const CODCatalogosView: React.FC = () => {
 
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedCompanyId = projCompanyId || activeCompanies[0]?.id || '';
-    if (!projName.trim() || !resolvedCompanyId) {
-      setBanner({
-        type: 'error',
-        text: 'Primero da de alta al menos una Sociedad Anónima (S.A.) activa antes de crear un proyecto.',
-      });
-      return;
-    }
-    addCostCenter(projName, resolvedCompanyId, projClientId || undefined);
+    if (!projName.trim()) return;
+    addCostCenter(projName, projCompanyId || undefined, projClientId || undefined);
     setProjName('');
+    setProjCompanyId('');
   };
 
   const handleAddAccount = (e: React.FormEvent) => {
@@ -498,7 +501,9 @@ export const CODCatalogosView: React.FC = () => {
   };
 
   const openProjectDetail = (obra: CODCostCenter) => {
-    const coName = companies.find((c) => c.id === obra.companyId)?.name || '—';
+    const coName = obra.companyId
+      ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
+      : 'Sin S.A. fija (Multi-empresa)';
     setDetailModal({
       title: 'Ficha de Proyecto / Obra',
       subtitle: obra.name,
@@ -507,7 +512,7 @@ export const CODCatalogosView: React.FC = () => {
       fields: [
         { label: 'Proyecto / Obra', value: obra.name, highlight: true },
         { label: 'Cliente Asignado', value: obra.clientName || 'Sin cliente' },
-        { label: 'S.A. Responsable', value: coName },
+        { label: 'S.A. Sugerida', value: coName },
         { label: 'Estado', value: obra.isActive !== false ? 'Activo' : 'Inactivo' },
       ],
       onEdit: () => {
@@ -515,7 +520,7 @@ export const CODCatalogosView: React.FC = () => {
         setEditProjData({
           name: obra.name,
           clientId: obra.clientId || '',
-          companyId: obra.companyId,
+          companyId: obra.companyId || '',
         });
       },
       onToggleActive: () => toggleCostCenterActive(obra.id),
@@ -639,7 +644,9 @@ export const CODCatalogosView: React.FC = () => {
         rows: filteredProjects.map((p) => ({
           name: p.name,
           client: p.clientName || '—',
-          company: companies.find((c) => c.id === p.companyId)?.name || '—',
+          company: p.companyId
+            ? companies.find((c) => c.id === p.companyId)?.name || 'Sin S.A. fija'
+            : 'Sin S.A. fija (Multi-empresa)',
           status: p.isActive !== false ? 'Activo' : 'Inactivo',
         })),
       });
@@ -1117,16 +1124,15 @@ export const CODCatalogosView: React.FC = () => {
             </div>
             <div className="flex gap-2">
               <div className="flex-1">
-                <label className="block text-xs font-bold text-slate-700 mb-1">S.A. Responsable *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  S.A. Sugerida (Opcional)
+                </label>
                 <select
-                  required
                   value={projCompanyId}
                   onChange={(e) => setProjCompanyId(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
-                  {activeCompanies.length === 0 && (
-                    <option value="">-- Crea una S.A. primero --</option>
-                  )}
+                  <option value="">-- Sin S.A. fija (Multi-empresa) --</option>
                   {activeCompanies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1136,8 +1142,7 @@ export const CODCatalogosView: React.FC = () => {
               </div>
               <button
                 type="submit"
-                disabled={activeCompanies.length === 0}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                 <span>Agregar</span>
@@ -1152,7 +1157,7 @@ export const CODCatalogosView: React.FC = () => {
                   <tr className="bg-[#0B2545] text-white">
                     <th className="py-3 px-4 text-left font-bold">Proyecto / Obra</th>
                     <th className="py-3 px-4 text-left font-bold">Cliente</th>
-                    <th className="py-3 px-4 text-left font-bold">S.A. Asociada</th>
+                    <th className="py-3 px-4 text-left font-bold">S.A. Sugerida</th>
                     <th className="py-3 px-4 text-center font-bold">Estado</th>
                     <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
                   </tr>
@@ -1161,7 +1166,9 @@ export const CODCatalogosView: React.FC = () => {
                   {filteredProjects.map((obra) => {
                     const isEditing = editingProjId === obra.id;
                     const isAct = obra.isActive !== false;
-                    const coName = companies.find((c) => c.id === obra.companyId)?.name || '—';
+                    const coName = obra.companyId
+                      ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
+                      : 'Sin S.A. fija (Multi-empresa)';
                     return (
                       <tr
                         key={obra.id}
@@ -1219,6 +1226,7 @@ export const CODCatalogosView: React.FC = () => {
                               }
                               className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             >
+                              <option value="">-- Sin S.A. fija (Multi-empresa) --</option>
                               {companies.map((c) => (
                                 <option key={c.id} value={c.id}>
                                   {c.name}
@@ -1251,7 +1259,7 @@ export const CODCatalogosView: React.FC = () => {
                                       updateCostCenter(obra.id, {
                                         name: editProjData.name.trim(),
                                         clientId: editProjData.clientId || undefined,
-                                        companyId: editProjData.companyId,
+                                        companyId: editProjData.companyId || undefined,
                                       });
                                     }
                                     setEditingProjId(null);
@@ -1296,7 +1304,7 @@ export const CODCatalogosView: React.FC = () => {
                                     setEditProjData({
                                       name: obra.name,
                                       clientId: obra.clientId || '',
-                                      companyId: obra.companyId,
+                                      companyId: obra.companyId || '',
                                     });
                                   }}
                                   title="Editar"

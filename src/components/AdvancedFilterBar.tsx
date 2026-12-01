@@ -28,6 +28,7 @@ export function matchesAdvancedFilter(
     projectId?: string;
     clientId?: string;
     amount: number;
+    altAmount?: number;
     searchableText: string;
   },
   filter: AdvancedFilterState
@@ -45,7 +46,9 @@ export function matchesAdvancedFilter(
     return false;
   }
 
-  if (filter.projectId !== 'ALL' && item.projectId !== filter.projectId) {
+  if (filter.projectId === 'NONE') {
+    if (item.projectId) return false;
+  } else if (filter.projectId !== 'ALL' && item.projectId !== filter.projectId) {
     return false;
   }
 
@@ -55,13 +58,14 @@ export function matchesAdvancedFilter(
 
   const parsedAmount = parseFloat(filter.amountValue);
   if (Number.isFinite(parsedAmount) && parsedAmount > 0) {
-    if (filter.amountMode === 'exact') {
-      if (Math.abs(item.amount - parsedAmount) > 0.01) return false;
-    } else if (filter.amountMode === 'min') {
-      if (item.amount < parsedAmount - 0.01) return false;
-    } else if (filter.amountMode === 'max') {
-      if (item.amount > parsedAmount + 0.01) return false;
-    }
+    const matchesVal = (val: number) => {
+      if (filter.amountMode === 'exact') return Math.abs(val - parsedAmount) <= 0.01;
+      if (filter.amountMode === 'min') return val >= parsedAmount - 0.01;
+      return val <= parsedAmount + 0.01;
+    };
+    const mainMatch = matchesVal(item.amount);
+    const altMatch = item.altAmount !== undefined && matchesVal(item.altAmount);
+    if (!mainMatch && !altMatch) return false;
   }
 
   return true;
@@ -73,6 +77,8 @@ interface AdvancedFilterBarProps {
   projects: CODCostCenter[];
   clients?: CODClient[];
   placeholder?: string;
+  includeUnassignedProject?: boolean;
+  unassignedProjectLabel?: string;
   extraSlot?: React.ReactNode;
 }
 
@@ -82,6 +88,8 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
   projects,
   clients = [],
   placeholder = 'Buscar concepto, banco, S.A., cliente...',
+  includeUnassignedProject = false,
+  unassignedProjectLabel = 'Gasto General / Oficina (Sin Proyecto)',
   extraSlot,
 }) => {
   const hasActiveFilters =
@@ -164,6 +172,9 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
             className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500 cursor-pointer"
           >
             <option value="ALL">Todos los proyectos</option>
+            {includeUnassignedProject && (
+              <option value="NONE">{unassignedProjectLabel}</option>
+            )}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -174,9 +185,12 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
 
         {/* By Amount / Cantidad */}
         <div>
-          <label className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1">
+          <label
+            className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1"
+            title="Coincide tanto con el Total (c/IVA) como con el Subtotal (s/IVA)"
+          >
             <DollarSign className="w-3 h-3" />
-            <span>Por Cantidad ($)</span>
+            <span>Cantidad (c/IVA o s/IVA)</span>
           </label>
           <div className="flex">
             <select
@@ -200,7 +214,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
               min="0"
               value={filter.amountValue}
               onChange={(e) => onChange({ ...filter, amountValue: e.target.value })}
-              placeholder="Ej. 50000"
+              placeholder="Total o s/IVA"
               className="w-full min-w-0 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-r-lg focus:outline-hidden focus:border-amber-500"
             />
           </div>

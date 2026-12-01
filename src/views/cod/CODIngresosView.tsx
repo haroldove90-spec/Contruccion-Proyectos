@@ -69,7 +69,7 @@ export const CODIngresosView: React.FC = () => {
   const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [subtotalInput, setSubtotalInput] = useState('');
-  const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva'>('sin_iva');
+  const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -134,6 +134,10 @@ export const CODIngresosView: React.FC = () => {
 
   const { numericSubtotal, calculatedIva, calculatedTotal } = useMemo(() => {
     const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (amountInputType === 'exento') {
+      const exactAmt = r2(parsedAmount);
+      return { numericSubtotal: exactAmt, calculatedIva: 0, calculatedTotal: exactAmt };
+    }
     if (amountInputType === 'con_iva') {
       const exactTot = r2(parsedAmount);
       const calcSub = r2(exactTot / 1.16);
@@ -170,11 +174,7 @@ export const CODIngresosView: React.FC = () => {
       const created = addClient(quickText);
       setClientId(created.id);
     } else if (quickAdd === 'project') {
-      if (!resolvedCompanyId) {
-        setFeedback('Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear un proyecto.');
-        return;
-      }
-      const created = addCostCenter(quickText, resolvedCompanyId, clientId || undefined);
+      const created = addCostCenter(quickText, undefined, clientId || undefined);
       setProjectId(created.id);
     } else if (quickAdd === 'account') {
       if (!resolvedCompanyId) {
@@ -214,7 +214,7 @@ export const CODIngresosView: React.FC = () => {
     setAccountId(row.accountId);
     setProjectId(row.projectId || '');
     setClientId(row.clientId || '');
-    setAmountInputType('con_iva');
+    setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
     setSubtotalInput(String(row.total));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -242,25 +242,28 @@ export const CODIngresosView: React.FC = () => {
     const resolvedAccountId = accountId || selectableAccounts[0]?.id || '';
     if (!concept.trim() || numericSubtotal <= 0 || !resolvedCompanyId || !resolvedAccountId) return;
 
+    const isExempt = amountInputType === 'exento';
     const payload = {
       concept,
       date,
       companyId: resolvedCompanyId,
       subtotal: numericSubtotal,
-      exactTotal: amountInputType === 'con_iva' ? calculatedTotal : undefined,
+      exactTotal: amountInputType === 'con_iva' || isExempt ? calculatedTotal : undefined,
+      taxExempt: isExempt,
       accountId: resolvedAccountId,
       projectId: projectId || undefined,
       clientId: clientId || undefined,
     };
 
+    const taxTag = isExempt ? 'Sin IVA (0%)' : 'c/IVA';
     if (editingId) {
       updateIncome(editingId, payload);
-      setFeedback(`Ingreso actualizado con recálculo automático: Total c/IVA $${fmt(calculatedTotal)}.`);
+      setFeedback(`Ingreso actualizado con recálculo automático: Total $${fmt(calculatedTotal)} (${taxTag}).`);
       resetForm();
     } else {
       const created = addIncome(payload);
       setFeedback(
-        `Movimiento #${created.movNumber} guardado: +$${fmt(created.total)} c/IVA depositado en ${created.accountName} (${created.companyName}).`
+        `Movimiento #${created.movNumber} guardado: +$${fmt(created.total)} (${taxTag}) depositado en ${created.accountName} (${created.companyName}).`
       );
       resetForm();
     }
@@ -288,6 +291,7 @@ export const CODIngresosView: React.FC = () => {
           projectId: item.projectId,
           clientId: item.clientId,
           amount: item.total,
+          altAmount: item.subtotal,
           searchableText,
         },
         filter
@@ -365,7 +369,7 @@ export const CODIngresosView: React.FC = () => {
             Módulo de Ingresos
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Captura Monto s/IVA, selecciona Cliente, Proyecto, Concepto, S.A. Facturadora y Cuenta de Depósito (IVA 16% y Total c/IVA automáticos)
+            Captura Monto s/IVA (+16%), c/IVA o Sin IVA (0% / Efectivo), selecciona Cliente, Proyecto, S.A. Facturadora y Cuenta de Depósito
           </p>
         </div>
       </div>
@@ -621,20 +625,49 @@ export const CODIngresosView: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
+              <div className="flex items-center justify-between gap-1 mb-1">
+                <label className="flex items-center gap-1 text-[11px] font-bold text-slate-700 shrink-0">
                   <Calculator className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>{amountInputType === 'sin_iva' ? 's/IVA *' : 'c/IVA *'}</span>
+                  <span>Monto *</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAmountInputType((prev) => (prev === 'sin_iva' ? 'con_iva' : 'sin_iva'))
-                  }
-                  className="text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
-                >
-                  {amountInputType === 'sin_iva' ? 'Usar c/IVA' : 'Usar s/IVA'}
-                </button>
+                <div className="inline-flex bg-slate-100 rounded-md p-0.5 border border-slate-200 text-[9px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setAmountInputType('sin_iva')}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                      amountInputType === 'sin_iva'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Capturar subtotal y sumar 16% de IVA"
+                  >
+                    s/IVA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAmountInputType('con_iva')}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                      amountInputType === 'con_iva'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Capturar total ya con 16% de IVA incluido"
+                  >
+                    c/IVA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAmountInputType('exento')}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                      amountInputType === 'exento'
+                        ? 'bg-emerald-700 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Sin IVA / Pago en efectivo (IVA = $0.00)"
+                  >
+                    0% Efec.
+                  </button>
+                </div>
               </div>
               <input
                 type="number"
@@ -650,9 +683,22 @@ export const CODIngresosView: React.FC = () => {
 
             <div className="bg-slate-900 text-white rounded-xl px-2.5 py-1.5 flex flex-col justify-center">
               <div className="flex items-center justify-between text-[10px] text-slate-300">
-                <span>{amountInputType === 'con_iva' ? 's/IVA:' : 'IVA 16%:'}</span>
+                <span>
+                  {amountInputType === 'exento'
+                    ? 'IVA 0%:'
+                    : amountInputType === 'con_iva'
+                    ? 's/IVA:'
+                    : 'IVA 16%:'}
+                </span>
                 <span className="font-mono tabular-nums">
-                  ${fmt(amountInputType === 'con_iva' ? numericSubtotal : calculatedIva)}
+                  $
+                  {fmt(
+                    amountInputType === 'exento'
+                      ? 0
+                      : amountInputType === 'con_iva'
+                      ? numericSubtotal
+                      : calculatedIva
+                  )}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-black text-amber-400 mt-0.5">
@@ -675,7 +721,9 @@ export const CODIngresosView: React.FC = () => {
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
-              {amountInputType === 'sin_iva'
+              {amountInputType === 'exento'
+                ? 'Modo 0% Efectivo / Sin IVA: Se guarda sin impuesto (IVA = $0.00, Total = Monto capturado).'
+                : amountInputType === 'sin_iva'
                 ? 'Modo s/IVA: IVA (16%) = Monto × 0.16 · Total c/IVA = Monto + IVA'
                 : 'Modo c/IVA: Desglose exacto automático de Subtotal s/IVA e IVA (16%) desde el depósito total'}
             </span>
@@ -723,6 +771,8 @@ export const CODIngresosView: React.FC = () => {
           onChange={setFilter}
           projects={costCenters}
           clients={clients}
+          includeUnassignedProject
+          unassignedProjectLabel="Sin proyecto específico"
           placeholder="Buscar concepto, cliente, proyecto, S.A., banco..."
           extraSlot={
             <select
