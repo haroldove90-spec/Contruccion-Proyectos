@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 import type {
   CODCompany,
   CODClient,
+  CODContractor,
+  CODProjectContract,
   CODCostCenter,
   CODAccount,
   CODConceptItem,
@@ -11,6 +13,7 @@ import type {
   CDONotification,
   CDOUser,
   ExpenseKind,
+  ExpenseCategory,
   ExpenseApprovalStatus,
 } from '../context/CODContext';
 
@@ -20,8 +23,12 @@ export interface CDOHydratedData {
   loaded: boolean;
   loansLoaded: boolean;
   notificationsLoaded: boolean;
+  contractorsLoaded: boolean;
+  contractsLoaded: boolean;
   companies: CODCompany[];
   clients: CODClient[];
+  contractors: CODContractor[];
+  projectContracts: CODProjectContract[];
   costCenters: CODCostCenter[];
   accounts: CODAccount[];
   concepts: CODConceptItem[];
@@ -46,6 +53,15 @@ function isMissingIsActiveError(error: { message?: string; code?: string } | nul
   return msg.includes('is_active') && (msg.includes('column') || error.code === 'PGRST204');
 }
 
+function isMissingExpenseMetaColumnError(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  const msg = (error.message || '').toLowerCase();
+  return (
+    (msg.includes('category') || msg.includes('contractor_id') || msg.includes('contractor_name')) &&
+    (msg.includes('column') || error.code === 'PGRST204')
+  );
+}
+
 async function upsertRow(
   table: string,
   payload: Record<string, unknown>,
@@ -63,24 +79,49 @@ async function upsertRow(
     assertOk(retry, operation);
     return;
   }
+  if (res.error && table === 'cdo_expenses' && isMissingExpenseMetaColumnError(res.error)) {
+    const {
+      category: _c,
+      contractor_id: _cid,
+      contractor_name: _cn,
+      ...legacyPayload
+    } = payload;
+    const retry = await supabase.from(table).upsert(legacyPayload, { onConflict: 'id' });
+    assertOk(retry, operation);
+    return;
+  }
   assertOk(res, operation);
 }
 
 export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null> {
   try {
-    const [usrRes, coRes, cliRes, projRes, accRes, conRes, incRes, expRes, loanRes, notifRes] =
-      await Promise.all([
-        supabase.from('cdo_users').select('*').order('created_at', { ascending: true }),
-        supabase.from('cdo_companies').select('*').order('created_at', { ascending: true }),
-        supabase.from('cdo_clients').select('*').order('created_at', { ascending: true }),
-        supabase.from('cdo_projects').select('*').order('created_at', { ascending: true }),
-        supabase.from('cdo_accounts').select('*').order('created_at', { ascending: true }),
-        supabase.from('cdo_concepts').select('*').order('created_at', { ascending: true }),
-        supabase.from('cdo_incomes').select('*').order('mov_number', { ascending: true }),
-        supabase.from('cdo_expenses').select('*').order('mov_number', { ascending: true }),
-        supabase.from('cdo_loans_credits').select('*').order('timestamp_ms', { ascending: false }),
-        supabase.from('cdo_notifications').select('*').order('timestamp_ms', { ascending: false }),
-      ]);
+    const [
+      usrRes,
+      coRes,
+      cliRes,
+      projRes,
+      accRes,
+      conRes,
+      incRes,
+      expRes,
+      loanRes,
+      notifRes,
+      contractorRes,
+      contractRes,
+    ] = await Promise.all([
+      supabase.from('cdo_users').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_companies').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_clients').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_projects').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_accounts').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_concepts').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_incomes').select('*').order('mov_number', { ascending: true }),
+      supabase.from('cdo_expenses').select('*').order('mov_number', { ascending: true }),
+      supabase.from('cdo_loans_credits').select('*').order('timestamp_ms', { ascending: false }),
+      supabase.from('cdo_notifications').select('*').order('timestamp_ms', { ascending: false }),
+      supabase.from('cdo_contractors').select('*').order('created_at', { ascending: true }),
+      supabase.from('cdo_project_contracts').select('*').order('timestamp_ms', { ascending: false }),
+    ]);
 
     if (
       coRes.error ||
@@ -113,6 +154,8 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       loaded: true,
       loansLoaded: !loanRes.error,
       notificationsLoaded: !notifRes.error,
+      contractorsLoaded: !contractorRes.error,
+      contractsLoaded: !contractRes.error,
       companies: (coRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
@@ -127,6 +170,34 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         contact: r.contact || undefined,
         isActive: r.is_active !== false,
       })),
+      contractors:
+        contractorRes.error || !contractorRes.data
+          ? []
+          : contractorRes.data.map((r) => ({
+              id: r.id,
+              name: r.name,
+              specialty: r.specialty || undefined,
+              rfc: r.rfc || undefined,
+              contact: r.contact || undefined,
+              isActive: r.is_active !== false,
+            })),
+      projectContracts:
+        contractRes.error || !contractRes.data
+          ? []
+          : contractRes.data.map((r) => ({
+              id: r.id,
+              projectId: r.project_id,
+              projectName: r.project_name || undefined,
+              contractorId: r.contractor_id,
+              contractorName: r.contractor_name,
+              category: (r.category || 'subcontratos') as ExpenseCategory,
+              description: r.description,
+              contractedAmount: Number(r.contracted_amount) || 0,
+              retentionPct: Number(r.retention_pct) || 0,
+              notes: r.notes || undefined,
+              isActive: r.is_active !== false,
+              timestamp: Number(r.timestamp_ms) || Date.now(),
+            })),
       costCenters: (projRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
@@ -195,6 +266,9 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         reviewedByName: r.reviewed_by_name || undefined,
         reviewedAt: r.reviewed_at_ms ? Number(r.reviewed_at_ms) : undefined,
         rejectionReason: r.rejection_reason || undefined,
+        category: (r.category || undefined) as ExpenseCategory | undefined,
+        contractorId: r.contractor_id || undefined,
+        contractorName: r.contractor_name || undefined,
         isActive: r.is_active !== false,
         timestamp: Number(r.timestamp_ms) || Date.now(),
       })),
@@ -416,6 +490,9 @@ export async function dbUpsertExpense(e: CODExpense) {
       reviewed_by_name: e.reviewedByName || null,
       reviewed_at_ms: e.reviewedAt || null,
       rejection_reason: e.rejectionReason || null,
+      category: e.category || null,
+      contractor_id: e.contractorId || null,
+      contractor_name: e.contractorName || null,
       is_active: e.isActive !== false,
       timestamp_ms: e.timestamp,
     },
@@ -426,6 +503,52 @@ export async function dbUpsertExpense(e: CODExpense) {
 export async function dbDeleteExpense(id: string) {
   const res = await supabase.from('cdo_expenses').delete().eq('id', id);
   assertOk(res, 'Eliminar Egreso');
+}
+
+export async function dbUpsertContractor(c: CODContractor) {
+  await upsertRow(
+    'cdo_contractors',
+    {
+      id: c.id,
+      name: c.name,
+      specialty: c.specialty || null,
+      rfc: c.rfc || null,
+      contact: c.contact || null,
+      is_active: c.isActive !== false,
+    },
+    'Guardar Contratista'
+  );
+}
+
+export async function dbDeleteContractor(id: string) {
+  const res = await supabase.from('cdo_contractors').delete().eq('id', id);
+  assertOk(res, 'Eliminar Contratista');
+}
+
+export async function dbUpsertProjectContract(pc: CODProjectContract) {
+  await upsertRow(
+    'cdo_project_contracts',
+    {
+      id: pc.id,
+      project_id: pc.projectId,
+      project_name: pc.projectName || null,
+      contractor_id: pc.contractorId,
+      contractor_name: pc.contractorName,
+      category: pc.category || 'subcontratos',
+      description: pc.description,
+      contracted_amount: pc.contractedAmount,
+      retention_pct: pc.retentionPct ?? 0,
+      notes: pc.notes || null,
+      is_active: pc.isActive !== false,
+      timestamp_ms: pc.timestamp,
+    },
+    'Guardar Contrato de Obra'
+  );
+}
+
+export async function dbDeleteProjectContract(id: string) {
+  const res = await supabase.from('cdo_project_contracts').delete().eq('id', id);
+  assertOk(res, 'Eliminar Contrato de Obra');
 }
 
 export async function dbUpsertLoanCredit(l: CDOLoanCredit) {
@@ -564,6 +687,7 @@ export async function dbClearMovementsToZero() {
     supabase.from('cdo_accounts').update({ initial_balance: 0 }).neq('id', ''),
   ]);
   results.forEach((r, idx) => assertOk(r, `Limpiar movimientos (${idx})`));
+  await supabase.from('cdo_project_contracts').delete().neq('id', '');
 }
 
 export async function dbClearAllDataToZero() {
@@ -575,11 +699,15 @@ export async function dbClearAllDataToZero() {
   ]);
   delMovs.forEach((r, idx) => assertOk(r, `Eliminar movimientos (${idx})`));
 
+  await supabase.from('cdo_project_contracts').delete().neq('id', '');
+
   const delRefs = await Promise.all([
     supabase.from('cdo_projects').delete().neq('id', ''),
     supabase.from('cdo_accounts').delete().neq('id', ''),
   ]);
   delRefs.forEach((r, idx) => assertOk(r, `Eliminar proyectos y cuentas (${idx})`));
+
+  await supabase.from('cdo_contractors').delete().neq('id', '');
 
   const delCats = await Promise.all([
     supabase.from('cdo_clients').delete().neq('id', ''),
@@ -640,6 +768,17 @@ export async function dbPropagateProjectName(projectId: string, newName: string)
     supabase.from('cdo_loans_credits').update({ project_name: newName }).eq('project_id', projectId),
   ]);
   results.forEach((r, idx) => assertOk(r, `Propagar nombre de proyecto (${idx})`));
+  await supabase.from('cdo_project_contracts').update({ project_name: newName }).eq('project_id', projectId);
+}
+
+export async function dbPropagateContractorName(contractorId: string, newName: string) {
+  await Promise.all([
+    supabase.from('cdo_expenses').update({ contractor_name: newName }).eq('contractor_id', contractorId),
+    supabase
+      .from('cdo_project_contracts')
+      .update({ contractor_name: newName })
+      .eq('contractor_id', contractorId),
+  ]);
 }
 
 export async function dbPropagateAccountName(accountId: string, newName: string) {
@@ -655,6 +794,8 @@ const REALTIME_TABLES = [
   'cdo_users',
   'cdo_companies',
   'cdo_clients',
+  'cdo_contractors',
+  'cdo_project_contracts',
   'cdo_projects',
   'cdo_accounts',
   'cdo_concepts',

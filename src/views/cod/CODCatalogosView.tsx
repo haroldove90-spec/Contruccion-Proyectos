@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   useCOD,
   CODClient,
+  CODContractor,
   CODCostCenter,
   CODAccountComputed,
   CODCompany,
@@ -34,12 +35,13 @@ import {
   CheckCircle2,
   AlertCircle,
   FolderOpen,
+  Briefcase,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
   n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-type CatalogTab = 'clientes' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos';
+type CatalogTab = 'clientes' | 'contratistas' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos';
 
 interface DetailPayload {
   title: string;
@@ -67,6 +69,8 @@ export const CODCatalogosView: React.FC = () => {
     currentUser,
     companies,
     clients,
+    contractors,
+    projectContracts,
     costCenters,
     accounts,
     concepts,
@@ -81,6 +85,10 @@ export const CODCatalogosView: React.FC = () => {
     updateClient,
     toggleClientActive,
     deleteClient,
+    addContractor,
+    updateContractor,
+    toggleContractorActive,
+    deleteContractor,
     addCostCenter,
     updateCostCenter,
     toggleCostCenterActive,
@@ -119,6 +127,7 @@ export const CODCatalogosView: React.FC = () => {
         sessionStorage.getItem('pc_cdo_catalog_tab');
       if (
         saved === 'clientes' ||
+        saved === 'contratistas' ||
         saved === 'proyectos' ||
         saved === 'bancos' ||
         saved === 'empresas' ||
@@ -164,6 +173,19 @@ export const CODCatalogosView: React.FC = () => {
   const [clientContact, setClientContact] = useState('');
   const [editingClientId, setEditingClientId] = useState<string | null>(null);
   const [editClientData, setEditClientData] = useState({ name: '', rfc: '', contact: '' });
+
+  // Contractor / Beneficiary form state
+  const [contractorName, setContractorName] = useState('');
+  const [contractorSpecialty, setContractorSpecialty] = useState('');
+  const [contractorRfc, setContractorRfc] = useState('');
+  const [contractorContact, setContractorContact] = useState('');
+  const [editingContractorId, setEditingContractorId] = useState<string | null>(null);
+  const [editContractorData, setEditContractorData] = useState({
+    name: '',
+    specialty: '',
+    rfc: '',
+    contact: '',
+  });
 
   // Project form state
   const [projName, setProjName] = useState('');
@@ -229,6 +251,10 @@ export const CODCatalogosView: React.FC = () => {
     () => clients.filter((c) => matchesStatus(c.isActive)),
     [clients, activeFilter]
   );
+  const filteredContractors = useMemo(
+    () => contractors.filter((c) => matchesStatus(c.isActive)),
+    [contractors, activeFilter]
+  );
   const filteredProjects = useMemo(
     () => costCenters.filter((p) => matchesStatus(p.isActive)),
     [costCenters, activeFilter]
@@ -277,6 +303,16 @@ export const CODCatalogosView: React.FC = () => {
     setClientName('');
     setClientRfc('');
     setClientContact('');
+  };
+
+  const handleAddContractor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contractorName.trim()) return;
+    addContractor(contractorName, contractorSpecialty, contractorRfc, contractorContact);
+    setContractorName('');
+    setContractorSpecialty('');
+    setContractorRfc('');
+    setContractorContact('');
   };
 
   const handleAddProject = (e: React.FormEvent) => {
@@ -363,6 +399,36 @@ export const CODCatalogosView: React.FC = () => {
             }
           : undefined,
       onConfirm: () => deleteClient(cli.id),
+    });
+  };
+
+  const requestDeleteContractor = (ctr: CODContractor) => {
+    const expCount = expenses.filter((e) => e.contractorId === ctr.id).length;
+    const contractCount = projectContracts.filter((pc) => pc.contractorId === ctr.id).length;
+    const totalLinked = expCount + contractCount;
+    const parts = [
+      contractCount > 0 ? `${contractCount} contrato(s) de obra` : null,
+      expCount > 0 ? `${expCount} pago(s) en egresos` : null,
+    ].filter(Boolean);
+    const isAct = ctr.isActive !== false;
+
+    setDeleteModal({
+      title: `¿Eliminar contratista "${ctr.name}"?`,
+      description: `Se eliminará permanentemente este contratista/beneficiario del catálogo en Supabase.`,
+      warningNotice:
+        totalLinked > 0
+          ? `ATENCIÓN: Este contratista tiene ${parts.join(' y ')} ligados. Si lo borras, los pagos existentes conservarán su nombre histórico pero se perderá su vínculo al catálogo. Te recomendamos DESACTIVARLO en su lugar.`
+          : undefined,
+      secondaryActionLabel:
+        totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
+      onSecondaryAction:
+        totalLinked > 0 && isAct
+          ? () => {
+              toggleContractorActive(ctr.id);
+              setDeleteModal(null);
+            }
+          : undefined,
+      onConfirm: () => deleteContractor(ctr.id),
     });
   };
 
@@ -500,6 +566,43 @@ export const CODCatalogosView: React.FC = () => {
     });
   };
 
+  const openContractorDetail = (ctr: CODContractor) => {
+    const expCount = expenses.filter((e) => e.contractorId === ctr.id && e.isActive !== false).length;
+    const totalPaid = expenses
+      .filter(
+        (e) =>
+          e.contractorId === ctr.id && e.isActive !== false && e.approvalStatus === 'autorizado'
+      )
+      .reduce((s, e) => s + e.total, 0);
+    setDetailModal({
+      title: 'Ficha de Contratista / Beneficiario',
+      subtitle: ctr.name,
+      filename: `CDO_Contratista_${ctr.id}`,
+      isActive: ctr.isActive !== false,
+      extraBadge: ctr.specialty || undefined,
+      fields: [
+        { label: 'Nombre / Razón Social', value: ctr.name, highlight: true },
+        { label: 'Especialidad / Giro', value: ctr.specialty || '—' },
+        { label: 'RFC', value: ctr.rfc || '—' },
+        { label: 'Contacto', value: ctr.contact || '—' },
+        { label: 'Pagos Registrados', value: `${expCount} movimiento(s)` },
+        { label: 'Total Pagado Autorizado', value: `$${fmt(totalPaid)}`, highlight: true },
+        { label: 'Estado', value: ctr.isActive !== false ? 'Activo' : 'Inactivo' },
+      ],
+      onEdit: () => {
+        setEditingContractorId(ctr.id);
+        setEditContractorData({
+          name: ctr.name,
+          specialty: ctr.specialty || '',
+          rfc: ctr.rfc || '',
+          contact: ctr.contact || '',
+        });
+      },
+      onToggleActive: () => toggleContractorActive(ctr.id),
+      onDelete: () => requestDeleteContractor(ctr),
+    });
+  };
+
   const openProjectDetail = (obra: CODCostCenter) => {
     const coName = obra.companyId
       ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
@@ -629,6 +732,27 @@ export const CODCatalogosView: React.FC = () => {
           status: c.isActive !== false ? 'Activo' : 'Inactivo',
         })),
       });
+    } else if (activeTab === 'contratistas') {
+      fn({
+        filename: 'CDO_Catalogo_Contratistas',
+        sheetName: 'Contratistas',
+        title: 'Catálogo de Contratistas y Beneficiarios',
+        subtitle: `${filteredContractors.length} registro(s)`,
+        columns: [
+          { header: 'Contratista / Beneficiario', key: 'name', width: 30 },
+          { header: 'Especialidad / Giro', key: 'specialty', width: 22 },
+          { header: 'RFC', key: 'rfc', width: 18 },
+          { header: 'Contacto', key: 'contact', width: 24 },
+          { header: 'Estado', key: 'status', width: 12 },
+        ],
+        rows: filteredContractors.map((c) => ({
+          name: c.name,
+          specialty: c.specialty || '—',
+          rfc: c.rfc || '—',
+          contact: c.contact || '—',
+          status: c.isActive !== false ? 'Activo' : 'Inactivo',
+        })),
+      });
     } else if (activeTab === 'proyectos') {
       fn({
         filename: 'CDO_Catalogo_Proyectos',
@@ -726,6 +850,7 @@ export const CODCatalogosView: React.FC = () => {
     icon: React.FC<{ className?: string }>;
   }[] = [
     { id: 'clientes', label: 'Clientes', count: clients.length, icon: Users },
+    { id: 'contratistas', label: 'Contratistas', count: contractors.length, icon: Briefcase },
     { id: 'proyectos', label: 'Proyectos / Obras', count: costCenters.length, icon: HardHat },
     { id: 'bancos', label: 'Bancos y Cuentas', count: accounts.length, icon: Landmark },
     { id: 'empresas', label: 'Empresas (S.A.)', count: companies.length, icon: Building2 },
@@ -741,7 +866,7 @@ export const CODCatalogosView: React.FC = () => {
             Catálogos y Control Total
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Administra libremente tus Clientes, Proyectos, Cuentas Bancarias, Sociedades Anónimas y Conceptos · Sincronizado con Supabase
+            Administra libremente tus Clientes, Contratistas, Proyectos, Cuentas Bancarias, Sociedades Anónimas y Conceptos · Sincronizado con Supabase
           </p>
         </div>
 
@@ -1077,6 +1202,263 @@ export const CODCatalogosView: React.FC = () => {
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-slate-400">
                         No hay clientes registrados con este filtro. Agrega el primero arriba.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: CONTRATISTAS / BENEFICIARIOS */}
+      {activeTab === 'contratistas' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddContractor}
+            className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
+          >
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Nombre del Contratista / Proveedor / Beneficiario *
+              </label>
+              <input
+                type="text"
+                required
+                value={contractorName}
+                onChange={(e) => setContractorName(e.target.value)}
+                placeholder="Ej. Eléctrica del Norte / Ing. Roberto Garza"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Especialidad / Giro
+              </label>
+              <input
+                type="text"
+                value={contractorSpecialty}
+                onChange={(e) => setContractorSpecialty(e.target.value)}
+                placeholder="Ej. Albañilería, Eléctrico..."
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">RFC (Opcional)</label>
+              <input
+                type="text"
+                value={contractorRfc}
+                onChange={(e) => setContractorRfc(e.target.value)}
+                placeholder="RFC"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-mono uppercase"
+              />
+            </div>
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1">Contacto</label>
+                <input
+                  type="text"
+                  value={contractorContact}
+                  onChange={(e) => setContractorContact(e.target.value)}
+                  placeholder="Tel. o correo"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
+              >
+                <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
+                <span>Agregar</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#0B2545] text-white">
+                    <th className="py-3 px-4 text-left font-bold">Contratista / Beneficiario</th>
+                    <th className="py-3 px-4 text-left font-bold">Especialidad / Giro</th>
+                    <th className="py-3 px-4 text-left font-bold">RFC</th>
+                    <th className="py-3 px-4 text-left font-bold">Contacto</th>
+                    <th className="py-3 px-4 text-center font-bold">Estado</th>
+                    <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredContractors.map((ctr) => {
+                    const isEditing = editingContractorId === ctr.id;
+                    const isAct = ctr.isActive !== false;
+                    return (
+                      <tr
+                        key={ctr.id}
+                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                      >
+                        <td className="py-3 px-4 font-bold text-slate-900">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editContractorData.name}
+                              onChange={(e) =>
+                                setEditContractorData({
+                                  ...editContractorData,
+                                  name: e.target.value,
+                                })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
+                          ) : (
+                            <span className={!isAct ? 'line-through' : ''}>{ctr.name}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editContractorData.specialty}
+                              onChange={(e) =>
+                                setEditContractorData({
+                                  ...editContractorData,
+                                  specialty: e.target.value,
+                                })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
+                          ) : (
+                            ctr.specialty || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editContractorData.rfc}
+                              onChange={(e) =>
+                                setEditContractorData({
+                                  ...editContractorData,
+                                  rfc: e.target.value,
+                                })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
+                            />
+                          ) : (
+                            ctr.rfc || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editContractorData.contact}
+                              onChange={(e) =>
+                                setEditContractorData({
+                                  ...editContractorData,
+                                  contact: e.target.value,
+                                })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                            />
+                          ) : (
+                            ctr.contact || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isAct
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {isAct ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <div className="inline-flex items-center gap-1">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editContractorData.name.trim()) {
+                                      updateContractor(ctr.id, editContractorData);
+                                    }
+                                    setEditingContractorId(null);
+                                  }}
+                                  className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                  title="Guardar"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingContractorId(null)}
+                                  className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openContractorDetail(ctr)}
+                                  title="Ver ficha y exportar"
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingContractorId(ctr.id);
+                                    setEditContractorData({
+                                      name: ctr.name,
+                                      specialty: ctr.specialty || '',
+                                      rfc: ctr.rfc || '',
+                                      contact: ctr.contact || '',
+                                    });
+                                  }}
+                                  title="Editar"
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleContractorActive(ctr.id)}
+                                  title={isAct ? 'Desactivar contratista' : 'Reactivar contratista'}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => requestDeleteContractor(ctr)}
+                                  title="Eliminar contratista"
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredContractors.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        No hay contratistas o beneficiarios registrados con este filtro. Agrega el primero arriba.
                       </td>
                     </tr>
                   )}

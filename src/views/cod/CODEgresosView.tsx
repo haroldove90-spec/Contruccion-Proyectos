@@ -3,6 +3,8 @@ import {
   useCOD,
   CODExpense,
   ExpenseKind,
+  ExpenseCategory,
+  EXPENSE_CATEGORY_LABELS,
   ExpenseApprovalStatus,
 } from '../../context/CODContext';
 import {
@@ -39,6 +41,8 @@ import {
   FileSpreadsheet,
   FileText,
   Lock,
+  Briefcase,
+  Tag,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -81,6 +85,7 @@ export const CODEgresosView: React.FC = () => {
     currentUser,
     companies,
     clients,
+    contractors,
     costCenters,
     accounts,
     concepts,
@@ -96,6 +101,7 @@ export const CODEgresosView: React.FC = () => {
     approveExpense,
     rejectExpense,
     addClient,
+    addContractor,
     addCostCenter,
     addAccount,
     addConcept,
@@ -120,6 +126,8 @@ export const CODEgresosView: React.FC = () => {
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [projectId, setProjectId] = useState('');
   const [clientId, setClientId] = useState('');
+  const [category, setCategory] = useState<ExpenseCategory | ''>('');
+  const [contractorId, setContractorId] = useState('');
   const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [amountInput, setAmountInput] = useState('');
@@ -134,7 +142,9 @@ export const CODEgresosView: React.FC = () => {
   const [whatsappRawText, setWhatsappRawText] = useState('');
 
   // Quick-add inline drawers
-  const [quickAdd, setQuickAdd] = useState<'client' | 'project' | 'account' | 'concept' | null>(null);
+  const [quickAdd, setQuickAdd] = useState<
+    'client' | 'contractor' | 'project' | 'account' | 'concept' | null
+  >(null);
   const [quickText, setQuickText] = useState('');
   const [quickInitialBal, setQuickInitialBal] = useState('0');
 
@@ -142,6 +152,8 @@ export const CODEgresosView: React.FC = () => {
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseApprovalStatus>('ALL');
   const [kindFilter, setKindFilter] = useState<'ALL' | ExpenseKind>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'UNASSIGNED' | ExpenseCategory>('ALL');
+  const [contractorFilter, setContractorFilter] = useState<'ALL' | 'NONE' | string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'pending'; text: string } | null>(null);
   const [viewingExpense, setViewingExpense] = useState<CODExpense | null>(null);
@@ -158,6 +170,10 @@ export const CODEgresosView: React.FC = () => {
   const selectableClients = useMemo(
     () => clients.filter((c) => c.isActive !== false || c.id === clientId),
     [clients, clientId]
+  );
+  const selectableContractors = useMemo(
+    () => contractors.filter((c) => c.isActive !== false || c.id === contractorId),
+    [contractors, contractorId]
   );
   const selectableProjects = useMemo(
     () => costCenters.filter((p) => p.isActive !== false || p.id === projectId),
@@ -200,6 +216,12 @@ export const CODEgresosView: React.FC = () => {
       setClientId('');
     }
   }, [clientId, clients]);
+
+  useEffect(() => {
+    if (contractorId && !contractors.some((c) => c.id === contractorId)) {
+      setContractorId('');
+    }
+  }, [contractorId, contractors]);
 
   const parsedAmount = useMemo(() => {
     const val = parseFloat(amountInput);
@@ -292,6 +314,9 @@ export const CODEgresosView: React.FC = () => {
     if (quickAdd === 'client') {
       const created = addClient(quickText);
       setClientId(created.id);
+    } else if (quickAdd === 'contractor') {
+      const created = addContractor(quickText);
+      setContractorId(created.id);
     } else if (quickAdd === 'project') {
       const created = addCostCenter(quickText, undefined, clientId || undefined);
       setProjectId(created.id);
@@ -324,6 +349,8 @@ export const CODEgresosView: React.FC = () => {
     setEditingId(null);
     setConcept('');
     setAmountInput('');
+    setCategory('');
+    setContractorId('');
     setWhatsappRawText('');
     setLoanInstitution('');
     setCardLast4('');
@@ -339,6 +366,8 @@ export const CODEgresosView: React.FC = () => {
     setDate(row.date);
     setProjectId(row.projectId || '');
     setClientId(row.clientId || '');
+    setCategory(row.category || '');
+    setContractorId(row.contractorId || '');
     setCompanyId(row.companyId);
     setAccountId(row.accountId);
     // Preserve exact total (or Sin IVA 0%) so editing never introduces rounding drift
@@ -364,6 +393,8 @@ export const CODEgresosView: React.FC = () => {
     if (pendingAction.type === 'new_expense') {
       resetForm();
       handleProjectChange(pendingAction.projectId);
+      if (pendingAction.contractorId) setContractorId(pendingAction.contractorId);
+      if (pendingAction.category) setCategory(pendingAction.category);
       clearPendingAction();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (pendingAction.type === 'edit_expense') {
@@ -392,6 +423,8 @@ export const CODEgresosView: React.FC = () => {
       taxExempt: isExempt,
       capturedVia: captureMode,
       expenseKind,
+      category: category || undefined,
+      contractorId: contractorId || undefined,
       loanInstitution:
         expenseKind === 'prestamo' || expenseKind === 'credito_bancario'
           ? loanInstitution || undefined
@@ -449,6 +482,18 @@ export const CODEgresosView: React.FC = () => {
       if (kindFilter !== 'ALL' && item.expenseKind !== kindFilter) {
         return false;
       }
+      if (categoryFilter === 'UNASSIGNED' && item.category) {
+        return false;
+      }
+      if (categoryFilter !== 'ALL' && categoryFilter !== 'UNASSIGNED' && item.category !== categoryFilter) {
+        return false;
+      }
+      if (contractorFilter === 'NONE' && item.contractorId) {
+        return false;
+      }
+      if (contractorFilter !== 'ALL' && contractorFilter !== 'NONE' && item.contractorId !== contractorFilter) {
+        return false;
+      }
       const isAct = item.isActive !== false;
       if (activeFilter === 'active' && !isAct) return false;
       if (activeFilter === 'inactive' && isAct) return false;
@@ -456,6 +501,8 @@ export const CODEgresosView: React.FC = () => {
         item.concept,
         item.projectName,
         item.clientName || '',
+        item.contractorName || '',
+        item.category ? EXPENSE_CATEGORY_LABELS[item.category] : '',
         item.companyName,
         item.accountName,
         item.capturedVia,
@@ -476,7 +523,16 @@ export const CODEgresosView: React.FC = () => {
         filter
       );
     });
-  }, [expenses, selectedCompanyFilter, statusFilter, kindFilter, activeFilter, filter]);
+  }, [
+    expenses,
+    selectedCompanyFilter,
+    statusFilter,
+    kindFilter,
+    categoryFilter,
+    contractorFilter,
+    activeFilter,
+    filter,
+  ]);
 
   const totals = useMemo(() => {
     const activeRows = filteredExpenses.filter((e) => e.isActive !== false);
@@ -526,7 +582,9 @@ export const CODEgresosView: React.FC = () => {
       { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Tipo', key: 'tipo', width: 16 },
+      { header: 'Rubro / Categoría', key: 'category', width: 18 },
       { header: 'Concepto / Proveedor', key: 'concept', width: 28 },
+      { header: 'Contratista / Beneficiario', key: 'contractorName', width: 22 },
       { header: 'Obra', key: 'projectName', width: 20 },
       { header: 'Cliente', key: 'clientName', width: 20 },
       { header: 'S.A. Pagadora', key: 'companyName', width: 18 },
@@ -541,7 +599,9 @@ export const CODEgresosView: React.FC = () => {
       movNumber: r.movNumber,
       date: r.date,
       tipo: EXPENSE_KIND_LABELS[r.expenseKind],
+      category: r.category ? EXPENSE_CATEGORY_LABELS[r.category] : 'Sin clasificar',
       concept: r.concept,
+      contractorName: r.contractorName || '—',
       projectName: r.projectName,
       clientName: r.clientName || '—',
       companyName: r.companyName,
@@ -747,6 +807,8 @@ export const CODEgresosView: React.FC = () => {
               <label className="block text-[11px] font-bold text-amber-900 mb-1">
                 {quickAdd === 'client'
                   ? 'Nuevo Cliente:'
+                  : quickAdd === 'contractor'
+                  ? 'Nuevo Contratista / Beneficiario:'
                   : quickAdd === 'project'
                   ? 'Nuevo Proyecto / Obra:'
                   : quickAdd === 'account'
@@ -948,6 +1010,56 @@ export const CODEgresosView: React.FC = () => {
               {selectableProjects.map((obra) => (
                 <option key={obra.id} value={obra.id}>
                   {obra.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
+              <Tag className="w-3.5 h-3.5 text-slate-500" />
+              <span>Categoría / Rubro</span>
+            </label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ExpenseCategory | '')}
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+            >
+              <option value="">-- Sin clasificar --</option>
+              {(Object.entries(EXPENSE_CATEGORY_LABELS) as [ExpenseCategory, string][]).map(
+                ([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                )
+              )}
+            </select>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
+                <Briefcase className="w-3.5 h-3.5 text-slate-500" />
+                <span>Contratista / Beneficiario</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setQuickAdd(quickAdd === 'contractor' ? null : 'contractor')}
+                className="text-[10px] font-bold text-amber-700 hover:underline cursor-pointer"
+              >
+                + Nuevo
+              </button>
+            </div>
+            <select
+              value={contractorId}
+              onChange={(e) => setContractorId(e.target.value)}
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+            >
+              <option value="">-- Pago directo / Sin contratista --</option>
+              {selectableContractors.map((ctr) => (
+                <option key={ctr.id} value={ctr.id}>
+                  {ctr.name}
+                  {ctr.specialty ? ` (${ctr.specialty})` : ''}
                 </option>
               ))}
             </select>
@@ -1227,6 +1339,38 @@ export const CODEgresosView: React.FC = () => {
               </select>
 
               <select
+                value={categoryFilter}
+                onChange={(e) =>
+                  setCategoryFilter(e.target.value as 'ALL' | 'UNASSIGNED' | ExpenseCategory)
+                }
+                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+              >
+                <option value="ALL">Todos los rubros</option>
+                <option value="UNASSIGNED">Sin clasificar</option>
+                {(Object.entries(EXPENSE_CATEGORY_LABELS) as [ExpenseCategory, string][]).map(
+                  ([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  )
+                )}
+              </select>
+
+              <select
+                value={contractorFilter}
+                onChange={(e) => setContractorFilter(e.target.value)}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+              >
+                <option value="ALL">Todos los contratistas</option>
+                <option value="NONE">Sin contratista</option>
+                {contractors.map((ctr) => (
+                  <option key={ctr.id} value={ctr.id}>
+                    {ctr.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 value={activeFilter}
                 onChange={(e) => setActiveFilter(e.target.value as 'ALL' | 'active' | 'inactive')}
                 className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
@@ -1281,9 +1425,9 @@ export const CODEgresosView: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
                         <span
-                          className={`inline-block text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                          className={`inline-block font-bold px-1.5 py-0.2 rounded ${
                             row.expenseKind === 'prestamo'
                               ? 'bg-blue-50 text-blue-800'
                               : row.expenseKind === 'credito_bancario'
@@ -1295,15 +1439,19 @@ export const CODEgresosView: React.FC = () => {
                         >
                           {EXPENSE_KIND_LABELS[row.expenseKind]}
                         </span>
-                        <span
-                          className={`inline-block text-[10px] font-semibold px-1.5 py-0.2 rounded ${
-                            row.capturedVia === 'WhatsApp OCR'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-50 text-slate-500'
-                          }`}
-                        >
-                          {row.capturedVia}
-                        </span>
+                        {row.category && (
+                          <span className="font-semibold text-slate-700">
+                            {EXPENSE_CATEGORY_LABELS[row.category]}
+                          </span>
+                        )}
+                        {row.contractorName && (
+                          <span className="font-semibold text-[#0B2545]">
+                            · {row.contractorName}
+                          </span>
+                        )}
+                        {row.capturedVia === 'WhatsApp OCR' && (
+                          <span className="font-semibold text-emerald-700">· WhatsApp OCR</span>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
@@ -1471,6 +1619,16 @@ export const CODEgresosView: React.FC = () => {
             { label: 'No. Movimiento', value: `#${viewingExpense.movNumber}` },
             { label: 'Fecha', value: viewingExpense.date },
             { label: 'Clasificación', value: EXPENSE_KIND_LABELS[viewingExpense.expenseKind] },
+            {
+              label: 'Categoría / Rubro',
+              value: viewingExpense.category
+                ? EXPENSE_CATEGORY_LABELS[viewingExpense.category]
+                : 'Sin clasificar',
+            },
+            {
+              label: 'Contratista / Beneficiario',
+              value: viewingExpense.contractorName || 'Pago directo / Sin contratista',
+            },
             { label: 'Vía de Captura', value: viewingExpense.capturedVia },
             { label: 'Concepto / Proveedor', value: viewingExpense.concept },
             { label: 'Obra / Proyecto', value: viewingExpense.projectName },
