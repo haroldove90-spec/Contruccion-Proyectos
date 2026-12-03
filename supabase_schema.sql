@@ -312,6 +312,9 @@ CREATE INDEX IF NOT EXISTS idx_cdo_transfers_date ON public.cdo_bank_transfers(d
 -- ============================================================================
 -- VISTAS EN TIEMPO REAL (SOLO REGISTROS ACTIVOS Y EGRESOS AUTORIZADOS)
 -- ============================================================================
+DROP VIEW IF EXISTS public.cdo_resumen_sa_view;
+DROP VIEW IF EXISTS public.cdo_bank_balances_view;
+
 CREATE OR REPLACE VIEW public.cdo_bank_balances_view AS
 SELECT
   a.id,
