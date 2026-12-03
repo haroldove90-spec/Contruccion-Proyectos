@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useCOD, CODAccountComputed } from '../../context/CODContext';
+import {
+  useCOD,
+  CODAccountComputed,
+  CODBankTransfer,
+  EXPENSE_CATEGORY_LABELS,
+} from '../../context/CODContext';
 import {
   AdvancedFilterBar,
   AdvancedFilterState,
@@ -9,6 +14,7 @@ import {
 import { exportTableToExcel, exportTableToPDF, RecordDetailField } from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { ReceiptPreviewModal } from '../../components/ReceiptAttachmentControl';
 import {
   Landmark,
   Banknote,
@@ -16,6 +22,7 @@ import {
   CheckCircle2,
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowLeftRight,
   Edit3,
   Trash2,
   Check,
@@ -24,6 +31,7 @@ import {
   Power,
   FileSpreadsheet,
   FileText,
+  Paperclip,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -39,19 +47,25 @@ export const CODBancosView: React.FC = () => {
     incomes,
     expenses,
     loansCredits,
+    bankTransfers,
     selectedCompanyFilter,
     addAccount,
     updateAccount,
     toggleAccountActive,
     deleteAccount,
+    addBankTransfer,
+    toggleBankTransferActive,
+    deleteBankTransfer,
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
+  const [ledgerKindFilter, setLedgerKindFilter] = useState<'ALL' | 'ingreso' | 'egreso' | 'traspaso'>('ALL');
   const [ledgerFilter, setLedgerFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [showNewAccountForm, setShowNewAccountForm] = useState(false);
+  const [showTransferForm, setShowTransferForm] = useState(false);
 
   // New account form
   const [newAccName, setNewAccName] = useState('');
@@ -61,7 +75,16 @@ export const CODBancosView: React.FC = () => {
   const [newAccInitial, setNewAccInitial] = useState('0');
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Detail & Delete modals
+  // New transfer form (Feature A)
+  const [trFromAccountId, setTrFromAccountId] = useState('');
+  const [trToAccountId, setTrToAccountId] = useState('');
+  const [trAmount, setTrAmount] = useState('');
+  const [trDate, setTrDate] = useState(new Date().toISOString().split('T')[0]);
+  const [trConcept, setTrConcept] = useState('');
+  const [trReference, setTrReference] = useState('');
+  const [transferError, setTransferError] = useState<string | null>(null);
+
+  // Detail, Receipt & Delete modals
   const [viewingAccount, setViewingAccount] = useState<CODAccountComputed | null>(null);
   const [viewingMovement, setViewingMovement] = useState<{
     title: string;
@@ -69,11 +92,22 @@ export const CODBancosView: React.FC = () => {
     filename: string;
     fields: RecordDetailField[];
   } | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<{
+    url: string;
+    name?: string;
+    title: string;
+  } | null>(null);
   const [confirmDeleteAcc, setConfirmDeleteAcc] = useState<CODAccountComputed | null>(null);
+  const [confirmDeleteTransfer, setConfirmDeleteTransfer] = useState<CODBankTransfer | null>(null);
 
   const activeCompanies = useMemo(
     () => companies.filter((c) => c.isActive !== false),
     [companies]
+  );
+
+  const activeAccountsList = useMemo(
+    () => accounts.filter((a) => a.isActive !== false),
+    [accounts]
   );
 
   useEffect(() => {
@@ -81,6 +115,16 @@ export const CODBancosView: React.FC = () => {
       setNewAccCompanyId(activeCompanies[0]?.id || '');
     }
   }, [newAccCompanyId, activeCompanies]);
+
+  useEffect(() => {
+    if (!trFromAccountId || !activeAccountsList.some((a) => a.id === trFromAccountId)) {
+      setTrFromAccountId(activeAccountsList[0]?.id || '');
+    }
+    if (!trToAccountId || !activeAccountsList.some((a) => a.id === trToAccountId)) {
+      const second = activeAccountsList.find((a) => a.id !== (trFromAccountId || activeAccountsList[0]?.id));
+      setTrToAccountId(second?.id || activeAccountsList[0]?.id || '');
+    }
+  }, [trFromAccountId, trToAccountId, activeAccountsList]);
 
   useEffect(() => {
     if (selectedAccountId !== 'ALL' && !accounts.some((a) => a.id === selectedAccountId)) {
@@ -116,20 +160,48 @@ export const CODBancosView: React.FC = () => {
           initialBalance: acc.initialBalance + item.initialBalance,
           totalIncomes: acc.totalIncomes + item.totalIncomes,
           totalExpenses: acc.totalExpenses + item.totalExpenses,
+          netTransfers: acc.netTransfers + (item.totalTransfersIn - item.totalTransfersOut),
           currentBalance: acc.currentBalance + item.currentBalance,
           activeCount: acc.activeCount + 1,
         }),
-        { initialBalance: 0, totalIncomes: 0, totalExpenses: 0, currentBalance: 0, activeCount: 0 }
+        {
+          initialBalance: 0,
+          totalIncomes: 0,
+          totalExpenses: 0,
+          netTransfers: 0,
+          currentBalance: 0,
+          activeCount: 0,
+        }
       );
   }, [filteredAccounts]);
 
   const ledgerMovements = useMemo(() => {
-    const incRows = incomes
+    type LedgerRow = {
+      id: string;
+      date: string;
+      kind: 'ingreso' | 'egreso' | 'traspaso_salida' | 'traspaso_entrada';
+      concept: string;
+      companyId: string;
+      companyName: string;
+      accountId: string;
+      accountName: string;
+      projectId?: string;
+      clientId?: string;
+      extra: string;
+      amount: number;
+      altAmount?: number;
+      timestamp: number;
+      receiptUrl?: string;
+      receiptName?: string;
+      transferRecord?: CODBankTransfer;
+    };
+
+    const incRows: LedgerRow[] = incomes
       .filter((i) => i.isActive !== false)
       .map((i) => ({
         id: i.id,
         date: i.date,
-        kind: 'ingreso' as const,
+        kind: 'ingreso',
         concept: i.concept,
         companyId: i.companyId,
         companyName: i.companyName,
@@ -137,33 +209,126 @@ export const CODBancosView: React.FC = () => {
         accountName: i.accountName,
         projectId: i.projectId,
         clientId: i.clientId,
-        extra: i.projectName ? `Obra: ${i.projectName}` : i.clientName ? `Cliente: ${i.clientName}` : 'Cobro directo',
+        extra: i.projectName
+          ? `Obra: ${i.projectName}`
+          : i.clientName
+          ? `Cliente: ${i.clientName}`
+          : 'Cobro directo',
         amount: i.total,
+        altAmount: i.subtotal,
         timestamp: i.timestamp,
+        receiptUrl: i.receiptUrl,
+        receiptName: i.receiptName,
       }));
 
-    const expRows = expenses
+    const expRows: LedgerRow[] = expenses
       .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
-      .map((e) => ({
-        id: e.id,
-        date: e.date,
-        kind: 'egreso' as const,
-        concept: e.concept,
-        companyId: e.companyId,
-        companyName: e.companyName,
-        accountId: e.accountId,
-        accountName: e.accountName,
-        projectId: e.projectId,
-        clientId: e.clientId,
-        extra: `Obra: ${e.projectName} · ${e.capturedVia}`,
-        amount: e.total,
-        timestamp: e.timestamp,
-      }));
+      .map((e) => {
+        const extraParts = [
+          e.projectId ? `Obra: ${e.projectName}` : 'Gasto General / Oficina',
+          e.category ? EXPENSE_CATEGORY_LABELS[e.category] : null,
+          e.contractorName ? `Benef.: ${e.contractorName}` : null,
+          e.capturedVia,
+        ].filter(Boolean);
+        return {
+          id: e.id,
+          date: e.date,
+          kind: 'egreso',
+          concept: e.concept,
+          companyId: e.companyId,
+          companyName: e.companyName,
+          accountId: e.accountId,
+          accountName: e.accountName,
+          projectId: e.projectId,
+          clientId: e.clientId,
+          extra: extraParts.join(' · '),
+          amount: e.total,
+          altAmount: e.subtotal,
+          timestamp: e.timestamp,
+          receiptUrl: e.receiptUrl,
+          receiptName: e.receiptName,
+        };
+      });
 
-    return [...incRows, ...expRows]
+    const transferRows: LedgerRow[] = [];
+    bankTransfers
+      .filter((t) => t.isActive !== false)
+      .forEach((t) => {
+        const fromAcc = accounts.find((a) => a.id === t.fromAccountId);
+        const toAcc = accounts.find((a) => a.id === t.toAccountId);
+        const refPart = t.reference ? ` · Ref: ${t.reference}` : '';
+
+        if (selectedAccountId === 'ALL') {
+          // Show one clear transfer line when viewing all accounts
+          transferRows.push({
+            id: `${t.id}-out`,
+            date: t.date,
+            kind: 'traspaso_salida',
+            concept: t.concept,
+            companyId: fromAcc?.companyId || toAcc?.companyId || '',
+            companyName: fromAcc?.companyName || toAcc?.companyName || 'Traspaso interno',
+            accountId: t.fromAccountId,
+            accountName: `${t.fromAccountName} → ${t.toAccountName}`,
+            extra: `Traspaso entre cuentas propias${refPart}`,
+            amount: t.amount,
+            timestamp: t.timestamp,
+            transferRecord: t,
+          });
+        } else {
+          if (t.fromAccountId === selectedAccountId) {
+            transferRows.push({
+              id: `${t.id}-out`,
+              date: t.date,
+              kind: 'traspaso_salida',
+              concept: t.concept,
+              companyId: fromAcc?.companyId || '',
+              companyName: fromAcc?.companyName || '',
+              accountId: t.fromAccountId,
+              accountName: t.fromAccountName,
+              extra: `Traspaso enviado hacia ${t.toAccountName}${refPart}`,
+              amount: t.amount,
+              timestamp: t.timestamp,
+              transferRecord: t,
+            });
+          }
+          if (t.toAccountId === selectedAccountId) {
+            transferRows.push({
+              id: `${t.id}-in`,
+              date: t.date,
+              kind: 'traspaso_entrada',
+              concept: t.concept,
+              companyId: toAcc?.companyId || '',
+              companyName: toAcc?.companyName || '',
+              accountId: t.toAccountId,
+              accountName: t.toAccountName,
+              extra: `Traspaso recibido desde ${t.fromAccountName}${refPart}`,
+              amount: t.amount,
+              timestamp: t.timestamp,
+              transferRecord: t,
+            });
+          }
+        }
+      });
+
+    return [...incRows, ...expRows, ...transferRows]
       .filter((m) => {
+        if (ledgerKindFilter === 'ingreso' && m.kind !== 'ingreso') return false;
+        if (ledgerKindFilter === 'egreso' && m.kind !== 'egreso') return false;
+        if (
+          ledgerKindFilter === 'traspaso' &&
+          m.kind !== 'traspaso_salida' &&
+          m.kind !== 'traspaso_entrada'
+        ) {
+          return false;
+        }
         const matchCo =
-          selectedCompanyFilter === 'ALL' || m.companyId === selectedCompanyFilter;
+          selectedCompanyFilter === 'ALL' ||
+          m.companyId === selectedCompanyFilter ||
+          (m.transferRecord &&
+            (accounts.find((a) => a.id === m.transferRecord!.toAccountId)?.companyId ===
+              selectedCompanyFilter ||
+              accounts.find((a) => a.id === m.transferRecord!.fromAccountId)?.companyId ===
+                selectedCompanyFilter));
         const matchAcc =
           selectedAccountId === 'ALL' || m.accountId === selectedAccountId;
         if (!matchCo || !matchAcc) return false;
@@ -174,13 +339,23 @@ export const CODBancosView: React.FC = () => {
             projectId: m.projectId,
             clientId: m.clientId,
             amount: m.amount,
+            altAmount: m.altAmount,
             searchableText: `${m.concept} ${m.accountName} ${m.companyName} ${m.extra}`,
           },
           ledgerFilter
         );
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
-  }, [incomes, expenses, selectedCompanyFilter, selectedAccountId, ledgerFilter]);
+  }, [
+    incomes,
+    expenses,
+    bankTransfers,
+    accounts,
+    selectedCompanyFilter,
+    selectedAccountId,
+    ledgerKindFilter,
+    ledgerFilter,
+  ]);
 
   const buildAccountsExport = () => ({
     filename: 'CDO_Control_Bancario',
@@ -197,11 +372,12 @@ export const CODBancosView: React.FC = () => {
       { header: 'Cuenta / Banco', key: 'name', width: 22 },
       { header: 'No. Cuenta', key: 'accountNumber', width: 16 },
       { header: 'Tipo', key: 'type', width: 12 },
-      { header: 'S.A. Asociada', key: 'companyName', width: 22 },
-      { header: 'Saldo Inicial', key: 'initialBalance', format: 'currency' as const, width: 15 },
-      { header: 'Ingresos (+)', key: 'totalIncomes', format: 'currency' as const, width: 15 },
-      { header: 'Egresos (−)', key: 'totalExpenses', format: 'currency' as const, width: 15 },
-      { header: 'Saldo Actual', key: 'currentBalance', format: 'currency' as const, width: 16 },
+      { header: 'S.A. Asociada', key: 'companyName', width: 20 },
+      { header: 'Saldo Inicial', key: 'initialBalance', format: 'currency' as const, width: 14 },
+      { header: 'Ingresos (+)', key: 'totalIncomes', format: 'currency' as const, width: 14 },
+      { header: 'Egresos (−)', key: 'totalExpenses', format: 'currency' as const, width: 14 },
+      { header: 'Traspasos (±)', key: 'netTransfers', format: 'currency' as const, width: 14 },
+      { header: 'Saldo Actual', key: 'currentBalance', format: 'currency' as const, width: 15 },
       { header: 'Estado', key: 'estado', align: 'center' as const, width: 11 },
     ],
     rows: filteredAccounts.map((a) => ({
@@ -212,6 +388,7 @@ export const CODBancosView: React.FC = () => {
       initialBalance: a.initialBalance,
       totalIncomes: a.totalIncomes,
       totalExpenses: a.totalExpenses,
+      netTransfers: a.totalTransfersIn - a.totalTransfersOut,
       currentBalance: a.currentBalance,
       estado: a.isActive === false ? 'Inactivo' : 'Activo',
     })),
@@ -220,6 +397,7 @@ export const CODBancosView: React.FC = () => {
       initialBalance: totals.initialBalance,
       totalIncomes: totals.totalIncomes,
       totalExpenses: totals.totalExpenses,
+      netTransfers: totals.netTransfers,
       currentBalance: totals.currentBalance,
     },
     orientation: 'landscape' as const,
@@ -232,21 +410,28 @@ export const CODBancosView: React.FC = () => {
     subtitle: `${ledgerMovements.length} movimientos`,
     columns: [
       { header: 'Fecha', key: 'date', width: 12 },
-      { header: 'Tipo', key: 'tipo', width: 12 },
+      { header: 'Tipo', key: 'tipo', width: 16 },
       { header: 'Concepto', key: 'concept', width: 30 },
-      { header: 'Cuenta', key: 'accountName', width: 18 },
-      { header: 'S.A.', key: 'companyName', width: 20 },
-      { header: 'Referencia', key: 'extra', width: 24 },
-      { header: 'Monto c/IVA', key: 'amount', format: 'currency' as const, width: 16 },
+      { header: 'Cuenta', key: 'accountName', width: 22 },
+      { header: 'S.A.', key: 'companyName', width: 18 },
+      { header: 'Referencia / Rubro / Beneficiario', key: 'extra', width: 28 },
+      { header: 'Monto', key: 'amount', format: 'currency' as const, width: 16 },
     ],
     rows: ledgerMovements.map((m) => ({
       date: m.date,
-      tipo: m.kind === 'ingreso' ? 'Ingreso (+)' : 'Egreso (−)',
+      tipo:
+        m.kind === 'ingreso'
+          ? 'Ingreso (+)'
+          : m.kind === 'egreso'
+          ? 'Egreso (−)'
+          : m.kind === 'traspaso_entrada'
+          ? 'Traspaso (+)'
+          : 'Traspaso (⇄)',
       concept: m.concept,
       accountName: m.accountName,
       companyName: m.companyName,
       extra: m.extra,
-      amount: m.kind === 'ingreso' ? m.amount : -m.amount,
+      amount: m.kind === 'ingreso' || m.kind === 'traspaso_entrada' ? m.amount : -m.amount,
     })),
     orientation: 'landscape' as const,
   });
@@ -272,6 +457,41 @@ export const CODBancosView: React.FC = () => {
     setShowNewAccountForm(false);
   };
 
+  const handleCreateTransfer = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTransferError(null);
+    const amt = parseFloat(trAmount);
+    if (!trFromAccountId || !trToAccountId) {
+      setTransferError('Selecciona la cuenta de origen y la cuenta destino.');
+      return;
+    }
+    if (trFromAccountId === trToAccountId) {
+      setTransferError('La cuenta origen y destino deben ser distintas.');
+      return;
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setTransferError('Ingresa un monto mayor a $0.00.');
+      return;
+    }
+    const created = addBankTransfer({
+      date: trDate,
+      fromAccountId: trFromAccountId,
+      toAccountId: trToAccountId,
+      amount: amt,
+      concept: trConcept.trim() || 'Traspaso entre cuentas propias',
+      reference: trReference.trim() || undefined,
+    });
+    if (created) {
+      setFeedback(
+        `Traspaso guardado: $${fmt(created.amount)} movidos de ${created.fromAccountName} → ${created.toAccountName}. Saldos actualizados sin alterar Ingresos ni Egresos.`
+      );
+      setTrAmount('');
+      setTrConcept('');
+      setTrReference('');
+      setShowTransferForm(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -281,18 +501,159 @@ export const CODBancosView: React.FC = () => {
             Control Bancario y Efectivo
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Administra tus 8 o más cuentas bancarias y cajas de efectivo · Saldo Actual = Saldo Inicial + Ingresos (+) − Egresos (−)
+            Administra tus cuentas bancarias y cajas de efectivo · Saldo Actual = Saldo Inicial + Ingresos (+) − Egresos (−) ± Traspasos
           </p>
         </div>
 
-        <button
-          onClick={() => setShowNewAccountForm(!showNewAccountForm)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer self-start"
-        >
-          <PlusCircle className="w-4 h-4 text-amber-400" />
-          <span>{showNewAccountForm ? 'Cerrar Formulario' : '+ Nueva Cuenta Bancaria / Efectivo'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => {
+              setShowTransferForm((v) => !v);
+              setShowNewAccountForm(false);
+              setTransferError(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+          >
+            <ArrowLeftRight className="w-4 h-4 text-amber-300" />
+            <span>{showTransferForm ? 'Cerrar Traspaso' : 'Traspaso entre Cuentas'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowNewAccountForm((v) => !v);
+              setShowTransferForm(false);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4 text-amber-400" />
+            <span>{showNewAccountForm ? 'Cerrar Formulario' : '+ Nueva Cuenta Bancaria / Efectivo'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Transfer Between Own Accounts Form (Feature A) */}
+      {showTransferForm && (
+        <form
+          onSubmit={handleCreateTransfer}
+          className="bg-white border-2 border-indigo-200 rounded-2xl p-5 shadow-2xs space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight className="w-4 h-4 text-indigo-700" />
+              <h2 className="text-sm font-black text-indigo-950 uppercase tracking-wide">
+                Traspaso entre Cuentas Propias (Banco ↔ Banco / Caja Chica)
+              </h2>
+            </div>
+            <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">
+              No altera Ingresos ni Egresos del Resumen
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">Cuenta Origen (Sale dinero) *</label>
+              <select
+                required
+                value={trFromAccountId}
+                onChange={(e) => setTrFromAccountId(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
+              >
+                {activeAccountsList.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.companyName}) · Saldo ${fmt(a.currentBalance)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">Cuenta Destino (Entra dinero) *</label>
+              <select
+                required
+                value={trToAccountId}
+                onChange={(e) => setTrToAccountId(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
+              >
+                {activeAccountsList.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.companyName}) · Saldo ${fmt(a.currentBalance)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Monto (MXN) *</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={trAmount}
+                onChange={(e) => setTrAmount(e.target.value)}
+                placeholder="0.00"
+                className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border-2 border-indigo-300 rounded-xl focus:outline-hidden focus:border-indigo-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Fecha *</label>
+              <input
+                type="date"
+                required
+                value={trDate}
+                onChange={(e) => setTrDate(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl"
+              />
+            </div>
+
+            <div className="lg:col-span-4">
+              <label className="block text-xs font-bold text-slate-700 mb-1">Concepto / Motivo</label>
+              <input
+                type="text"
+                value={trConcept}
+                onChange={(e) => setTrConcept(e.target.value)}
+                placeholder="Ej. Fondeo Caja Chica semana 14 / Traspaso interbancario"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white"
+              />
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">Referencia / Folio SPEI (Opcional)</label>
+              <input
+                type="text"
+                value={trReference}
+                onChange={(e) => setTrReference(e.target.value)}
+                placeholder="Ej. SPEI-88241"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white"
+              />
+            </div>
+          </div>
+
+          {transferError && (
+            <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
+              {transferError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500">
+              {activeAccountsList.length < 2
+                ? 'Necesitas al menos 2 cuentas activas para realizar un traspaso.'
+                : 'Se restará de la cuenta origen y se sumará a la cuenta destino al instante.'}
+            </span>
+            <button
+              type="submit"
+              disabled={activeAccountsList.length < 2}
+              className="px-5 py-2 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-40 text-white text-xs font-bold rounded-xl cursor-pointer"
+            >
+              Aplicar Traspaso entre Cuentas
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Add New Bank / Cash Account Form */}
       {showNewAccountForm && (
@@ -456,10 +817,11 @@ export const CODBancosView: React.FC = () => {
                 <th className="py-3 px-4 text-left font-bold min-w-[170px]">Cuenta / Banco</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">No. Cuenta</th>
                 <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Tipo</th>
-                <th className="py-3 px-4 text-left font-bold min-w-[150px]">S.A. Asociada</th>
-                <th className="py-3 px-4 text-right font-bold whitespace-nowrap">Saldo Inicial</th>
-                <th className="py-3 px-4 text-right font-bold whitespace-nowrap">Total Ingresos (+)</th>
-                <th className="py-3 px-4 text-right font-bold whitespace-nowrap">Total Egresos (−)</th>
+                <th className="py-3 px-4 text-left font-bold min-w-[140px]">S.A. Asociada</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Saldo Inicial</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Ingresos (+)</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Egresos (−)</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Traspasos (±)</th>
                 <th className="py-3 px-4 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
                   Saldo Actual
                 </th>
@@ -580,11 +942,26 @@ export const CODBancosView: React.FC = () => {
                         `$${fmt(acc.initialBalance)}`
                       )}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700">
                       +${fmt(acc.totalIncomes)}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-rose-700">
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums font-semibold text-rose-700">
                       −${fmt(acc.totalExpenses)}
+                    </td>
+                    <td
+                      className={`py-3.5 px-3 text-right font-mono tabular-nums font-semibold ${
+                        acc.totalTransfersIn - acc.totalTransfersOut > 0
+                          ? 'text-indigo-700'
+                          : acc.totalTransfersIn - acc.totalTransfersOut < 0
+                          ? 'text-indigo-900'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {acc.totalTransfersIn - acc.totalTransfersOut === 0
+                        ? '$0.00'
+                        : `${acc.totalTransfersIn - acc.totalTransfersOut > 0 ? '+' : '−'}$${fmt(
+                            Math.abs(acc.totalTransfersIn - acc.totalTransfersOut)
+                          )}`}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono tabular-nums font-black text-[#0B2545] bg-slate-50/70">
                       ${fmt(acc.currentBalance)}
@@ -677,7 +1054,7 @@ export const CODBancosView: React.FC = () => {
               })}
               {filteredAccounts.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-xs text-slate-400">
+                  <td colSpan={10} className="py-8 text-center text-xs text-slate-400">
                     No hay cuentas bancarias registradas. Usa "+ Nueva Cuenta Bancaria / Efectivo" para dar de alta la primera.
                   </td>
                 </tr>
@@ -688,14 +1065,19 @@ export const CODBancosView: React.FC = () => {
                 <td colSpan={4} className="py-3.5 px-4 text-right uppercase text-[11px]">
                   Consolidado Activo ({totals.activeCount} de {filteredAccounts.length} cuentas)
                 </td>
-                <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                <td className="py-3.5 px-3 text-right font-mono tabular-nums">
                   ${fmt(totals.initialBalance)}
                 </td>
-                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-emerald-800">
+                <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-800">
                   +${fmt(totals.totalIncomes)}
                 </td>
-                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-rose-800">
+                <td className="py-3.5 px-3 text-right font-mono tabular-nums text-rose-800">
                   −${fmt(totals.totalExpenses)}
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono tabular-nums text-indigo-800">
+                  {totals.netTransfers === 0
+                    ? '$0.00'
+                    : `${totals.netTransfers > 0 ? '+' : '−'}$${fmt(Math.abs(totals.netTransfers))}`}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0B2545] bg-amber-100/70">
                   ${fmt(totals.currentBalance)}
@@ -754,75 +1136,161 @@ export const CODBancosView: React.FC = () => {
           onChange={setLedgerFilter}
           projects={costCenters}
           clients={clients}
-          placeholder="Buscar movimiento, cuenta, obra, S.A..."
+          includeUnassignedProject
+          unassignedProjectLabel="Gasto General / Oficina (Indirectos)"
+          placeholder="Buscar movimiento, contratista, rubro, cuenta, obra, S.A..."
+          extraSlot={
+            <select
+              value={ledgerKindFilter}
+              onChange={(e) =>
+                setLedgerKindFilter(e.target.value as 'ALL' | 'ingreso' | 'egreso' | 'traspaso')
+              }
+              className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+            >
+              <option value="ALL">Todos los movimientos</option>
+              <option value="ingreso">Solo Ingresos (+)</option>
+              <option value="egreso">Solo Egresos (−)</option>
+              <option value="traspaso">Solo Traspasos (⇄)</option>
+            </select>
+          }
         />
 
         <div className="divide-y divide-slate-100">
-          {ledgerMovements.map((mov) => (
-            <div key={`${mov.kind}-${mov.id}`} className="px-5 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                    mov.kind === 'ingreso'
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-rose-50 text-rose-700'
-                  }`}
-                >
-                  {mov.kind === 'ingreso' ? (
-                    <ArrowDownLeft className="w-4 h-4" />
-                  ) : (
-                    <ArrowUpRight className="w-4 h-4" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 truncate">{mov.concept}</div>
-                  <div className="text-[11px] text-slate-500 truncate">
-                    {mov.date} · {mov.accountName} · {mov.companyName} · {mov.extra}
+          {ledgerMovements.map((mov) => {
+            const isTransfer =
+              mov.kind === 'traspaso_salida' || mov.kind === 'traspaso_entrada';
+            return (
+              <div
+                key={`${mov.kind}-${mov.id}`}
+                className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      mov.kind === 'ingreso'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : isTransfer
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {mov.kind === 'ingreso' ? (
+                      <ArrowDownLeft className="w-4 h-4" />
+                    ) : isTransfer ? (
+                      <ArrowLeftRight className="w-4 h-4" />
+                    ) : (
+                      <ArrowUpRight className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-bold text-slate-900 truncate">{mov.concept}</span>
+                      {isTransfer && (
+                        <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                          Traspaso
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {mov.date} · {mov.accountName} · {mov.companyName} · {mov.extra}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <div
-                  className={`text-sm font-mono tabular-nums font-black ${
-                    mov.kind === 'ingreso' ? 'text-emerald-700' : 'text-rose-700'
-                  }`}
-                >
-                  {mov.kind === 'ingreso' ? '+' : '−'}${fmt(mov.amount)}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div
+                    className={`text-sm font-mono tabular-nums font-black ${
+                      mov.kind === 'ingreso'
+                        ? 'text-emerald-700'
+                        : mov.kind === 'traspaso_entrada'
+                        ? 'text-indigo-700'
+                        : mov.kind === 'traspaso_salida'
+                        ? 'text-indigo-900'
+                        : 'text-rose-700'
+                    }`}
+                  >
+                    {mov.kind === 'ingreso' || mov.kind === 'traspaso_entrada'
+                      ? '+'
+                      : mov.kind === 'traspaso_salida' && selectedAccountId === 'ALL'
+                      ? '⇄'
+                      : '−'}
+                    ${fmt(mov.amount)}
+                  </div>
+                  {mov.receiptUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewReceipt({
+                          url: mov.receiptUrl!,
+                          name: mov.receiptName,
+                          title: `Comprobante · ${mov.concept}`,
+                        })
+                      }
+                      title="Ver comprobante adjunto"
+                      className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setViewingMovement({
+                        title:
+                          mov.kind === 'ingreso'
+                            ? 'Movimiento de Ingreso'
+                            : isTransfer
+                            ? 'Traspaso entre Cuentas Propias'
+                            : 'Movimiento de Egreso',
+                        subtitle: mov.concept,
+                        filename: `CDO_Movimiento_${mov.date}`,
+                        fields: [
+                          {
+                            label: 'Tipo',
+                            value:
+                              mov.kind === 'ingreso'
+                                ? 'Ingreso (+)'
+                                : mov.kind === 'traspaso_entrada'
+                                ? 'Traspaso Entrada (+)'
+                                : mov.kind === 'traspaso_salida'
+                                ? 'Traspaso entre Cuentas (⇄)'
+                                : 'Egreso (−)',
+                          },
+                          { label: 'Fecha', value: mov.date },
+                          { label: 'Concepto', value: mov.concept },
+                          { label: 'Cuenta(s)', value: mov.accountName },
+                          { label: 'Empresa S.A.', value: mov.companyName },
+                          { label: 'Detalle / Referencia', value: mov.extra },
+                          {
+                            label: 'Monto',
+                            value: `$${fmt(mov.amount)}`,
+                            highlight: true,
+                          },
+                        ],
+                      })
+                    }
+                    title="Ver detalle del movimiento"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  {mov.transferRecord && isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteTransfer(mov.transferRecord!)}
+                      title="Eliminar traspaso (Solo Admin)"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setViewingMovement({
-                      title: mov.kind === 'ingreso' ? 'Movimiento de Ingreso' : 'Movimiento de Egreso',
-                      subtitle: mov.concept,
-                      filename: `CDO_Movimiento_${mov.date}`,
-                      fields: [
-                        { label: 'Tipo', value: mov.kind === 'ingreso' ? 'Ingreso (+)' : 'Egreso (−)' },
-                        { label: 'Fecha', value: mov.date },
-                        { label: 'Concepto', value: mov.concept },
-                        { label: 'Cuenta Bancaria', value: mov.accountName },
-                        { label: 'Empresa S.A.', value: mov.companyName },
-                        { label: 'Detalle / Referencia', value: mov.extra },
-                        {
-                          label: 'Monto c/IVA',
-                          value: `${mov.kind === 'ingreso' ? '+' : '−'}$${fmt(mov.amount)}`,
-                          highlight: true,
-                        },
-                      ],
-                    })
-                  }
-                  title="Ver detalle del movimiento"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {ledgerMovements.length === 0 && (
             <div className="py-8 text-center text-xs text-slate-400">
-              No hay movimientos en esta cuenta.
+              No hay movimientos con los filtros aplicados.
             </div>
           )}
         </div>
@@ -845,6 +1313,8 @@ export const CODBancosView: React.FC = () => {
             { label: 'Saldo Inicial', value: `$${fmt(viewingAccount.initialBalance)}` },
             { label: 'Total Ingresos (+)', value: `+$${fmt(viewingAccount.totalIncomes)}` },
             { label: 'Total Egresos (−)', value: `-$${fmt(viewingAccount.totalExpenses)}` },
+            { label: 'Traspasos Recibidos (+)', value: `+$${fmt(viewingAccount.totalTransfersIn)}` },
+            { label: 'Traspasos Enviados (−)', value: `-$${fmt(viewingAccount.totalTransfersOut)}` },
             { label: 'Saldo Actual', value: `$${fmt(viewingAccount.currentBalance)}`, highlight: true },
           ]}
           onEdit={() => {
@@ -874,6 +1344,45 @@ export const CODBancosView: React.FC = () => {
         />
       )}
 
+      {previewReceipt && (
+        <ReceiptPreviewModal
+          receiptUrl={previewReceipt.url}
+          receiptName={previewReceipt.name}
+          title={previewReceipt.title}
+          onClose={() => setPreviewReceipt(null)}
+        />
+      )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(confirmDeleteTransfer)}
+        title="Eliminar Traspaso entre Cuentas"
+        description={
+          confirmDeleteTransfer
+            ? `¿Deseas eliminar el traspaso de $${fmt(confirmDeleteTransfer.amount)} (${confirmDeleteTransfer.fromAccountName} → ${confirmDeleteTransfer.toAccountName})? Los saldos de ambas cuentas se revertirán automáticamente.`
+            : ''
+        }
+        secondaryActionLabel={
+          confirmDeleteTransfer && confirmDeleteTransfer.isActive !== false
+            ? 'Desactivar en su lugar'
+            : undefined
+        }
+        onSecondaryAction={
+          confirmDeleteTransfer
+            ? () => {
+                toggleBankTransferActive(confirmDeleteTransfer.id);
+                setConfirmDeleteTransfer(null);
+              }
+            : undefined
+        }
+        onConfirm={() => {
+          if (confirmDeleteTransfer) {
+            deleteBankTransfer(confirmDeleteTransfer.id);
+            setConfirmDeleteTransfer(null);
+          }
+        }}
+        onCancel={() => setConfirmDeleteTransfer(null)}
+      />
+
       {(() => {
         const incCount = confirmDeleteAcc
           ? incomes.filter((i) => i.accountId === confirmDeleteAcc.id).length
@@ -884,11 +1393,17 @@ export const CODBancosView: React.FC = () => {
         const loanCount = confirmDeleteAcc
           ? loansCredits.filter((l) => l.accountId === confirmDeleteAcc.id).length
           : 0;
-        const totalLinked = incCount + expCount + loanCount;
+        const trCount = confirmDeleteAcc
+          ? bankTransfers.filter(
+              (t) => t.fromAccountId === confirmDeleteAcc.id || t.toAccountId === confirmDeleteAcc.id
+            ).length
+          : 0;
+        const totalLinked = incCount + expCount + loanCount + trCount;
         const parts = [
           incCount > 0 ? `${incCount} ingreso(s)` : null,
           expCount > 0 ? `${expCount} egreso(s)` : null,
           loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
+          trCount > 0 ? `${trCount} traspaso(s)` : null,
         ].filter(Boolean);
         const canDeactivateInstead =
           Boolean(confirmDeleteAcc) && totalLinked > 0 && confirmDeleteAcc?.isActive !== false;

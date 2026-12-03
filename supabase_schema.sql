@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS public.cdo_projects (
   client_id TEXT REFERENCES public.cdo_clients(id) ON DELETE SET NULL,
   client_name TEXT,
   company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
+  contract_value NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (contract_value >= 0),
+  estimated_cost_budget NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (estimated_cost_budget >= 0),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -90,6 +92,8 @@ CREATE TABLE IF NOT EXISTS public.cdo_incomes (
   total NUMERIC(14, 2) NOT NULL CHECK (total >= 0),
   account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
   account_name TEXT NOT NULL,
+  receipt_url TEXT,
+  receipt_name TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -125,6 +129,8 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   category TEXT,
   contractor_id TEXT,
   contractor_name TEXT,
+  receipt_url TEXT,
+  receipt_name TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -152,8 +158,34 @@ CREATE TABLE IF NOT EXISTS public.cdo_project_contracts (
   category TEXT NOT NULL DEFAULT 'subcontratos',
   description TEXT NOT NULL,
   contracted_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (contracted_amount >= 0),
+  includes_iva BOOLEAN NOT NULL DEFAULT true,
   retention_pct NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (retention_pct >= 0 AND retention_pct <= 100),
+  retention_released BOOLEAN NOT NULL DEFAULT false,
+  retention_released_at_ms BIGINT,
   notes TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  timestamp_ms BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 7D. TRASPASOS ENTRE CUENTAS PROPIAS (Banco <-> Banco / Banco -> Efectivo Caja Chica)
+-- Mueve liquidez entre cuentas sin inflar Ingresos ni Egresos en el Resumen Consolidado
+CREATE TABLE IF NOT EXISTS public.cdo_bank_transfers (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  from_account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
+  from_account_name TEXT NOT NULL,
+  from_company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
+  from_company_name TEXT NOT NULL,
+  to_account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
+  to_account_name TEXT NOT NULL,
+  to_company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
+  to_company_name TEXT NOT NULL,
+  amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
+  reference TEXT,
+  concept TEXT NOT NULL,
+  created_by_user_id TEXT,
+  created_by_name TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -241,8 +273,18 @@ ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS category TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS contractor_id TEXT REFERENCES public.cdo_contractors(id) ON DELETE SET NULL;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS contractor_name TEXT;
 ALTER TABLE public.cdo_contractors ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS contract_value NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS estimated_cost_budget NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_url TEXT;
+ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_name TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_url TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_name TEXT;
+ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS includes_iva BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_pct NUMERIC(5, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_released BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_released_at_ms BIGINT;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_bank_transfers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 
 -- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA
@@ -263,6 +305,9 @@ CREATE INDEX IF NOT EXISTS idx_cdo_contracts_contractor ON public.cdo_project_co
 CREATE INDEX IF NOT EXISTS idx_cdo_loans_project ON public.cdo_loans_credits(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_loans_client ON public.cdo_loans_credits(client_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_notifications_role ON public.cdo_notifications(target_role);
+CREATE INDEX IF NOT EXISTS idx_cdo_transfers_from ON public.cdo_bank_transfers(from_account_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_transfers_to ON public.cdo_bank_transfers(to_account_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_transfers_date ON public.cdo_bank_transfers(date);
 
 -- ============================================================================
 -- VISTAS EN TIEMPO REAL (SOLO REGISTROS ACTIVOS Y EGRESOS AUTORIZADOS)
@@ -277,7 +322,15 @@ SELECT
   a.initial_balance AS saldo_inicial,
   COALESCE(inc.total_ingresos, 0) AS total_ingresos,
   COALESCE(egr.total_egresos, 0) AS total_egresos,
-  (a.initial_balance + COALESCE(inc.total_ingresos, 0) - COALESCE(egr.total_egresos, 0)) AS saldo_actual
+  COALESCE(tin.total_traspasos_entrada, 0) AS total_traspasos_entrada,
+  COALESCE(tout.total_traspasos_salida, 0) AS total_traspasos_salida,
+  (
+    a.initial_balance
+    + COALESCE(inc.total_ingresos, 0)
+    - COALESCE(egr.total_egresos, 0)
+    + COALESCE(tin.total_traspasos_entrada, 0)
+    - COALESCE(tout.total_traspasos_salida, 0)
+  ) AS saldo_actual
 FROM public.cdo_accounts a
 LEFT JOIN public.cdo_companies c ON c.id = a.company_id
 LEFT JOIN (
@@ -292,6 +345,18 @@ LEFT JOIN (
   WHERE approval_status = 'autorizado' AND is_active = true
   GROUP BY account_id
 ) egr ON egr.account_id = a.id
+LEFT JOIN (
+  SELECT to_account_id AS account_id, SUM(amount) AS total_traspasos_entrada
+  FROM public.cdo_bank_transfers
+  WHERE is_active = true
+  GROUP BY to_account_id
+) tin ON tin.account_id = a.id
+LEFT JOIN (
+  SELECT from_account_id AS account_id, SUM(amount) AS total_traspasos_salida
+  FROM public.cdo_bank_transfers
+  WHERE is_active = true
+  GROUP BY from_account_id
+) tout ON tout.account_id = a.id
 WHERE a.is_active = true;
 
 CREATE OR REPLACE VIEW public.cdo_resumen_sa_view AS
@@ -337,6 +402,7 @@ ALTER TABLE public.cdo_incomes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_contractors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_project_contracts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cdo_bank_transfers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_loans_credits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_notifications ENABLE ROW LEVEL SECURITY;
 
@@ -369,6 +435,9 @@ CREATE POLICY "cdo_contractors_all" ON public.cdo_contractors FOR ALL TO anon, a
 
 DROP POLICY IF EXISTS "cdo_project_contracts_all" ON public.cdo_project_contracts;
 CREATE POLICY "cdo_project_contracts_all" ON public.cdo_project_contracts FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "cdo_bank_transfers_all" ON public.cdo_bank_transfers;
+CREATE POLICY "cdo_bank_transfers_all" ON public.cdo_bank_transfers FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "cdo_loans_credits_all" ON public.cdo_loans_credits;
 CREATE POLICY "cdo_loans_credits_all" ON public.cdo_loans_credits FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
@@ -404,6 +473,7 @@ BEGIN
     'cdo_expenses',
     'cdo_contractors',
     'cdo_project_contracts',
+    'cdo_bank_transfers',
     'cdo_loans_credits',
     'cdo_notifications'
   ] LOOP
@@ -424,6 +494,7 @@ END $$;
 -- Descomenta las siguientes líneas si deseas vaciar todo de inmediato desde SQL:
 -- ============================================================================
 -- DELETE FROM public.cdo_notifications;
+-- DELETE FROM public.cdo_bank_transfers;
 -- DELETE FROM public.cdo_project_contracts;
 -- DELETE FROM public.cdo_loans_credits;
 -- DELETE FROM public.cdo_expenses;

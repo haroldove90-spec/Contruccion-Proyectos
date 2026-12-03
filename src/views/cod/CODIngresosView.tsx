@@ -10,6 +10,10 @@ import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
+  ReceiptAttachmentInput,
+  ReceiptPreviewModal,
+} from '../../components/ReceiptAttachmentControl';
+import {
   PlusCircle,
   CheckCircle2,
   Trash2,
@@ -26,6 +30,8 @@ import {
   FileSpreadsheet,
   FileText,
   Lock,
+  ArrowLeft,
+  Paperclip,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -43,6 +49,10 @@ export const CODIngresosView: React.FC = () => {
     selectedCompanyFilter,
     pendingAction,
     clearPendingAction,
+    returnToProjectId,
+    setReturnToProjectId,
+    setSelectedProjectId,
+    setActiveModule,
     addIncome,
     updateIncome,
     toggleIncomeActive,
@@ -70,11 +80,30 @@ export const CODIngresosView: React.FC = () => {
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [subtotalInput, setSubtotalInput] = useState('');
   const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
+  const [receiptUrl, setReceiptUrl] = useState('');
+  const [receiptName, setReceiptName] = useState('');
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [viewingIncome, setViewingIncome] = useState<CODIncome | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<{
+    url: string;
+    name?: string;
+    title: string;
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CODIncome | null>(null);
+
+  const returnProject = useMemo(
+    () => (returnToProjectId ? costCenters.find((p) => p.id === returnToProjectId) || null : null),
+    [returnToProjectId, costCenters]
+  );
+
+  const handleReturnToProject = () => {
+    if (!returnToProjectId) return;
+    setSelectedProjectId(returnToProjectId);
+    setReturnToProjectId(null);
+    setActiveModule('cdo_proyectos');
+  };
 
   const selectableCompanies = useMemo(
     () => companies.filter((c) => c.isActive !== false || c.id === companyId),
@@ -204,6 +233,8 @@ export const CODIngresosView: React.FC = () => {
     setSubtotalInput('');
     setProjectId('');
     setClientId('');
+    setReceiptUrl('');
+    setReceiptName('');
   };
 
   const handleStartEdit = (row: CODIncome) => {
@@ -216,6 +247,8 @@ export const CODIngresosView: React.FC = () => {
     setClientId(row.clientId || '');
     setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
     setSubtotalInput(String(row.total));
+    setReceiptUrl(row.receiptUrl || '');
+    setReceiptName(row.receiptName || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -253,6 +286,8 @@ export const CODIngresosView: React.FC = () => {
       accountId: resolvedAccountId,
       projectId: projectId || undefined,
       clientId: clientId || undefined,
+      receiptUrl: receiptUrl.trim() || undefined,
+      receiptName: receiptName.trim() || undefined,
     };
 
     const taxTag = isExempt ? 'Sin IVA (0%)' : 'c/IVA';
@@ -372,6 +407,17 @@ export const CODIngresosView: React.FC = () => {
             Captura Monto s/IVA (+16%), c/IVA o Sin IVA (0% / Efectivo), selecciona Cliente, Proyecto, S.A. Facturadora y Cuenta de Depósito
           </p>
         </div>
+
+        {returnProject && (
+          <button
+            type="button"
+            onClick={handleReturnToProject}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer self-start"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-amber-400" />
+            <span>Volver al Expediente de {returnProject.name}</span>
+          </button>
+        )}
       </div>
 
       {/* Registration / Edit Form Card */}
@@ -709,11 +755,31 @@ export const CODIngresosView: React.FC = () => {
           </div>
         </div>
 
+        {/* Digital Receipt Attachment (Feature F) */}
+        <ReceiptAttachmentInput
+          receiptUrl={receiptUrl}
+          receiptName={receiptName}
+          onChange={({ receiptUrl: url, receiptName: name }) => {
+            setReceiptUrl(url);
+            setReceiptName(name);
+          }}
+        />
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           {feedback ? (
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{feedback}</span>
+              {returnProject && (
+                <button
+                  type="button"
+                  onClick={handleReturnToProject}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                >
+                  <ArrowLeft className="w-3 h-3 text-amber-300" />
+                  <span>Volver a {returnProject.name}</span>
+                </button>
+              )}
             </div>
           ) : selectableCompanies.length === 0 || selectableAccounts.length === 0 ? (
             <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
@@ -848,6 +914,22 @@ export const CODIngresosView: React.FC = () => {
                     <td className="py-3 px-3 font-semibold text-slate-800">{row.accountName}</td>
                     <td className="py-3 px-3 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        {row.receiptUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewReceipt({
+                                url: row.receiptUrl!,
+                                name: row.receiptName,
+                                title: `Comprobante · Ingreso #${row.movNumber}`,
+                              })
+                            }
+                            title="Ver comprobante adjunto"
+                            className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setViewingIncome(row)}
@@ -950,6 +1032,15 @@ export const CODIngresosView: React.FC = () => {
           onEdit={() => handleStartEdit(viewingIncome)}
           onToggleActive={() => toggleIncomeActive(viewingIncome.id)}
           onDelete={isAdmin ? () => setConfirmDelete(viewingIncome) : undefined}
+        />
+      )}
+
+      {previewReceipt && (
+        <ReceiptPreviewModal
+          receiptUrl={previewReceipt.url}
+          receiptName={previewReceipt.name}
+          title={previewReceipt.title}
+          onClose={() => setPreviewReceipt(null)}
         />
       )}
 

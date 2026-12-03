@@ -97,6 +97,8 @@ export const DesktopSidebar: React.FC = () => {
     currentUser,
     unreadNotificationsCount,
     pendingApprovalsCount,
+    overdueLoansCount,
+    upcomingLoansCount,
   } = useCOD();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -149,7 +151,14 @@ export const DesktopSidebar: React.FC = () => {
           const Icon = mod.icon;
           const isActive = activeModule === mod.id;
           const isNotif = mod.id === 'cdo_notificaciones';
-          const dynamicBadge = isNotif && notifCount > 0 ? String(notifCount) : mod.badge;
+          const isLoans = mod.id === 'cdo_prestamos';
+          const loanAlertsTotal = overdueLoansCount + upcomingLoansCount;
+          const dynamicBadge =
+            isNotif && notifCount > 0
+              ? String(notifCount)
+              : isLoans && loanAlertsTotal > 0
+              ? `${loanAlertsTotal} venc.`
+              : mod.badge;
 
           return (
             <button
@@ -173,6 +182,13 @@ export const DesktopSidebar: React.FC = () => {
                 {collapsed && isNotif && notifCount > 0 && (
                   <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-600" />
                 )}
+                {collapsed && isLoans && loanAlertsTotal > 0 && (
+                  <span
+                    className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ${
+                      overdueLoansCount > 0 ? 'bg-rose-600' : 'bg-amber-500'
+                    }`}
+                  />
+                )}
               </div>
 
               {!collapsed && (
@@ -184,6 +200,10 @@ export const DesktopSidebar: React.FC = () => {
                         className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 ${
                           isNotif && notifCount > 0
                             ? 'bg-rose-600 text-white'
+                            : isLoans && loanAlertsTotal > 0
+                            ? overdueLoansCount > 0
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-amber-500 text-white'
                             : isActive
                             ? 'bg-amber-400/20 text-amber-300'
                             : 'bg-slate-100 text-slate-500'

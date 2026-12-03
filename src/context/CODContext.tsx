@@ -21,6 +21,8 @@ import {
   dbDeleteContractor,
   dbUpsertProjectContract,
   dbDeleteProjectContract,
+  dbUpsertBankTransfer,
+  dbDeleteBankTransfer,
   dbUpsertLoanCredit,
   dbDeleteLoanCredit,
   dbUpsertNotification,
@@ -71,6 +73,8 @@ export interface CODCostCenter {
   clientId?: string;
   clientName?: string;
   companyId?: string;
+  contractValue?: number;
+  estimatedCostBudget?: number;
   isActive?: boolean;
 }
 
@@ -88,6 +92,8 @@ export interface CODAccountComputed extends CODAccount {
   companyName: string;
   totalIncomes: number;
   totalExpenses: number;
+  totalTransfersIn: number;
+  totalTransfersOut: number;
   currentBalance: number;
 }
 
@@ -114,6 +120,8 @@ export interface CODIncome {
   accountName: string;
   projectId?: string;
   projectName?: string;
+  receiptUrl?: string;
+  receiptName?: string;
   isActive?: boolean;
   timestamp: number;
 }
@@ -157,7 +165,10 @@ export interface CODProjectContract {
   category: ExpenseCategory;
   description: string;
   contractedAmount: number;
+  includesIva?: boolean;
   retentionPct?: number;
+  retentionReleased?: boolean;
+  retentionReleasedAt?: number;
   notes?: string;
   isActive?: boolean;
   timestamp: number;
@@ -169,8 +180,38 @@ export interface AddCODProjectContractInput {
   category: ExpenseCategory;
   description: string;
   contractedAmount: number;
+  includesIva?: boolean;
   retentionPct?: number;
   notes?: string;
+}
+
+export interface CODBankTransfer {
+  id: string;
+  date: string;
+  fromAccountId: string;
+  fromAccountName: string;
+  fromCompanyId: string;
+  fromCompanyName: string;
+  toAccountId: string;
+  toAccountName: string;
+  toCompanyId: string;
+  toCompanyName: string;
+  amount: number;
+  reference?: string;
+  concept: string;
+  createdByUserId?: string;
+  createdByName?: string;
+  isActive?: boolean;
+  timestamp: number;
+}
+
+export interface AddCODBankTransferInput {
+  date: string;
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  concept: string;
+  reference?: string;
 }
 
 export interface CODExpense {
@@ -202,6 +243,8 @@ export interface CODExpense {
   reviewedByName?: string;
   reviewedAt?: number;
   rejectionReason?: string;
+  receiptUrl?: string;
+  receiptName?: string;
   isActive?: boolean;
   timestamp: number;
 }
@@ -311,14 +354,23 @@ export interface AddCODIncomeInput {
   accountId: string;
   projectId?: string;
   clientId?: string;
+  receiptUrl?: string;
+  receiptName?: string;
 }
 
 export type CDOPendingAction =
-  | { type: 'new_income'; projectId: string }
-  | { type: 'new_expense'; projectId: string; contractorId?: string; category?: ExpenseCategory }
-  | { type: 'edit_income'; recordId: string }
-  | { type: 'edit_expense'; recordId: string }
-  | { type: 'edit_loan'; recordId: string }
+  | { type: 'new_income'; projectId: string; returnToProjectId?: string }
+  | {
+      type: 'new_expense';
+      projectId: string;
+      contractorId?: string;
+      category?: ExpenseCategory;
+      returnToProjectId?: string;
+    }
+  | { type: 'edit_income'; recordId: string; returnToProjectId?: string }
+  | { type: 'edit_expense'; recordId: string; returnToProjectId?: string }
+  | { type: 'edit_loan'; recordId: string; returnToProjectId?: string }
+  | { type: 'filter_expenses'; projectId: string }
   | {
       type: 'open_catalog_tab';
       tab: 'clientes' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos' | 'contratistas';
@@ -342,6 +394,8 @@ export interface AddCODExpenseInput {
   cardLast4?: string;
   dueDate?: string;
   linkedLoanId?: string;
+  receiptUrl?: string;
+  receiptName?: string;
 }
 
 export interface AddCDOLoanCreditInput {
@@ -404,6 +458,7 @@ interface CODContextType {
   clients: CODClient[];
   contractors: CODContractor[];
   projectContracts: CODProjectContract[];
+  bankTransfers: CODBankTransfer[];
   costCenters: CODCostCenter[];
   accounts: CODAccountComputed[];
   concepts: CODConceptItem[];
@@ -413,11 +468,15 @@ interface CODContextType {
   notifications: CDONotification[];
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
+  overdueLoansCount: number;
+  upcomingLoansCount: number;
   activeModule: string;
   setActiveModule: (mod: string) => void;
   pendingAction: CDOPendingAction | null;
   setPendingAction: (action: CDOPendingAction | null) => void;
   clearPendingAction: () => void;
+  returnToProjectId: string | null;
+  setReturnToProjectId: (id: string | null) => void;
   selectedCompanyFilter: string;
   setSelectedCompanyFilter: (id: string) => void;
   selectedProjectId: string | null;
@@ -473,7 +532,13 @@ interface CODContextType {
   deleteClient: (id: string) => void;
 
   // Projects / Obras (Cost Centers) CRUD
-  addCostCenter: (name: string, companyId?: string, clientId?: string) => CODCostCenter;
+  addCostCenter: (
+    name: string,
+    companyId?: string,
+    clientId?: string,
+    contractValue?: number,
+    estimatedCostBudget?: number
+  ) => CODCostCenter;
   updateCostCenter: (id: string, data: Partial<Omit<CODCostCenter, 'id'>>) => void;
   toggleCostCenterActive: (id: string) => void;
   deleteCostCenter: (id: string) => void;
@@ -484,6 +549,11 @@ interface CODContextType {
   updateAccountInitialBalance: (accountId: string, newInitialBalance: number) => void;
   toggleAccountActive: (id: string) => void;
   deleteAccount: (id: string) => boolean;
+
+  // Bank Transfers (Traspasos entre Cuentas Propias) CRUD
+  addBankTransfer: (input: AddCODBankTransferInput) => CODBankTransfer | null;
+  toggleBankTransferActive: (id: string) => void;
+  deleteBankTransfer: (id: string) => void;
 
   // Concepts CRUD
   addConcept: (name: string, kind: 'ingreso' | 'egreso') => CODConceptItem;
@@ -497,10 +567,11 @@ interface CODContextType {
   toggleContractorActive: (id: string) => void;
   deleteContractor: (id: string) => void;
 
-  // Project Contracts (Por Pagar / Saldos por Contratista) CRUD
+  // Project Contracts (Por Pagar / Saldos por Contratista + Retenciones) CRUD
   addProjectContract: (input: AddCODProjectContractInput) => CODProjectContract;
   updateProjectContract: (id: string, data: Partial<Omit<CODProjectContract, 'id'>>) => void;
   toggleProjectContractActive: (id: string) => void;
+  toggleProjectContractRetentionReleased: (id: string) => void;
   deleteProjectContract: (id: string) => void;
 
   // Client Data Reset / Start from Zero (Supabase + Browser Cache)
@@ -518,6 +589,7 @@ const STORAGE_KEYS = {
   clients: 'pc_cdo_v3_clients',
   contractors: 'pc_cdo_v3_contractors',
   projectContracts: 'pc_cdo_v3_project_contracts',
+  bankTransfers: 'pc_cdo_v3_bank_transfers',
   costCenters: 'pc_cdo_v3_obras',
   accounts: 'pc_cdo_v3_accounts',
   concepts: 'pc_cdo_v3_concepts',
@@ -627,6 +699,7 @@ const computeTaxBreakdown = (
 export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeModule, setActiveModuleState] = useState<string>(() => readInitialCdoModule());
   const [pendingAction, setPendingAction] = useState<CDOPendingAction | null>(null);
+  const [returnToProjectId, setReturnToProjectId] = useState<string | null>(null);
 
   const setActiveModule = useCallback((mod: string) => {
     const next = VALID_CDO_MODULES.has(mod) ? mod : 'cdo_resumen';
@@ -725,6 +798,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [rawProjectContracts, setRawProjectContracts] = useState<CODProjectContract[]>(() =>
     loadCODStored(STORAGE_KEYS.projectContracts, [])
   );
+  const [rawBankTransfers, setRawBankTransfers] = useState<CODBankTransfer[]>(() =>
+    loadCODStored(STORAGE_KEYS.bankTransfers, [])
+  );
   const [rawCostCenters, setRawCostCenters] = useState<CODCostCenter[]>(() =>
     loadCODStored(STORAGE_KEYS.costCenters, [])
   );
@@ -800,6 +876,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (remote.contractsLoaded) {
       setRawProjectContracts(remote.projectContracts);
+    }
+    if (remote.transfersLoaded) {
+      setRawBankTransfers(remote.bankTransfers);
     }
     setLastRemoteSyncAt(Date.now());
   }, []);
@@ -987,6 +1066,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.projectContracts, JSON.stringify(rawProjectContracts));
   }, [rawProjectContracts]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.bankTransfers, JSON.stringify(rawBankTransfers));
+  }, [rawBankTransfers]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.costCenters, JSON.stringify(rawCostCenters));
@@ -1362,7 +1445,26 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [rawLoans, companies, baseAccounts, costCenters, clients]);
 
-  // Real-time automatic bank & cash balance computation: Saldo Inicial + Ingresos Activos - Egresos Autorizados Activos
+  const bankTransfers = useMemo<CODBankTransfer[]>(() => {
+    return rawBankTransfers.map((tr) => {
+      const fromAcc = baseAccounts.find((a) => a.id === tr.fromAccountId);
+      const toAcc = baseAccounts.find((a) => a.id === tr.toAccountId);
+      const fromCo = companies.find((c) => c.id === (fromAcc?.companyId || tr.fromCompanyId));
+      const toCo = companies.find((c) => c.id === (toAcc?.companyId || tr.toCompanyId));
+      return {
+        ...tr,
+        fromAccountName: fromAcc?.name || tr.fromAccountName,
+        fromCompanyId: fromCo?.id || tr.fromCompanyId,
+        fromCompanyName: fromCo?.name || tr.fromCompanyName,
+        toAccountName: toAcc?.name || tr.toAccountName,
+        toCompanyId: toCo?.id || tr.toCompanyId,
+        toCompanyName: toCo?.name || tr.toCompanyName,
+      };
+    });
+  }, [rawBankTransfers, baseAccounts, companies]);
+
+  // Real-time automatic bank & cash balance computation:
+  // Saldo Inicial + Ingresos Activos - Egresos Autorizados Activos + Traspasos Entrantes - Traspasos Salientes
   const accounts = useMemo<CODAccountComputed[]>(() => {
     return baseAccounts.map((acc) => {
       const companyName = companies.find((c) => c.id === acc.companyId)?.name || acc.companyId;
@@ -1381,17 +1483,47 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           )
           .reduce((sum, exp) => sum + exp.total, 0)
       );
-      const currentBalance = round2(acc.initialBalance + totalIncomes - totalExpenses);
+      const totalTransfersIn = round2(
+        bankTransfers
+          .filter((tr) => tr.isActive !== false && tr.toAccountId === acc.id)
+          .reduce((sum, tr) => sum + tr.amount, 0)
+      );
+      const totalTransfersOut = round2(
+        bankTransfers
+          .filter((tr) => tr.isActive !== false && tr.fromAccountId === acc.id)
+          .reduce((sum, tr) => sum + tr.amount, 0)
+      );
+      const currentBalance = round2(
+        acc.initialBalance + totalIncomes - totalExpenses + totalTransfersIn - totalTransfersOut
+      );
 
       return {
         ...acc,
         companyName,
         totalIncomes,
         totalExpenses,
+        totalTransfersIn,
+        totalTransfersOut,
         currentBalance,
       };
     });
-  }, [baseAccounts, companies, incomes, expenses]);
+  }, [baseAccounts, companies, incomes, expenses, bankTransfers]);
+
+  const { overdueLoansCount, upcomingLoansCount } = useMemo(() => {
+    const todayIso = new Date().toISOString().split('T')[0];
+    const in7Days = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    let overdue = 0;
+    let upcoming = 0;
+    loansCredits.forEach((l) => {
+      if (l.isActive === false || l.status !== 'activo' || l.remainingAmount <= 0 || !l.dueDate) return;
+      if (l.dueDate < todayIso) {
+        overdue += 1;
+      } else if (l.dueDate <= in7Days) {
+        upcoming += 1;
+      }
+    });
+    return { overdueLoansCount: overdue, upcomingLoansCount: upcoming };
+  }, [loansCredits]);
 
   const unreadNotificationsCount = useMemo(() => {
     if (!currentUser) return 0;
@@ -1444,6 +1576,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accountName: account?.name || input.accountId,
       projectId: project?.id,
       projectName: project?.name,
+      receiptUrl: input.receiptUrl?.trim() || undefined,
+      receiptName: input.receiptName?.trim() || undefined,
       isActive: true,
       timestamp: Date.now(),
     };
@@ -1507,6 +1641,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subtotal,
       iva,
       total,
+      receiptUrl:
+        input.receiptUrl !== undefined ? input.receiptUrl.trim() || undefined : existing.receiptUrl,
+      receiptName:
+        input.receiptName !== undefined
+          ? input.receiptName.trim() || undefined
+          : existing.receiptName,
     };
 
     setRawIncomes((prev) => {
@@ -1694,6 +1834,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reviewedByUserId: isAdmin ? currentUser?.id : undefined,
       reviewedByName: isAdmin ? currentUser?.fullName : undefined,
       reviewedAt: isAdmin ? now : undefined,
+      receiptUrl: input.receiptUrl?.trim() || undefined,
+      receiptName: input.receiptName?.trim() || undefined,
       isActive: true,
       timestamp: now,
     };
@@ -2031,6 +2173,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       contractorId: contractor?.id,
       contractorName: contractor?.name,
       linkedLoanId: nextLinkedLoanId,
+      receiptUrl:
+        input.receiptUrl !== undefined ? input.receiptUrl.trim() || undefined : existing.receiptUrl,
+      receiptName:
+        input.receiptName !== undefined
+          ? input.receiptName.trim() || undefined
+          : existing.receiptName,
       ...(isResubmitting
         ? {
             approvalStatus: 'pendiente' as ExpenseApprovalStatus,
@@ -3056,15 +3204,31 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // COST CENTERS (PROJECTS / OBRAS) CRUD
-  const addCostCenter = (name: string, companyId?: string, clientId?: string): CODCostCenter => {
+  const addCostCenter = (
+    name: string,
+    companyId?: string,
+    clientId?: string,
+    contractValue?: number,
+    estimatedCostBudget?: number
+  ): CODCostCenter => {
     const cli = clientId ? clients.find((c) => c.id === clientId) : undefined;
     const cleanCompanyId = companyId?.trim() || undefined;
+    const safeContractVal =
+      contractValue !== undefined && Number.isFinite(contractValue)
+        ? round2(Math.max(0, contractValue))
+        : 0;
+    const safeCostBudget =
+      estimatedCostBudget !== undefined && Number.isFinite(estimatedCostBudget)
+        ? round2(Math.max(0, estimatedCostBudget))
+        : 0;
     const newObra: CODCostCenter = {
       id: makeId('obra'),
       name: name.trim(),
       companyId: cleanCompanyId,
       clientId: cli?.id,
       clientName: cli?.name,
+      contractValue: safeContractVal,
+      estimatedCostBudget: safeCostBudget,
       isActive: true,
     };
     setRawCostCenters((prev) => {
@@ -3102,6 +3266,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       companyId:
         data.companyId !== undefined ? data.companyId?.trim() || undefined : existing.companyId,
       clientName: data.clientId !== undefined ? cli?.name : existing.clientName,
+      contractValue:
+        data.contractValue !== undefined
+          ? round2(Math.max(0, data.contractValue))
+          : existing.contractValue,
+      estimatedCostBudget:
+        data.estimatedCostBudget !== undefined
+          ? round2(Math.max(0, data.estimatedCostBudget))
+          : existing.estimatedCostBudget,
     };
     setRawCostCenters((prev) => {
       const next = prev.map((o) => (o.id === id ? updated : o));
@@ -3134,6 +3306,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRawCostCenters((prev) => {
       const next = prev.filter((o) => o.id !== id);
       writeCacheSync(STORAGE_KEYS.costCenters, next);
+      return next;
+    });
+    // Mirror Supabase ON DELETE CASCADE locally so no orphan contractor agreements remain in state/cache
+    setRawProjectContracts((prev) => {
+      const next = prev.filter((pc) => pc.projectId !== id);
+      writeCacheSync(STORAGE_KEYS.projectContracts, next);
       return next;
     });
     persistToSupabase(dbDeleteProject(id), 'Error al eliminar proyecto en Supabase');
@@ -3253,6 +3431,104 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
     return true;
+  };
+
+  // BANK TRANSFERS (TRASPASOS ENTRE CUENTAS PROPIAS) CRUD
+  const addBankTransfer = (input: AddCODBankTransferInput): CODBankTransfer | null => {
+    const fromAcc = baseAccounts.find((a) => a.id === input.fromAccountId);
+    const toAcc = baseAccounts.find((a) => a.id === input.toAccountId);
+    const amount = round2(Math.max(0, input.amount));
+    if (!fromAcc || !toAcc || fromAcc.id === toAcc.id || amount <= 0) return null;
+
+    const fromCo = companies.find((c) => c.id === fromAcc.companyId);
+    const toCo = companies.find((c) => c.id === toAcc.companyId);
+    const now = Date.now();
+    const record: CODBankTransfer = {
+      id: makeId('trf'),
+      date: input.date,
+      fromAccountId: fromAcc.id,
+      fromAccountName: fromAcc.name,
+      fromCompanyId: fromAcc.companyId,
+      fromCompanyName: fromCo?.name || fromAcc.companyId,
+      toAccountId: toAcc.id,
+      toAccountName: toAcc.name,
+      toCompanyId: toAcc.companyId,
+      toCompanyName: toCo?.name || toAcc.companyId,
+      amount,
+      concept: input.concept.trim() || `Traspaso ${fromAcc.name} → ${toAcc.name}`,
+      reference: input.reference?.trim() || undefined,
+      createdByUserId: currentUser?.id,
+      createdByName: currentUser?.fullName || 'Usuario',
+      isActive: true,
+      timestamp: now,
+    };
+
+    setRawBankTransfers((prev) => {
+      const next = [record, ...prev];
+      writeCacheSync(STORAGE_KEYS.bankTransfers, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertBankTransfer(record),
+      'Error al guardar traspaso en Supabase',
+      () => {
+        setRawBankTransfers((prev) => {
+          const next = prev.filter((t) => t.id !== record.id);
+          writeCacheSync(STORAGE_KEYS.bankTransfers, next);
+          return next;
+        });
+      }
+    );
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'cuenta',
+      title: 'Traspaso entre cuentas registrado',
+      detail: `$${amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} de ${fromAcc.name} → ${toAcc.name} (Sin afectar Ingresos/Egresos)`,
+      timestamp: now,
+    });
+    return record;
+  };
+
+  const toggleBankTransferActive = (id: string) => {
+    const existing = rawBankTransfers.find((t) => t.id === id);
+    if (!existing) return;
+    const updated: CODBankTransfer = { ...existing, isActive: existing.isActive === false };
+    setRawBankTransfers((prev) => {
+      const next = prev.map((t) => (t.id === id ? updated : t));
+      writeCacheSync(STORAGE_KEYS.bankTransfers, next);
+      return next;
+    });
+    persistToSupabase(dbUpsertBankTransfer(updated), 'Error al actualizar estado de traspaso en Supabase');
+  };
+
+  const deleteBankTransfer = (id: string) => {
+    if (currentUser?.role !== 'admin') {
+      setLastSync({
+        id: makeId('sync-err'),
+        kind: 'cuenta',
+        title: 'Acción restringida al Admin',
+        detail: 'Solo un usuario Admin puede eliminar traspasos bancarios permanentemente.',
+        isError: true,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+    const existing = rawBankTransfers.find((t) => t.id === id);
+    setRawBankTransfers((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      writeCacheSync(STORAGE_KEYS.bankTransfers, next);
+      return next;
+    });
+    persistToSupabase(dbDeleteBankTransfer(id), 'Error al eliminar traspaso en Supabase');
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'cuenta',
+        title: 'Traspaso eliminado de Supabase',
+        detail: `${existing.fromAccountName} → ${existing.toAccountName} borrado definitivamente`,
+        timestamp: Date.now(),
+      });
+    }
   };
 
   // CONCEPTS CRUD
@@ -3396,6 +3672,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.contractors, next);
       return next;
     });
+    // Mirror Supabase ON DELETE CASCADE locally so no orphan agreements remain
+    setRawProjectContracts((prev) => {
+      const next = prev.filter((pc) => pc.contractorId !== id);
+      writeCacheSync(STORAGE_KEYS.projectContracts, next);
+      return next;
+    });
     persistToSupabase(dbDeleteContractor(id), 'Error al eliminar contratista en Supabase');
     if (existing) {
       setLastSync({
@@ -3408,7 +3690,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // PROJECT CONTRACTS (CONTRACTOR AGREEMENTS / SALDOS POR PAGAR) CRUD
+  // PROJECT CONTRACTS (CONTRACTOR AGREEMENTS / SALDOS POR PAGAR + RETENCIONES) CRUD
   const addProjectContract = (input: AddCODProjectContractInput): CODProjectContract => {
     const proj = costCenters.find((p) => p.id === input.projectId);
     const contractor = contractors.find((ct) => ct.id === input.contractorId);
@@ -3422,7 +3704,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       category: input.category || 'subcontratos',
       description: input.description.trim(),
       contractedAmount: round2(Math.max(0, input.contractedAmount)),
-      retentionPct: round2(Math.max(0, input.retentionPct ?? 0)),
+      includesIva: input.includesIva !== false,
+      retentionPct: round2(Math.min(100, Math.max(0, input.retentionPct ?? 0))),
+      retentionReleased: false,
       notes: input.notes?.trim() || undefined,
       isActive: true,
       timestamp: now,
@@ -3471,9 +3755,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         data.contractedAmount !== undefined
           ? round2(Math.max(0, data.contractedAmount))
           : existing.contractedAmount,
+      includesIva:
+        data.includesIva !== undefined ? data.includesIva : existing.includesIva !== false,
       retentionPct:
         data.retentionPct !== undefined
-          ? round2(Math.max(0, data.retentionPct))
+          ? round2(Math.min(100, Math.max(0, data.retentionPct)))
           : existing.retentionPct,
       notes: data.notes !== undefined ? data.notes.trim() || undefined : existing.notes,
     };
@@ -3503,6 +3789,37 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
+  const toggleProjectContractRetentionReleased = (id: string) => {
+    const existing = rawProjectContracts.find((c) => c.id === id);
+    if (!existing) return;
+    const nextReleased = !existing.retentionReleased;
+    const updated: CODProjectContract = {
+      ...existing,
+      retentionReleased: nextReleased,
+      retentionReleasedAt: nextReleased ? Date.now() : undefined,
+    };
+    setRawProjectContracts((prev) => {
+      const next = prev.map((c) => (c.id === id ? updated : c));
+      writeCacheSync(STORAGE_KEYS.projectContracts, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertProjectContract(updated),
+      'Error al actualizar liberación de fondo de garantía en Supabase'
+    );
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'catalogo',
+      title: nextReleased
+        ? `Fondo de garantía liberado · ${existing.contractorName}`
+        : `Retención reactivada · ${existing.contractorName}`,
+      detail: nextReleased
+        ? 'El saldo retenido ya forma parte del monto exigible para liquidar al contratista.'
+        : 'El porcentaje de garantía vuelve a quedar retenido.',
+      timestamp: Date.now(),
+    });
+  };
+
   const deleteProjectContract = (id: string) => {
     const existing = rawProjectContracts.find((c) => c.id === id);
     setRawProjectContracts((prev) => {
@@ -3525,7 +3842,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // RESET / START FROM ZERO (Admin-only, awaits Supabase + purges localStorage data keys)
+  // RESET / START FROM ZERO (Admin-only, awaits Supabase + purges localStorage data keys synchronously)
   const clearMovementsToZero = async (): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (currentUser?.role !== 'admin') {
       return { ok: false, error: 'Solo el usuario Admin puede reiniciar movimientos.' };
@@ -3536,14 +3853,24 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRawExpenses([]);
       setRawLoans([]);
       setRawProjectContracts([]);
+      setRawBankTransfers([]);
       setNotifications([]);
-      setBaseAccounts((prev) => prev.map((a) => ({ ...a, initialBalance: 0 })));
+      setBaseAccounts((prev) => {
+        const next = prev.map((a) => ({ ...a, initialBalance: 0 }));
+        writeCacheSync(STORAGE_KEYS.accounts, next);
+        return next;
+      });
+      writeCacheSync(STORAGE_KEYS.incomes, []);
+      writeCacheSync(STORAGE_KEYS.expenses, []);
+      writeCacheSync(STORAGE_KEYS.loans, []);
       writeCacheSync(STORAGE_KEYS.projectContracts, []);
+      writeCacheSync(STORAGE_KEYS.bankTransfers, []);
+      writeCacheSync(STORAGE_KEYS.notifications, []);
       setLastSync({
         id: makeId('sync'),
         kind: 'catalogo',
         title: 'Movimientos y saldos en $0.00 en Supabase',
-        detail: 'Catálogos conservados; listo para registrar operación real',
+        detail: 'Catálogos conservados; caché local limpiada al instante',
         timestamp: Date.now(),
       });
       return { ok: true };
@@ -3571,6 +3898,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClients([]);
       setContractors([]);
       setRawProjectContracts([]);
+      setRawBankTransfers([]);
       setRawCostCenters([]);
       setBaseAccounts([]);
       setConcepts([]);
@@ -3585,6 +3913,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           STORAGE_KEYS.clients,
           STORAGE_KEYS.contractors,
           STORAGE_KEYS.projectContracts,
+          STORAGE_KEYS.bankTransfers,
           STORAGE_KEYS.costCenters,
           STORAGE_KEYS.accounts,
           STORAGE_KEYS.concepts,
@@ -3634,6 +3963,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clients,
         contractors,
         projectContracts,
+        bankTransfers,
         costCenters,
         accounts,
         concepts,
@@ -3643,11 +3973,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notifications,
         unreadNotificationsCount,
         pendingApprovalsCount,
+        overdueLoansCount,
+        upcomingLoansCount,
         activeModule,
         setActiveModule,
         pendingAction,
         setPendingAction,
         clearPendingAction: () => setPendingAction(null),
+        returnToProjectId,
+        setReturnToProjectId,
         selectedCompanyFilter,
         setSelectedCompanyFilter,
         selectedProjectId,
@@ -3694,6 +4028,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAccountInitialBalance,
         toggleAccountActive,
         deleteAccount,
+        addBankTransfer,
+        toggleBankTransferActive,
+        deleteBankTransfer,
         addConcept,
         updateConcept,
         toggleConceptActive,
@@ -3705,6 +4042,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addProjectContract,
         updateProjectContract,
         toggleProjectContractActive,
+        toggleProjectContractRetentionReleased,
         deleteProjectContract,
         clearMovementsToZero,
         clearAllToZero,

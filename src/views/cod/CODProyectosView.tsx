@@ -10,6 +10,7 @@ import {
 } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { ReceiptPreviewModal } from '../../components/ReceiptAttachmentControl';
 import {
   exportTableToExcel,
   exportTableToPDF,
@@ -46,6 +47,10 @@ import {
   Filter,
   RotateCcw,
   Tag,
+  Paperclip,
+  ShieldCheck,
+  Unlock,
+  Lock,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -89,6 +94,7 @@ export const CODProyectosView: React.FC = () => {
     selectedCompanyFilter,
     selectedProjectId,
     setSelectedProjectId,
+    setReturnToProjectId,
     setActiveModule,
     setPendingAction,
     addCostCenter,
@@ -109,6 +115,7 @@ export const CODProyectosView: React.FC = () => {
     addProjectContract,
     updateProjectContract,
     toggleProjectContractActive,
+    toggleProjectContractRetentionReleased,
     deleteProjectContract,
   } = useCOD();
 
@@ -122,22 +129,33 @@ export const CODProyectosView: React.FC = () => {
   const [newProjName, setNewProjName] = useState('');
   const [newProjClientId, setNewProjClientId] = useState('');
   const [newProjCompanyId, setNewProjCompanyId] = useState('');
+  const [newProjContractValue, setNewProjContractValue] = useState('');
+  const [newProjCostBudget, setNewProjCostBudget] = useState('');
 
   // Individual project view state
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>('movimientos');
+  const [dossierCompanyFilter, setDossierCompanyFilter] = useState<string>('ALL');
   const [movSearch, setMovSearch] = useState('');
   const [movMonth, setMovMonth] = useState('');
   const [movStatusFilter, setMovStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [expCategoryFilter, setExpCategoryFilter] = useState<'ALL' | 'UNASSIGNED' | ExpenseCategory>('ALL');
   const [expContractorFilter, setExpContractorFilter] = useState<'ALL' | 'NONE' | string>('ALL');
   const [isEditingHeader, setIsEditingHeader] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', clientId: '', companyId: '' });
+  const [editForm, setEditForm] = useState({
+    name: '',
+    clientId: '',
+    companyId: '',
+    contractValue: '',
+    estimatedCostBudget: '',
+  });
 
   // Project contractor contract form state
   const [contractContractorId, setContractContractorId] = useState('');
   const [contractCategory, setContractCategory] = useState<ExpenseCategory>('subcontratos');
   const [contractDesc, setContractDesc] = useState('');
   const [contractAmount, setContractAmount] = useState('');
+  const [contractIncludesIva, setContractIncludesIva] = useState(true);
+  const [contractRetentionPct, setContractRetentionPct] = useState('0');
   const [contractNotes, setContractNotes] = useState('');
   const [showQuickContractor, setShowQuickContractor] = useState(false);
   const [quickContractorName, setQuickContractorName] = useState('');
@@ -147,21 +165,31 @@ export const CODProyectosView: React.FC = () => {
     description: string;
     category: ExpenseCategory;
     contractedAmount: string;
+    includesIva: boolean;
+    retentionPct: string;
     notes: string;
   }>({
     description: '',
     category: 'subcontratos',
     contractedAmount: '0',
+    includesIva: true,
+    retentionPct: '0',
     notes: '',
   });
 
   // Modals
   const [detailModal, setDetailModal] = useState<DetailModalData | null>(null);
   const [deleteModal, setDeleteModal] = useState<DeleteConfirmData | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<{
+    url: string;
+    name?: string;
+    title?: string;
+  } | null>(null);
 
   useEffect(() => {
     setExpCategoryFilter('ALL');
     setExpContractorFilter('ALL');
+    setDossierCompanyFilter('ALL');
     setEditingContractId(null);
     setShowQuickContractor(false);
   }, [selectedProjectId]);
@@ -208,29 +236,53 @@ export const CODProyectosView: React.FC = () => {
         (s, i) => s + (taxMode === 'con_iva' ? i.total : i.subtotal),
         0
       );
+      const totalIngresosReal = activeIncomes.reduce((s, i) => s + i.total, 0);
       const totalEgresos = authExpenses.reduce(
         (s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal),
         0
       );
+      const totalEgresosReal = authExpenses.reduce((s, e) => s + e.total, 0);
       const flujoNeto = totalIngresos - totalEgresos;
       const deudaPrestamos = activeLoans.reduce((s, l) => s + l.remainingAmount, 0);
 
-      // Compute total pending balance owed to contractors for this project
-      const contractedByContractor = new Map<string, number>();
+      const contractValue = proj.contractValue || 0;
+      const estimatedCostBudget = proj.estimatedCostBudget || 0;
+      const porCobrarCliente =
+        contractValue > 0 ? Math.max(0, contractValue - totalIngresosReal) : 0;
+
+      // Compute total pending balance owed to contractors using each contract's real IVA basis & retention
+      const byContractor = new Map<
+        string,
+        { contracted: number; retainedHeld: number; usesSubtotalOnly: boolean }
+      >();
       projContracts
         .filter((pc) => pc.isActive !== false)
         .forEach((pc) => {
-          contractedByContractor.set(
-            pc.contractorId,
-            (contractedByContractor.get(pc.contractorId) || 0) + pc.contractedAmount
-          );
+          const prev = byContractor.get(pc.contractorId) || {
+            contracted: 0,
+            retainedHeld: 0,
+            usesSubtotalOnly: pc.includesIva === false,
+          };
+          const retAmt =
+            !pc.retentionReleased && (pc.retentionPct || 0) > 0
+              ? (pc.contractedAmount * (pc.retentionPct || 0)) / 100
+              : 0;
+          byContractor.set(pc.contractorId, {
+            contracted: prev.contracted + pc.contractedAmount,
+            retainedHeld: prev.retainedHeld + retAmt,
+            usesSubtotalOnly: prev.usesSubtotalOnly && pc.includesIva === false,
+          });
         });
+
       let porPagarContratistas = 0;
-      contractedByContractor.forEach((contractedAmt, ctrId) => {
+      let totalRetenidoContratistas = 0;
+      byContractor.forEach((info, ctrId) => {
         const paidAmt = authExpenses
           .filter((e) => e.contractorId === ctrId)
-          .reduce((s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal), 0);
-        porPagarContratistas += Math.max(0, contractedAmt - paidAmt);
+          .reduce((s, e) => s + (info.usesSubtotalOnly ? e.subtotal : e.total), 0);
+        const netExigible = Math.max(0, info.contracted - info.retainedHeld);
+        porPagarContratistas += Math.max(0, netExigible - paidAmt);
+        totalRetenidoContratistas += info.retainedHeld;
       });
 
       const totalMovsCount = projIncomes.length + projExpenses.length + projLoans.length;
@@ -249,10 +301,16 @@ export const CODProyectosView: React.FC = () => {
         pendingExpensesCount: pendingExpenses.length,
         activeLoansCount: activeLoans.length,
         totalIngresos,
+        totalIngresosReal,
         totalEgresos,
+        totalEgresosReal,
         flujoNeto,
         deudaPrestamos,
         porPagarContratistas,
+        totalRetenidoContratistas,
+        contractValue,
+        estimatedCostBudget,
+        porCobrarCliente,
         totalMovsCount,
       };
     });
@@ -290,11 +348,13 @@ export const CODProyectosView: React.FC = () => {
     const incCount = incomes.filter((i) => i.projectId === proj.id).length;
     const expCount = expenses.filter((e) => e.projectId === proj.id).length;
     const loanCount = loansCredits.filter((l) => l.projectId === proj.id).length;
-    const totalLinked = incCount + expCount + loanCount;
+    const contractCount = projectContracts.filter((pc) => pc.projectId === proj.id).length;
+    const totalLinked = incCount + expCount + loanCount + contractCount;
 
     const parts = [
       incCount > 0 ? `${incCount} ingreso(s)` : null,
       expCount > 0 ? `${expCount} egreso(s)` : null,
+      contractCount > 0 ? `${contractCount} contrato(s) con contratistas` : null,
       loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
     ].filter(Boolean);
 
@@ -305,7 +365,7 @@ export const CODProyectosView: React.FC = () => {
       description: `Esta acción eliminará permanentemente el proyecto del catálogo en Supabase.`,
       warningNotice:
         totalLinked > 0
-          ? `ATENCIÓN: Este proyecto tiene ${parts.join(', ')} registrados. Si lo borras, esos movimientos y los saldos bancarios NO se eliminarán ni se descuadrarán y conservarán el nombre histórico del proyecto, pero se perderá el enlace al expediente. Te recomendamos DESACTIVAR el proyecto en lugar de borrarlo.`
+          ? `ATENCIÓN: Este proyecto tiene ${parts.join(', ')} registrados. Si lo borras, los contratos de obra vinculados también se eliminarán en cascada, mientras que los movimientos históricos y saldos bancarios NO se descuadrarán pero perderán el enlace al expediente. Te recomendamos DESACTIVAR el proyecto en lugar de borrarlo.`
           : undefined,
       secondaryActionLabel:
         totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
@@ -329,20 +389,27 @@ export const CODProyectosView: React.FC = () => {
   const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProjName.trim()) return;
+    const parsedSale = parseFloat(newProjContractValue);
+    const parsedBudget = parseFloat(newProjCostBudget);
     const created = addCostCenter(
       newProjName.trim(),
       newProjCompanyId || undefined,
-      newProjClientId || undefined
+      newProjClientId || undefined,
+      Number.isFinite(parsedSale) && parsedSale > 0 ? parsedSale : 0,
+      Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : 0
     );
     setNewProjName('');
     setNewProjClientId('');
     setNewProjCompanyId('');
+    setNewProjContractValue('');
+    setNewProjCostBudget('');
     setShowNewForm(false);
     setSelectedProjectId(created.id);
   };
 
   const jumpNewIncome = (projectId: string) => {
-    setPendingAction({ type: 'new_income', projectId });
+    setReturnToProjectId(projectId);
+    setPendingAction({ type: 'new_income', projectId, returnToProjectId: projectId });
     setActiveModule('cdo_ingresos');
   };
 
@@ -351,22 +418,32 @@ export const CODProyectosView: React.FC = () => {
     contractorId?: string,
     category?: ExpenseCategory
   ) => {
-    setPendingAction({ type: 'new_expense', projectId, contractorId, category });
+    setReturnToProjectId(projectId);
+    setPendingAction({
+      type: 'new_expense',
+      projectId,
+      contractorId,
+      category,
+      returnToProjectId: projectId,
+    });
     setActiveModule('cdo_egresos');
   };
 
-  const jumpEditIncome = (recordId: string) => {
-    setPendingAction({ type: 'edit_income', recordId });
+  const jumpEditIncome = (recordId: string, projectId?: string) => {
+    if (projectId) setReturnToProjectId(projectId);
+    setPendingAction({ type: 'edit_income', recordId, returnToProjectId: projectId });
     setActiveModule('cdo_ingresos');
   };
 
-  const jumpEditExpense = (recordId: string) => {
-    setPendingAction({ type: 'edit_expense', recordId });
+  const jumpEditExpense = (recordId: string, projectId?: string) => {
+    if (projectId) setReturnToProjectId(projectId);
+    setPendingAction({ type: 'edit_expense', recordId, returnToProjectId: projectId });
     setActiveModule('cdo_egresos');
   };
 
-  const jumpEditLoan = (recordId: string) => {
-    setPendingAction({ type: 'edit_loan', recordId });
+  const jumpEditLoan = (recordId: string, projectId?: string) => {
+    if (projectId) setReturnToProjectId(projectId);
+    setPendingAction({ type: 'edit_loan', recordId, returnToProjectId: projectId });
     setActiveModule('cdo_prestamos');
   };
 
@@ -390,35 +467,46 @@ export const CODProyectosView: React.FC = () => {
           value: `$${fmt(activeRows.reduce((s, r) => s + r.totalEgresos, 0))}`,
         },
         {
-          label: 'Utilidad / Flujo Neto',
-          value: `$${fmt(activeRows.reduce((s, r) => s + r.flujoNeto, 0))}`,
+          label: 'Por Cobrar Clientes',
+          value: `$${fmt(activeRows.reduce((s, r) => s + r.porCobrarCliente, 0))}`,
+        },
+        {
+          label: 'Por Pagar Contratistas',
+          value: `$${fmt(activeRows.reduce((s, r) => s + r.porPagarContratistas, 0))}`,
         },
       ],
       columns: [
-        { header: 'Proyecto / Obra', key: 'name', width: 28 },
-        { header: 'Cliente', key: 'client', width: 22 },
-        { header: 'S.A. Responsable', key: 'company', width: 20 },
-        { header: 'Ingresos', key: 'ingresos', format: 'currency', width: 16 },
-        { header: 'Egresos', key: 'egresos', format: 'currency', width: 16 },
-        { header: 'Flujo / Utilidad', key: 'neto', format: 'currency', width: 16 },
-        { header: 'Deuda Préstamos', key: 'deuda', format: 'currency', width: 16 },
-        { header: 'Estado', key: 'status', width: 11 },
+        { header: 'Proyecto / Obra', key: 'name', width: 24 },
+        { header: 'Cliente', key: 'client', width: 18 },
+        { header: 'Valor Obra', key: 'valorObra', format: 'currency', width: 15 },
+        { header: 'Ingresos', key: 'ingresos', format: 'currency', width: 15 },
+        { header: 'Por Cobrar', key: 'porCobrar', format: 'currency', width: 15 },
+        { header: 'Egresos', key: 'egresos', format: 'currency', width: 15 },
+        { header: 'Flujo / Utilidad', key: 'neto', format: 'currency', width: 15 },
+        { header: 'Por Pagar Contratistas', key: 'porPagar', format: 'currency', width: 16 },
+        { header: 'Deuda Préstamos', key: 'deuda', format: 'currency', width: 15 },
+        { header: 'Estado', key: 'status', width: 10 },
       ],
       rows: filteredDirectory.map((d) => ({
         name: d.proj.name,
         client: d.clientName,
-        company: d.companyName,
+        valorObra: d.contractValue,
         ingresos: d.totalIngresos,
+        porCobrar: d.porCobrarCliente,
         egresos: d.totalEgresos,
         neto: d.flujoNeto,
+        porPagar: d.porPagarContratistas,
         deuda: d.deudaPrestamos,
         status: d.proj.isActive !== false ? 'Activo' : 'Inactivo',
       })),
       summaryRow: {
         name: 'TOTALES (ACTIVOS)',
+        valorObra: activeRows.reduce((s, r) => s + r.contractValue, 0),
         ingresos: activeRows.reduce((s, r) => s + r.totalIngresos, 0),
+        porCobrar: activeRows.reduce((s, r) => s + r.porCobrarCliente, 0),
         egresos: activeRows.reduce((s, r) => s + r.totalEgresos, 0),
         neto: activeRows.reduce((s, r) => s + r.flujoNeto, 0),
+        porPagar: activeRows.reduce((s, r) => s + r.porPagarContratistas, 0),
         deuda: activeRows.reduce((s, r) => s + r.deudaPrestamos, 0),
       },
     });
@@ -433,28 +521,73 @@ export const CODProyectosView: React.FC = () => {
       companyName,
       clientObj,
       clientName,
-      projIncomes,
-      projExpenses,
-      projLoans,
+      projIncomes: allProjIncomes,
+      projExpenses: allProjExpenses,
+      projLoans: allProjLoans,
       projContracts,
-      activeIncomesCount,
-      authExpensesCount,
-      pendingExpensesCount,
-      activeLoansCount,
-      totalIngresos,
-      totalEgresos,
-      flujoNeto,
-      deudaPrestamos,
-      porPagarContratistas,
+      contractValue,
+      estimatedCostBudget,
+      totalIngresosReal,
+      totalEgresosReal,
+      porCobrarCliente,
     } = currentProjectSummary;
 
-    const isProjActive = proj.isActive !== false;
-    const marginPct = totalIngresos > 0 ? (flujoNeto / totalIngresos) * 100 : 0;
+    // Participating companies (S.A.) inside this project for optional quick filtering
+    const participatingCompanyIds = Array.from(
+      new Set([
+        ...allProjIncomes.map((i) => i.companyId).filter(Boolean),
+        ...allProjExpenses.map((e) => e.companyId).filter(Boolean),
+        ...allProjLoans.map((l) => l.companyId).filter(Boolean),
+      ])
+    );
 
-    // 1) Breakdown of authorized active expenses by Category / Rubro
+    const projIncomes =
+      dossierCompanyFilter === 'ALL'
+        ? allProjIncomes
+        : allProjIncomes.filter((i) => i.companyId === dossierCompanyFilter);
+    const projExpenses =
+      dossierCompanyFilter === 'ALL'
+        ? allProjExpenses
+        : allProjExpenses.filter((e) => e.companyId === dossierCompanyFilter);
+    const projLoans =
+      dossierCompanyFilter === 'ALL'
+        ? allProjLoans
+        : allProjLoans.filter((l) => l.companyId === dossierCompanyFilter);
+
+    const activeIncomes = projIncomes.filter((i) => i.isActive !== false);
     const authActiveExpenses = projExpenses.filter(
       (e) => e.isActive !== false && e.approvalStatus === 'autorizado'
     );
+    const pendingExpensesCount = projExpenses.filter(
+      (e) => e.isActive !== false && e.approvalStatus === 'pendiente'
+    ).length;
+    const activeLoans = projLoans.filter(
+      (l) => l.isActive !== false && l.status !== 'rechazado' && l.status !== 'pendiente_autorizacion'
+    );
+
+    const activeIncomesCount = activeIncomes.length;
+    const authExpensesCount = authActiveExpenses.length;
+    const activeLoansCount = activeLoans.length;
+
+    const totalIngresos = activeIncomes.reduce(
+      (s, i) => s + (taxMode === 'con_iva' ? i.total : i.subtotal),
+      0
+    );
+    const totalEgresos = authActiveExpenses.reduce(
+      (s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal),
+      0
+    );
+    const flujoNeto = totalIngresos - totalEgresos;
+    const deudaPrestamos = activeLoans.reduce((s, l) => s + l.remainingAmount, 0);
+
+    const isProjActive = proj.isActive !== false;
+    const marginPct = totalIngresos > 0 ? (flujoNeto / totalIngresos) * 100 : 0;
+    const collectionPct =
+      contractValue > 0 ? Math.min(100, (totalIngresosReal / contractValue) * 100) : 0;
+    const costBudgetPct =
+      estimatedCostBudget > 0 ? (totalEgresosReal / estimatedCostBudget) * 100 : 0;
+
+    // 1) Breakdown of authorized active expenses by Category / Rubro
     const categoryBreakdown = (() => {
       const map = new Map<
         'UNASSIGNED' | ExpenseCategory,
@@ -477,11 +610,11 @@ export const CODProyectosView: React.FC = () => {
         .sort((a, b) => b.total - a.total);
     })();
 
-    // 2) Contractor Balances / Saldos por Pagar in this project
+    // 2) Contractor Balances / Saldos por Pagar + Retenciones (independent of view taxMode toggle)
     const contractorLedger = (() => {
       const ids = new Set<string>();
       projContracts.forEach((pc) => ids.add(pc.contractorId));
-      projExpenses.forEach((e) => {
+      allProjExpenses.forEach((e) => {
         if (e.contractorId) ids.add(e.contractorId);
       });
 
@@ -490,7 +623,7 @@ export const CODProyectosView: React.FC = () => {
           const catalogCtr = contractors.find((c) => c.id === ctrId);
           const contractsForCtr = projContracts.filter((pc) => pc.contractorId === ctrId);
           const activeContractsForCtr = contractsForCtr.filter((pc) => pc.isActive !== false);
-          const expensesForCtr = projExpenses.filter(
+          const expensesForCtr = allProjExpenses.filter(
             (e) => e.contractorId === ctrId && e.isActive !== false
           );
           const paidExpensesForCtr = expensesForCtr.filter((e) => e.approvalStatus === 'autorizado');
@@ -508,15 +641,24 @@ export const CODProyectosView: React.FC = () => {
             (s, pc) => s + pc.contractedAmount,
             0
           );
+          const totalRetainedHeld = activeContractsForCtr.reduce((s, pc) => {
+            if (pc.retentionReleased || !(pc.retentionPct && pc.retentionPct > 0)) return s;
+            return s + (pc.contractedAmount * pc.retentionPct) / 100;
+          }, 0);
+          const usesSubtotalOnly =
+            activeContractsForCtr.length > 0 &&
+            activeContractsForCtr.every((pc) => pc.includesIva === false);
+
           const totalPaid = paidExpensesForCtr.reduce(
-            (s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal),
+            (s, e) => s + (usesSubtotalOnly ? e.subtotal : e.total),
             0
           );
-          const pendingBalance = Math.max(0, totalContracted - totalPaid);
+          const netExigible = Math.max(0, totalContracted - totalRetainedHeld);
+          const pendingBalance = Math.max(0, netExigible - totalPaid);
           const overpaidAmount =
-            totalContracted > 0 && totalPaid > totalContracted ? totalPaid - totalContracted : 0;
+            totalContracted > 0 && totalPaid > netExigible ? totalPaid - netExigible : 0;
           const progressPct =
-            totalContracted > 0 ? Math.min(100, (totalPaid / totalContracted) * 100) : 0;
+            netExigible > 0 ? Math.min(100, (totalPaid / netExigible) * 100) : 0;
           const primaryCategory =
             activeContractsForCtr[0]?.category ||
             paidExpensesForCtr[0]?.category ||
@@ -530,6 +672,9 @@ export const CODProyectosView: React.FC = () => {
             contracts: contractsForCtr,
             activeContractsCount: activeContractsForCtr.length,
             totalContracted,
+            totalRetainedHeld,
+            netExigible,
+            usesSubtotalOnly,
             totalPaid,
             paidCount: paidExpensesForCtr.length,
             pendingApprovalCount,
@@ -543,7 +688,9 @@ export const CODProyectosView: React.FC = () => {
     })();
 
     const totalContratadoObra = contractorLedger.reduce((s, c) => s + c.totalContracted, 0);
+    const totalRetenidoObra = contractorLedger.reduce((s, c) => s + c.totalRetainedHeld, 0);
     const totalPagadoContratistas = contractorLedger.reduce((s, c) => s + c.totalPaid, 0);
+    const porPagarContratistas = contractorLedger.reduce((s, c) => s + c.pendingBalance, 0);
 
     // Contractors selectable in the project expense filter dropdown (involved in this project first, then all)
     const projectContractorOptions = (() => {
@@ -567,6 +714,7 @@ export const CODProyectosView: React.FC = () => {
     const handleAddContract = (e: React.FormEvent) => {
       e.preventDefault();
       const amount = parseFloat(contractAmount);
+      const retPct = parseFloat(contractRetentionPct);
       if (!contractContractorId || !contractDesc.trim() || !Number.isFinite(amount) || amount <= 0) {
         return;
       }
@@ -576,11 +724,13 @@ export const CODProyectosView: React.FC = () => {
         category: contractCategory,
         description: contractDesc.trim(),
         contractedAmount: amount,
-        retentionPct: 0,
+        includesIva: contractIncludesIva,
+        retentionPct: Number.isFinite(retPct) ? Math.min(100, Math.max(0, retPct)) : 0,
         notes: contractNotes.trim() || undefined,
       });
       setContractDesc('');
       setContractAmount('');
+      setContractRetentionPct('0');
       setContractNotes('');
     };
 
@@ -915,6 +1065,23 @@ export const CODProyectosView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Quick S.A. Filter inside Dossier so multi-company vs single-company view is always transparent */}
+            <select
+              value={dossierCompanyFilter}
+              onChange={(e) => setDossierCompanyFilter(e.target.value)}
+              title="Filtrar movimientos de esta obra por Empresa S.A."
+              className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
+            >
+              <option value="ALL">Vista Consolidada (Todas las S.A.)</option>
+              {companies
+                .filter((c) => participatingCompanyIds.includes(c.id) || c.id === proj.companyId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Solo S.A.: {c.shortName || c.name}
+                  </option>
+                ))}
+            </select>
+
             <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 text-xs">
               <button
                 type="button"
@@ -956,10 +1123,25 @@ export const CODProyectosView: React.FC = () => {
           </div>
         </div>
 
+        {selectedCompanyFilter !== 'ALL' && dossierCompanyFilter === 'ALL' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+            <span>
+              Este expediente muestra el <strong>consolidado multi-empresa</strong> de toda la obra (todas las S.A. que han participado).
+            </span>
+            <button
+              type="button"
+              onClick={() => setDossierCompanyFilter(selectedCompanyFilter)}
+              className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+            >
+              Filtrar solo a {companies.find((c) => c.id === selectedCompanyFilter)?.shortName || 'S.A. activa'}
+            </button>
+          </div>
+        )}
+
         {/* Project Identity Hero Card */}
         <div className="bg-[#0B2545] text-white rounded-2xl p-5 shadow-sm">
           {isEditingHeader ? (
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
                   Nombre del Proyecto / Obra *
@@ -995,7 +1177,7 @@ export const CODProyectosView: React.FC = () => {
                   onChange={(e) => setEditForm({ ...editForm, companyId: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-white text-slate-900 rounded-xl"
                 >
-                  <option value="">-- Sin S.A. fija (Multi-empresa) --</option>
+                  <option value="">-- Sin S.A. fija --</option>
                   {companies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1003,15 +1185,49 @@ export const CODProyectosView: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div className="sm:col-span-4 flex justify-end gap-2 pt-1">
+              <div>
+                <label className="block text-[11px] font-bold text-amber-300 mb-1">
+                  Valor Obra / Venta Cliente ($)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={editForm.contractValue}
+                  onChange={(e) => setEditForm({ ...editForm, contractValue: e.target.value })}
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  Presupuesto Costo Est. ($)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={editForm.estimatedCostBudget}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, estimatedCostBudget: e.target.value })
+                  }
+                  placeholder="0.00"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                />
+              </div>
+              <div className="sm:col-span-6 flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     if (editForm.name.trim()) {
+                      const saleNum = parseFloat(editForm.contractValue);
+                      const costNum = parseFloat(editForm.estimatedCostBudget);
                       updateCostCenter(proj.id, {
                         name: editForm.name.trim(),
                         clientId: editForm.clientId || undefined,
                         companyId: editForm.companyId || undefined,
+                        contractValue: Number.isFinite(saleNum) ? Math.max(0, saleNum) : 0,
+                        estimatedCostBudget: Number.isFinite(costNum) ? Math.max(0, costNum) : 0,
                       });
                     }
                     setIsEditingHeader(false);
@@ -1091,13 +1307,15 @@ export const CODProyectosView: React.FC = () => {
                       name: proj.name,
                       clientId: proj.clientId || '',
                       companyId: proj.companyId || '',
+                      contractValue: String(proj.contractValue || ''),
+                      estimatedCostBudget: String(proj.estimatedCostBudget || ''),
                     });
                     setIsEditingHeader(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>Editar</span>
+                  <span>Editar / Presupuesto</span>
                 </button>
                 <button
                   type="button"
@@ -1214,6 +1432,107 @@ export const CODProyectosView: React.FC = () => {
             </div>
           </button>
         </div>
+
+        {/* Project Sale Value / Por Cobrar al Cliente & Cost Budget Control Strip */}
+        {(contractValue > 0 || estimatedCostBudget > 0) && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            {contractValue > 0 && (
+              <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-black text-slate-800 uppercase tracking-wide">
+                    Cobranza al Cliente (Valor del Proyecto)
+                  </span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {collectionPct.toFixed(1)}% cobrado
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">Valor Obra</div>
+                    <div className="font-mono font-black text-slate-900">${fmt(contractValue)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-emerald-700 uppercase">Cobrado</div>
+                    <div className="font-mono font-black text-emerald-700">
+                      ${fmt(totalIngresosReal)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-amber-800 uppercase">
+                      Por Cobrar Cliente
+                    </div>
+                    <div className="font-mono font-black text-amber-800">
+                      ${fmt(porCobrarCliente)}
+                    </div>
+                  </div>
+                </div>
+                <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full transition-all"
+                    style={{ width: `${collectionPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {estimatedCostBudget > 0 && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-black text-slate-800 uppercase tracking-wide">
+                    Control de Presupuesto de Costo
+                  </span>
+                  <span
+                    className={`font-mono font-bold ${
+                      costBudgetPct > 100 ? 'text-rose-700' : 'text-[#0B2545]'
+                    }`}
+                  >
+                    {costBudgetPct.toFixed(1)}% ejercido
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">Presupuesto</div>
+                    <div className="font-mono font-black text-slate-900">
+                      ${fmt(estimatedCostBudget)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-rose-700 uppercase">Gasto Real</div>
+                    <div className="font-mono font-black text-rose-700">
+                      ${fmt(totalEgresosReal)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-600 uppercase">
+                      {estimatedCostBudget >= totalEgresosReal ? 'Disponible' : 'Excedido'}
+                    </div>
+                    <div
+                      className={`font-mono font-black ${
+                        estimatedCostBudget >= totalEgresosReal
+                          ? 'text-emerald-700'
+                          : 'text-rose-700'
+                      }`}
+                    >
+                      ${fmt(Math.abs(estimatedCostBudget - totalEgresosReal))}
+                    </div>
+                  </div>
+                </div>
+                <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      costBudgetPct > 100
+                        ? 'bg-rose-600'
+                        : costBudgetPct > 85
+                        ? 'bg-amber-500'
+                        : 'bg-[#0B2545]'
+                    }`}
+                    style={{ width: `${Math.min(100, costBudgetPct)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Category / Rubro Financial Breakdown Panel */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
@@ -1455,100 +1774,118 @@ export const CODProyectosView: React.FC = () => {
                         >
                           ${fmt(item.runningBalance)}
                         </td>
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (item.kind === 'ingreso') {
-                                const r = item.raw;
-                                setDetailModal({
-                                  title: 'Detalle de Ingreso del Proyecto',
-                                  subtitle: r.concept,
-                                  filename: `CDO_Ingreso_${r.id}`,
-                                  isActive: r.isActive !== false,
-                                  fields: [
-                                    { label: 'Proyecto / Obra', value: proj.name },
-                                    { label: 'Fecha', value: r.date },
-                                    { label: 'Concepto', value: r.concept },
-                                    { label: 'Cliente', value: r.clientName || '—' },
-                                    { label: 'S.A.', value: r.companyName },
-                                    { label: 'Cuenta Depósito', value: r.accountName },
-                                    { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
-                                    { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
-                                    { label: 'Total c/IVA', value: `$${fmt(r.total)}`, highlight: true },
-                                  ],
-                                  onEdit: () => jumpEditIncome(r.id),
-                                  onToggleActive: () => toggleIncomeActive(r.id),
-                                  onDelete: isAdmin
-                                    ? () =>
-                                        setDeleteModal({
-                                          title: '¿Eliminar ingreso?',
-                                          description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
-                                          onConfirm: () => {
-                                            deleteIncome(r.id);
-                                            setDeleteModal(null);
-                                          },
-                                        })
-                                    : undefined,
-                                });
-                              } else {
-                                const r = item.raw;
-                                const canModExp = isAdmin || r.approvalStatus !== 'autorizado';
-                                setDetailModal({
-                                  title: 'Detalle de Egreso del Proyecto',
-                                  subtitle: r.concept,
-                                  filename: `CDO_Egreso_${r.id}`,
-                                  isActive: r.isActive !== false,
-                                  extraBadge: r.approvalStatus.toUpperCase(),
-                                  fields: [
-                                    { label: 'Proyecto / Obra', value: proj.name },
-                                    { label: 'Fecha', value: r.date },
-                                    {
-                                      label: 'Categoría / Rubro',
-                                      value: r.category
-                                        ? EXPENSE_CATEGORY_LABELS[r.category]
-                                        : 'Sin clasificar',
-                                    },
-                                    {
-                                      label: 'Contratista / Beneficiario',
-                                      value: r.contractorName || 'Pago directo / Sin contratista',
-                                    },
-                                    { label: 'Concepto / Proveedor', value: r.concept },
-                                    { label: 'Cliente', value: r.clientName || '—' },
-                                    { label: 'S.A.', value: r.companyName },
-                                    { label: 'Cuenta Origen', value: r.accountName },
-                                    { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
-                                    { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
-                                    { label: 'Total c/IVA', value: `$${fmt(r.total)}`, highlight: true },
-                                    { label: 'Autorización', value: r.approvalStatus },
-                                  ],
-                                  notes: r.rejectionReason,
-                                  onEdit: canModExp ? () => jumpEditExpense(r.id) : undefined,
-                                  onToggleActive: canModExp ? () => toggleExpenseActive(r.id) : undefined,
-                                  onDelete: canModExp
-                                    ? () =>
-                                        setDeleteModal({
-                                          title: '¿Eliminar egreso?',
-                                          description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
-                                          warningNotice: r.linkedLoanId
-                                            ? r.expenseKind === 'abono_prestamo'
-                                              ? 'Este egreso es un abono a préstamo: al eliminarlo se revertirá el saldo abonado en Préstamos y Tarjetas.'
-                                              : 'Este egreso está vinculado a un Préstamo/Tarjeta: al eliminarlo también se eliminará el registro asociado.'
-                                            : undefined,
-                                          onConfirm: () => {
-                                            deleteExpense(r.id);
-                                            setDeleteModal(null);
-                                          },
-                                        })
-                                    : undefined,
-                                });
-                              }
-                            }}
-                            title="Ver ficha y exportar"
-                            className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {item.raw.receiptUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewReceipt({
+                                    url: item.raw.receiptUrl!,
+                                    name: item.raw.receiptName,
+                                    title: `Comprobante · ${item.raw.concept}`,
+                                  })
+                                }
+                                title="Ver comprobante adjunto"
+                                className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                              >
+                                <Paperclip className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (item.kind === 'ingreso') {
+                                  const r = item.raw;
+                                  setDetailModal({
+                                    title: 'Detalle de Ingreso del Proyecto',
+                                    subtitle: r.concept,
+                                    filename: `CDO_Ingreso_${r.id}`,
+                                    isActive: r.isActive !== false,
+                                    fields: [
+                                      { label: 'Proyecto / Obra', value: proj.name },
+                                      { label: 'Fecha', value: r.date },
+                                      { label: 'Concepto', value: r.concept },
+                                      { label: 'Cliente', value: r.clientName || '—' },
+                                      { label: 'S.A.', value: r.companyName },
+                                      { label: 'Cuenta Depósito', value: r.accountName },
+                                      { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
+                                      { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
+                                      { label: 'Total c/IVA', value: `$${fmt(r.total)}`, highlight: true },
+                                    ],
+                                    onEdit: () => jumpEditIncome(r.id, proj.id),
+                                    onToggleActive: () => toggleIncomeActive(r.id),
+                                    onDelete: isAdmin
+                                      ? () =>
+                                          setDeleteModal({
+                                            title: '¿Eliminar ingreso?',
+                                            description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
+                                            onConfirm: () => {
+                                              deleteIncome(r.id);
+                                              setDeleteModal(null);
+                                            },
+                                          })
+                                      : undefined,
+                                  });
+                                } else {
+                                  const r = item.raw;
+                                  const canModExp = isAdmin || r.approvalStatus !== 'autorizado';
+                                  setDetailModal({
+                                    title: 'Detalle de Egreso del Proyecto',
+                                    subtitle: r.concept,
+                                    filename: `CDO_Egreso_${r.id}`,
+                                    isActive: r.isActive !== false,
+                                    extraBadge: r.approvalStatus.toUpperCase(),
+                                    fields: [
+                                      { label: 'Proyecto / Obra', value: proj.name },
+                                      { label: 'Fecha', value: r.date },
+                                      {
+                                        label: 'Categoría / Rubro',
+                                        value: r.category
+                                          ? EXPENSE_CATEGORY_LABELS[r.category]
+                                          : 'Sin clasificar',
+                                      },
+                                      {
+                                        label: 'Contratista / Beneficiario',
+                                        value: r.contractorName || 'Pago directo / Sin contratista',
+                                      },
+                                      { label: 'Concepto / Proveedor', value: r.concept },
+                                      { label: 'Cliente', value: r.clientName || '—' },
+                                      { label: 'S.A.', value: r.companyName },
+                                      { label: 'Cuenta Origen', value: r.accountName },
+                                      { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
+                                      { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
+                                      { label: 'Total c/IVA', value: `$${fmt(r.total)}`, highlight: true },
+                                      { label: 'Autorización', value: r.approvalStatus },
+                                    ],
+                                    notes: r.rejectionReason,
+                                    onEdit: canModExp ? () => jumpEditExpense(r.id, proj.id) : undefined,
+                                    onToggleActive: canModExp ? () => toggleExpenseActive(r.id) : undefined,
+                                    onDelete: canModExp
+                                      ? () =>
+                                          setDeleteModal({
+                                            title: '¿Eliminar egreso?',
+                                            description: `Se eliminará "${r.concept}" ($${fmt(r.total)}) de Supabase.`,
+                                            warningNotice: r.linkedLoanId
+                                              ? r.expenseKind === 'abono_prestamo'
+                                                ? 'Este egreso es un abono a préstamo: al eliminarlo se revertirá el saldo abonado en Préstamos y Tarjetas.'
+                                                : 'Este egreso está vinculado a un Préstamo/Tarjeta: al eliminarlo también se eliminará el registro asociado.'
+                                              : undefined,
+                                            onConfirm: () => {
+                                              deleteExpense(r.id);
+                                              setDeleteModal(null);
+                                            },
+                                          })
+                                      : undefined,
+                                  });
+                                }
+                              }}
+                              title="Ver ficha y exportar"
+                              className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1613,6 +1950,22 @@ export const CODProyectosView: React.FC = () => {
                         </td>
                         <td className="py-3 px-3 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            {inc.receiptUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewReceipt({
+                                    url: inc.receiptUrl!,
+                                    name: inc.receiptName,
+                                    title: `Comprobante · ${inc.concept}`,
+                                  })
+                                }
+                                className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                title="Ver comprobante adjunto"
+                              >
+                                <Paperclip className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() =>
@@ -1631,7 +1984,7 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'IVA 16%', value: `$${fmt(inc.iva)}` },
                                     { label: 'Total c/IVA', value: `$${fmt(inc.total)}`, highlight: true },
                                   ],
-                                  onEdit: () => jumpEditIncome(inc.id),
+                                  onEdit: () => jumpEditIncome(inc.id, proj.id),
                                   onToggleActive: () => toggleIncomeActive(inc.id),
                                   onDelete: isAdmin
                                     ? () =>
@@ -1653,7 +2006,7 @@ export const CODProyectosView: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => jumpEditIncome(inc.id)}
+                              onClick={() => jumpEditIncome(inc.id, proj.id)}
                               className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
                               title="Editar en Ingresos"
                             >
@@ -1912,71 +2265,87 @@ export const CODProyectosView: React.FC = () => {
                                   </button>
                                 </>
                               )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDetailModal({
-                                    title: 'Ficha de Egreso',
-                                    subtitle: exp.concept,
-                                    filename: `CDO_Egreso_${exp.id}`,
-                                    isActive: isAct,
-                                    extraBadge: exp.approvalStatus.toUpperCase(),
-                                    fields: [
-                                      { label: 'Proyecto', value: proj.name },
-                                      { label: 'Fecha', value: exp.date },
-                                      {
-                                        label: 'Categoría / Rubro',
-                                        value: exp.category
-                                          ? EXPENSE_CATEGORY_LABELS[exp.category]
-                                          : 'Sin clasificar',
-                                      },
-                                      {
-                                        label: 'Contratista / Beneficiario',
-                                        value: exp.contractorName || 'Pago directo / Sin contratista',
-                                      },
-                                      { label: 'Concepto', value: exp.concept },
-                                      { label: 'Cuenta Origen', value: exp.accountName },
-                                      { label: 'Subtotal s/IVA', value: `$${fmt(exp.subtotal)}` },
-                                      { label: 'IVA 16%', value: `$${fmt(exp.iva)}` },
-                                      { label: 'Total c/IVA', value: `$${fmt(exp.total)}`, highlight: true },
-                                      { label: 'Estatus', value: exp.approvalStatus },
-                                    ],
-                                    notes: exp.rejectionReason,
-                                    onEdit: canModExp ? () => jumpEditExpense(exp.id) : undefined,
-                                    onToggleActive: canModExp ? () => toggleExpenseActive(exp.id) : undefined,
-                                    onDelete: canModExp
-                                      ? () =>
-                                          setDeleteModal({
-                                            title: '¿Eliminar egreso?',
-                                            description: `Se eliminará "${exp.concept}" por $${fmt(exp.total)} de Supabase.`,
-                                            warningNotice: exp.linkedLoanId
-                                              ? exp.expenseKind === 'abono_prestamo'
-                                                ? 'Al eliminar este abono, el saldo pagado del préstamo vinculado se revertirá.'
-                                                : 'Al eliminar este egreso, también se eliminará el préstamo o crédito vinculado.'
-                                              : undefined,
-                                            onConfirm: () => {
-                                              deleteExpense(exp.id);
-                                              setDeleteModal(null);
-                                            },
-                                          })
-                                      : undefined,
-                                  })
-                                }
-                                className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
-                                title="Ver"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                              {canModExp && (
-                                <>
+                                {exp.receiptUrl && (
                                   <button
                                     type="button"
-                                    onClick={() => jumpEditExpense(exp.id)}
-                                    className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                                    title="Editar en Egresos"
+                                    onClick={() =>
+                                      setPreviewReceipt({
+                                        url: exp.receiptUrl!,
+                                        name: exp.receiptName,
+                                        title: `Comprobante · ${exp.concept}`,
+                                      })
+                                    }
+                                    className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                                    title="Ver comprobante adjunto"
                                   >
-                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <Paperclip className="w-3.5 h-3.5" />
                                   </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDetailModal({
+                                      title: 'Ficha de Egreso',
+                                      subtitle: exp.concept,
+                                      filename: `CDO_Egreso_${exp.id}`,
+                                      isActive: isAct,
+                                      extraBadge: exp.approvalStatus.toUpperCase(),
+                                      fields: [
+                                        { label: 'Proyecto', value: proj.name },
+                                        { label: 'Fecha', value: exp.date },
+                                        {
+                                          label: 'Categoría / Rubro',
+                                          value: exp.category
+                                            ? EXPENSE_CATEGORY_LABELS[exp.category]
+                                            : 'Sin clasificar',
+                                        },
+                                        {
+                                          label: 'Contratista / Beneficiario',
+                                          value: exp.contractorName || 'Pago directo / Sin contratista',
+                                        },
+                                        { label: 'Concepto', value: exp.concept },
+                                        { label: 'Cuenta Origen', value: exp.accountName },
+                                        { label: 'Subtotal s/IVA', value: `$${fmt(exp.subtotal)}` },
+                                        { label: 'IVA 16%', value: `$${fmt(exp.iva)}` },
+                                        { label: 'Total c/IVA', value: `$${fmt(exp.total)}`, highlight: true },
+                                        { label: 'Estatus', value: exp.approvalStatus },
+                                      ],
+                                      notes: exp.rejectionReason,
+                                      onEdit: canModExp ? () => jumpEditExpense(exp.id, proj.id) : undefined,
+                                      onToggleActive: canModExp ? () => toggleExpenseActive(exp.id) : undefined,
+                                      onDelete: canModExp
+                                        ? () =>
+                                            setDeleteModal({
+                                              title: '¿Eliminar egreso?',
+                                              description: `Se eliminará "${exp.concept}" por $${fmt(exp.total)} de Supabase.`,
+                                              warningNotice: exp.linkedLoanId
+                                                ? exp.expenseKind === 'abono_prestamo'
+                                                  ? 'Al eliminar este abono, el saldo pagado del préstamo vinculado se revertirá.'
+                                                  : 'Al eliminar este egreso, también se eliminará el préstamo o crédito vinculado.'
+                                                : undefined,
+                                              onConfirm: () => {
+                                                deleteExpense(exp.id);
+                                                setDeleteModal(null);
+                                              },
+                                            })
+                                        : undefined,
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Ver"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                {canModExp && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => jumpEditExpense(exp.id, proj.id)}
+                                      className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                      title="Editar en Egresos"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
                                   <button
                                     type="button"
                                     onClick={() => toggleExpenseActive(exp.id)}
@@ -2047,11 +2416,11 @@ export const CODProyectosView: React.FC = () => {
             </div>
           )}
 
-          {/* SUBTAB 4: CONTRATISTAS Y SALDOS POR PAGAR */}
+          {/* SUBTAB 4: CONTRATISTAS, RETENCIONES Y SALDOS POR PAGAR */}
           {detailTab === 'contratistas' && (
             <div className="p-4 space-y-5">
               {/* Summary Row inside tab */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                   <div className="text-[11px] font-bold text-slate-500 uppercase">Total Contratado en Obra</div>
                   <div className="mt-1 text-lg font-black text-slate-900 font-mono tabular-nums">
@@ -2060,14 +2429,23 @@ export const CODProyectosView: React.FC = () => {
                 </div>
                 <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
                   <div className="text-[11px] font-bold text-emerald-800 uppercase">
-                    Pagado a Contratistas ({taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
+                    Pagado a Contratistas (Real)
                   </div>
                   <div className="mt-1 text-lg font-black text-emerald-700 font-mono tabular-nums">
                     ${fmt(totalPagadoContratistas)}
                   </div>
                 </div>
+                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                  <div className="text-[11px] font-bold text-blue-900 uppercase flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Fondo Garantía Retenido</span>
+                  </div>
+                  <div className="mt-1 text-lg font-black text-blue-800 font-mono tabular-nums">
+                    ${fmt(totalRetenidoObra)}
+                  </div>
+                </div>
                 <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-300">
-                  <div className="text-[11px] font-bold text-amber-900 uppercase">Saldo Pendiente por Pagar</div>
+                  <div className="text-[11px] font-bold text-amber-900 uppercase">Saldo Exigible por Pagar</div>
                   <div className="mt-1 text-lg font-black text-amber-800 font-mono tabular-nums">
                     ${fmt(porPagarContratistas)}
                   </div>
@@ -2085,7 +2463,7 @@ export const CODProyectosView: React.FC = () => {
                     <span>Registrar Contrato / Presupuesto con Contratista en esta Obra</span>
                   </div>
                   <span className="text-[11px] text-slate-500">
-                    Los pagos registrados en Egresos a nombre del contratista se descuentan automáticamente del saldo.
+                    El saldo por pagar se calcula de forma fija según la base del contrato (no cambia al mover el botón de IVA).
                   </span>
                 </div>
 
@@ -2134,7 +2512,7 @@ export const CODProyectosView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-bold text-slate-700">Contratista *</label>
@@ -2211,22 +2589,54 @@ export const CODProyectosView: React.FC = () => {
                     />
                   </div>
 
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Base Pago
+                      </label>
+                      <select
+                        value={contractIncludesIva ? 'con_iva' : 'sin_iva'}
+                        onChange={(e) => setContractIncludesIva(e.target.value === 'con_iva')}
+                        className="w-full px-2 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-amber-500"
+                      >
+                        <option value="con_iva">Total c/IVA</option>
+                        <option value="sin_iva">Subtotal s/IVA</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        % Retención
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="100"
+                        value={contractRetentionPct}
+                        onChange={(e) => setContractRetentionPct(e.target.value)}
+                        placeholder="0"
+                        title="Porcentaje de Fondo de Garantía retenido (ej. 5 o 10)"
+                        className="w-full px-2 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
                   <div className="flex gap-2">
                     <div className="flex-1">
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Notas (Opcional)
+                        Notas
                       </label>
                       <input
                         type="text"
                         value={contractNotes}
                         onChange={(e) => setContractNotes(e.target.value)}
                         placeholder="Ej. 3 pagos"
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
                       />
                     </div>
                     <button
                       type="submit"
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 h-[34px] self-end"
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 h-[34px] self-end"
                     >
                       Guardar
                     </button>
@@ -2243,9 +2653,10 @@ export const CODProyectosView: React.FC = () => {
                         <th className="py-3 px-3 text-left font-bold">Contratista / Beneficiario</th>
                         <th className="py-3 px-3 text-left font-bold">Rubro / Acuerdos</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Contratado</th>
+                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Retenido</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Pagado</th>
                         <th className="py-3 px-3 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
-                          Saldo por Pagar
+                          Saldo Exigible
                         </th>
                         <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Avance</th>
                         <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Acciones</th>
@@ -2270,6 +2681,7 @@ export const CODProyectosView: React.FC = () => {
                             </div>
                             <div className="text-[10px] text-slate-500">
                               {row.activeContractsCount} contrato(s) · {row.paidCount} pago(s)
+                              {row.usesSubtotalOnly ? ' · Base s/IVA' : ''}
                               {row.pendingApprovalCount > 0
                                 ? ` · ${row.pendingApprovalCount} pend. autorizar`
                                 : ''}
@@ -2278,6 +2690,9 @@ export const CODProyectosView: React.FC = () => {
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-800">
                             {row.totalContracted > 0 ? `$${fmt(row.totalContracted)}` : 'Sin contrato'}
                           </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-blue-700">
+                            {row.totalRetainedHeld > 0 ? `$${fmt(row.totalRetainedHeld)}` : '—'}
+                          </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-emerald-700">
                             ${fmt(row.totalPaid)}
                           </td>
@@ -2285,7 +2700,7 @@ export const CODProyectosView: React.FC = () => {
                             {row.totalContracted === 0 ? (
                               <span className="text-slate-400 font-semibold">—</span>
                             ) : row.overpaidAmount > 0 ? (
-                              <span className="text-rose-700" title="Pagado supera monto contratado">
+                              <span className="text-rose-700" title="Pagado supera monto exigible">
                                 Excedido +${fmt(row.overpaidAmount)}
                               </span>
                             ) : row.pendingBalance === 0 ? (
@@ -2347,7 +2762,7 @@ export const CODProyectosView: React.FC = () => {
                       ))}
                       {contractorLedger.length === 0 && (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-slate-400">
+                          <td colSpan={8} className="py-10 text-center text-slate-400">
                             Aún no hay contratistas ni pagos a contratistas en esta obra. Registra un contrato arriba o selecciona un contratista al capturar un egreso.
                           </td>
                         </tr>
@@ -2357,11 +2772,11 @@ export const CODProyectosView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Individual Contracts List (Edit / Deactivate / Delete) */}
+              {/* Individual Contracts List (Edit / Retention Release / Deactivate / Delete) */}
               {projContracts.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="text-xs font-black text-slate-700 uppercase tracking-wide">
-                    Contratos / Acuerdos Registrados en esta Obra ({projContracts.length})
+                    Contratos / Acuerdos y Fondo de Garantía en esta Obra ({projContracts.length})
                   </h3>
                   <div className="border border-slate-200 rounded-xl overflow-hidden">
                     <div className="overflow-x-auto">
@@ -2371,7 +2786,8 @@ export const CODProyectosView: React.FC = () => {
                             <th className="py-2.5 px-3 text-left font-bold">Contratista</th>
                             <th className="py-2.5 px-3 text-left font-bold">Rubro</th>
                             <th className="py-2.5 px-3 text-left font-bold">Concepto / Alcance</th>
-                            <th className="py-2.5 px-3 text-right font-bold">Monto Contratado</th>
+                            <th className="py-2.5 px-3 text-right font-bold">Contratado</th>
+                            <th className="py-2.5 px-3 text-center font-bold">Fondo Garantía</th>
                             <th className="py-2.5 px-3 text-left font-bold">Notas</th>
                             <th className="py-2.5 px-3 text-center font-bold">Acciones</th>
                           </tr>
@@ -2380,13 +2796,18 @@ export const CODProyectosView: React.FC = () => {
                           {projContracts.map((pc) => {
                             const isAct = pc.isActive !== false;
                             const isEditing = editingContractId === pc.id;
+                            const retPct = pc.retentionPct || 0;
+                            const retAmount = (pc.contractedAmount * retPct) / 100;
                             return (
                               <tr
                                 key={pc.id}
                                 className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50 opacity-60'}
                               >
                                 <td className="py-2.5 px-3 font-bold text-slate-900">
-                                  {pc.contractorName}
+                                  <div>{pc.contractorName}</div>
+                                  <div className="text-[10px] font-normal text-slate-500">
+                                    Base: {pc.includesIva === false ? 'Subtotal s/IVA' : 'Total c/IVA'}
+                                  </div>
                                 </td>
                                 <td className="py-2.5 px-3">
                                   {isEditing ? (
@@ -2436,21 +2857,88 @@ export const CODProyectosView: React.FC = () => {
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
                                   {isEditing ? (
+                                    <div className="flex flex-col items-end gap-1">
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={editContractData.contractedAmount}
+                                        onChange={(e) =>
+                                          setEditContractData({
+                                            ...editContractData,
+                                            contractedAmount: e.target.value,
+                                          })
+                                        }
+                                        className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
+                                      />
+                                      <select
+                                        value={editContractData.includesIva ? 'con_iva' : 'sin_iva'}
+                                        onChange={(e) =>
+                                          setEditContractData({
+                                            ...editContractData,
+                                            includesIva: e.target.value === 'con_iva',
+                                          })
+                                        }
+                                        className="px-1.5 py-0.5 border border-amber-400 rounded text-[10px]"
+                                      >
+                                        <option value="con_iva">Total c/IVA</option>
+                                        <option value="sin_iva">Subtotal s/IVA</option>
+                                      </select>
+                                    </div>
+                                  ) : (
+                                    `$${fmt(pc.contractedAmount)}`
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                  {isEditing ? (
                                     <input
                                       type="number"
-                                      step="0.01"
+                                      step="0.5"
                                       min="0"
-                                      value={editContractData.contractedAmount}
+                                      max="100"
+                                      value={editContractData.retentionPct}
                                       onChange={(e) =>
                                         setEditContractData({
                                           ...editContractData,
-                                          contractedAmount: e.target.value,
+                                          retentionPct: e.target.value,
                                         })
                                       }
-                                      className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
+                                      className="w-16 px-2 py-1 border border-amber-400 rounded-lg text-xs text-center font-mono"
                                     />
+                                  ) : retPct > 0 ? (
+                                    <div className="inline-flex flex-col items-center gap-1">
+                                      <span className="font-mono font-bold text-blue-800">
+                                        {retPct}% (${fmt(retAmount)})
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleProjectContractRetentionReleased(pc.id)}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                                          pc.retentionReleased
+                                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                            : 'bg-blue-100 text-blue-900 hover:bg-blue-200'
+                                        }`}
+                                        title={
+                                          pc.retentionReleased
+                                            ? 'Fondo ya liberado · clic para volver a retener'
+                                            : 'Clic para liberar el fondo de garantía al cierre de obra'
+                                        }
+                                      >
+                                        {pc.retentionReleased ? (
+                                          <>
+                                            <Unlock className="w-2.5 h-2.5" />
+                                            <span>Liberado</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Lock className="w-2.5 h-2.5" />
+                                            <span>Liberar Fondo</span>
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
                                   ) : (
-                                    `$${fmt(pc.contractedAmount)}`
+                                    <span className="text-slate-400">0%</span>
                                   )}
                                 </td>
                                 <td className="py-2.5 px-3 text-slate-500">
@@ -2478,6 +2966,7 @@ export const CODProyectosView: React.FC = () => {
                                           type="button"
                                           onClick={() => {
                                             const amt = parseFloat(editContractData.contractedAmount);
+                                            const rp = parseFloat(editContractData.retentionPct);
                                             if (
                                               editContractData.description.trim() &&
                                               Number.isFinite(amt)
@@ -2486,6 +2975,10 @@ export const CODProyectosView: React.FC = () => {
                                                 description: editContractData.description.trim(),
                                                 category: editContractData.category,
                                                 contractedAmount: amt,
+                                                includesIva: editContractData.includesIva,
+                                                retentionPct: Number.isFinite(rp)
+                                                  ? Math.min(100, Math.max(0, rp))
+                                                  : 0,
                                                 notes: editContractData.notes.trim() || undefined,
                                               });
                                             }
@@ -2515,6 +3008,8 @@ export const CODProyectosView: React.FC = () => {
                                               description: pc.description,
                                               category: pc.category,
                                               contractedAmount: String(pc.contractedAmount),
+                                              includesIva: pc.includesIva !== false,
+                                              retentionPct: String(pc.retentionPct ?? 0),
                                               notes: pc.notes || '',
                                             });
                                           }}
@@ -2565,10 +3060,6 @@ export const CODProyectosView: React.FC = () => {
                   </div>
                 </div>
               )}
-
-              <p className="text-[11px] text-slate-400">
-                Nota: El cálculo de retenciones / fondo de garantía queda preparado en la base de datos para habilitarse en la siguiente fase.
-              </p>
             </div>
           )}
 
@@ -2665,7 +3156,7 @@ export const CODProyectosView: React.FC = () => {
                                     },
                                   ],
                                   notes: loan.notes,
-                                  onEdit: canModLoan ? () => jumpEditLoan(loan.id) : undefined,
+                                  onEdit: canModLoan ? () => jumpEditLoan(loan.id, proj.id) : undefined,
                                   onToggleActive: canModLoan ? () => toggleLoanCreditActive(loan.id) : undefined,
                                   onDelete: canModLoan
                                     ? () =>
@@ -2692,7 +3183,7 @@ export const CODProyectosView: React.FC = () => {
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => jumpEditLoan(loan.id)}
+                                  onClick={() => jumpEditLoan(loan.id, proj.id)}
                                   className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
                                   title="Editar en Préstamos"
                                 >
@@ -2779,6 +3270,15 @@ export const CODProyectosView: React.FC = () => {
           onConfirm={() => deleteModal?.onConfirm()}
           onCancel={() => setDeleteModal(null)}
         />
+
+        {previewReceipt && (
+          <ReceiptPreviewModal
+            receiptUrl={previewReceipt.url}
+            receiptName={previewReceipt.name}
+            title={previewReceipt.title}
+            onClose={() => setPreviewReceipt(null)}
+          />
+        )}
       </div>
     );
   }
@@ -2855,9 +3355,9 @@ export const CODProyectosView: React.FC = () => {
       {showNewForm && (
         <form
           onSubmit={handleCreateProject}
-          className="bg-white border border-amber-300 rounded-2xl p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+          className="bg-white border border-amber-300 rounded-2xl p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
         >
-          <div className="sm:col-span-2">
+          <div className="lg:col-span-2">
             <label className="block text-xs font-bold text-slate-700 mb-1">
               Nombre del Nuevo Proyecto / Obra *
             </label>
@@ -2885,21 +3385,49 @@ export const CODProyectosView: React.FC = () => {
               ))}
             </select>
           </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">S.A. (Opcional)</label>
+            <select
+              value={newProjCompanyId}
+              onChange={(e) => setNewProjCompanyId(e.target.value)}
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
+            >
+              <option value="">-- Multi-empresa --</option>
+              {activeCompanies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Valor Venta Cliente ($)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={newProjContractValue}
+              onChange={(e) => setNewProjContractValue(e.target.value)}
+              placeholder="Opcional"
+              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+            />
+          </div>
           <div className="flex gap-2">
             <div className="flex-1">
-              <label className="block text-xs font-bold text-slate-700 mb-1">S.A. (Opcional)</label>
-              <select
-                value={newProjCompanyId}
-                onChange={(e) => setNewProjCompanyId(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
-              >
-                <option value="">-- Sin S.A. fija (Multi-empresa) --</option>
-                {activeCompanies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Presupuesto Costo ($)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={newProjCostBudget}
+                onChange={(e) => setNewProjCostBudget(e.target.value)}
+                placeholder="Opcional"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              />
             </div>
             <button
               type="submit"
@@ -3020,10 +3548,28 @@ export const CODProyectosView: React.FC = () => {
                   </span>
                 </div>
 
-                {item.deudaPrestamos > 0 && (
+                {item.porCobrarCliente > 0 && (
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px]">
+                    <span className="font-bold text-emerald-900">Por cobrar al cliente</span>
+                    <span className="font-black font-mono text-emerald-900">
+                      ${fmt(item.porCobrarCliente)}
+                    </span>
+                  </div>
+                )}
+
+                {item.porPagarContratistas > 0 && (
                   <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px]">
-                    <span className="font-bold text-amber-900">Préstamos pendientes</span>
+                    <span className="font-bold text-amber-900">Por pagar contratistas</span>
                     <span className="font-black font-mono text-amber-900">
+                      ${fmt(item.porPagarContratistas)}
+                    </span>
+                  </div>
+                )}
+
+                {item.deudaPrestamos > 0 && (
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px]">
+                    <span className="font-bold text-slate-700">Préstamos pendientes</span>
+                    <span className="font-black font-mono text-slate-900">
                       ${fmt(item.deudaPrestamos)}
                     </span>
                   </div>

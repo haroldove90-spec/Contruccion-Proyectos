@@ -18,6 +18,7 @@ import {
   Eye,
   FolderPlus,
   FolderOpen,
+  AlertTriangle,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -33,6 +34,8 @@ export const CODResumenView: React.FC = () => {
     loansCredits,
     costCenters,
     pendingApprovalsCount,
+    overdueLoansCount,
+    upcomingLoansCount,
     selectedCompanyFilter,
     setSelectedProjectId,
     setActiveModule,
@@ -257,6 +260,52 @@ export const CODResumenView: React.FC = () => {
           >
             <Bell className="w-3.5 h-3.5 text-amber-400" />
             <span>{isAdmin ? 'Revisar y Autorizar' : 'Ver Notificaciones'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Loan / Credit Card Due-Date Alert Banner (Feature D) */}
+      {(overdueLoansCount > 0 || upcomingLoansCount > 0) && (
+        <div
+          className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            overdueLoansCount > 0
+              ? 'bg-rose-50 border-rose-300 text-rose-950'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs">
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 ${
+                overdueLoansCount > 0 ? 'text-rose-600' : 'text-amber-600'
+              }`}
+            />
+            <span>
+              <strong>Alertas de Vencimiento en Préstamos / Tarjetas:</strong>{' '}
+              {overdueLoansCount > 0 && (
+                <span>
+                  <strong>{overdueLoansCount}</strong> vencido(s)
+                </span>
+              )}
+              {overdueLoansCount > 0 && upcomingLoansCount > 0 ? ' y ' : ''}
+              {upcomingLoansCount > 0 && (
+                <span>
+                  <strong>{upcomingLoansCount}</strong> próximo(s) a vencer en los próximos 7 días
+                </span>
+              )}
+              .
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveModule('cdo_prestamos')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-white text-xs font-bold rounded-xl cursor-pointer self-start ${
+              overdueLoansCount > 0
+                ? 'bg-rose-700 hover:bg-rose-800'
+                : 'bg-amber-700 hover:bg-amber-800'
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            <span>Revisar Préstamos →</span>
           </button>
         </div>
       )}
@@ -716,7 +765,10 @@ export const CODResumenView: React.FC = () => {
               <div className="px-4 py-3 flex items-center justify-between gap-3 bg-amber-50/40 hover:bg-amber-50/70">
                 <button
                   type="button"
-                  onClick={() => setActiveModule('cdo_egresos')}
+                  onClick={() => {
+                    setPendingAction({ type: 'filter_expenses', projectId: 'NONE' });
+                    setActiveModule('cdo_egresos');
+                  }}
                   className="min-w-0 text-left cursor-pointer group"
                 >
                   <div className="text-xs font-bold text-slate-900 group-hover:text-amber-800 truncate">
@@ -738,7 +790,10 @@ export const CODResumenView: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveModule('cdo_egresos')}
+                    onClick={() => {
+                      setPendingAction({ type: 'filter_expenses', projectId: 'NONE' });
+                      setActiveModule('cdo_egresos');
+                    }}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold cursor-pointer"
                   >
                     <span>Ver Egresos</span>

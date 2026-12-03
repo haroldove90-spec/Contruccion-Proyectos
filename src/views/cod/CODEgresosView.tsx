@@ -17,6 +17,10 @@ import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
+  ReceiptAttachmentInput,
+  ReceiptPreviewModal,
+} from '../../components/ReceiptAttachmentControl';
+import {
   PlusCircle,
   MessageSquare,
   CheckCircle2,
@@ -43,6 +47,8 @@ import {
   Lock,
   Briefcase,
   Tag,
+  ArrowLeft,
+  Paperclip,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -94,6 +100,10 @@ export const CODEgresosView: React.FC = () => {
     selectedCompanyFilter,
     pendingAction,
     clearPendingAction,
+    returnToProjectId,
+    setReturnToProjectId,
+    setSelectedProjectId,
+    setActiveModule,
     addExpense,
     updateExpense,
     toggleExpenseActive,
@@ -132,6 +142,8 @@ export const CODEgresosView: React.FC = () => {
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [amountInput, setAmountInput] = useState('');
   const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
+  const [receiptUrl, setReceiptUrl] = useState('');
+  const [receiptName, setReceiptName] = useState('');
 
   // Conditional loan / credit fields
   const [loanInstitution, setLoanInstitution] = useState('');
@@ -140,6 +152,7 @@ export const CODEgresosView: React.FC = () => {
   const [linkedLoanId, setLinkedLoanId] = useState('');
 
   const [whatsappRawText, setWhatsappRawText] = useState('');
+  const [whatsappDetectedNote, setWhatsappDetectedNote] = useState<string | null>(null);
 
   // Quick-add inline drawers
   const [quickAdd, setQuickAdd] = useState<
@@ -157,7 +170,24 @@ export const CODEgresosView: React.FC = () => {
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'pending'; text: string } | null>(null);
   const [viewingExpense, setViewingExpense] = useState<CODExpense | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<{
+    url: string;
+    name?: string;
+    title: string;
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CODExpense | null>(null);
+
+  const returnProject = useMemo(
+    () => (returnToProjectId ? costCenters.find((p) => p.id === returnToProjectId) || null : null),
+    [returnToProjectId, costCenters]
+  );
+
+  const handleReturnToProject = () => {
+    if (!returnToProjectId) return;
+    setSelectedProjectId(returnToProjectId);
+    setReturnToProjectId(null);
+    setActiveModule('cdo_proyectos');
+  };
 
   const selectableCompanies = useMemo(
     () => companies.filter((c) => c.isActive !== false || c.id === companyId),
@@ -279,26 +309,85 @@ export const CODEgresosView: React.FC = () => {
   const handleParseWhatsAppText = () => {
     const text = whatsappRawText.trim();
     if (!text) return;
+    const detectedParts: string[] = [];
+
     const detectedAmount = extractAmountFromWhatsAppText(text);
     if (detectedAmount !== null) {
       setAmountInputType('con_iva');
       setAmountInput(String(detectedAmount));
+      detectedParts.push(`Monto $${fmt(detectedAmount)}`);
     }
 
-    // Auto-match existing active Project or Company mentioned in the pasted WhatsApp message
-    const lowerText = text.toLowerCase();
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    const lowerText = normalize(text);
+
+    // 1) Auto-match active Project or Company
     const matchedProj = selectableProjects.find((p) =>
-      lowerText.includes(p.name.trim().toLowerCase())
+      lowerText.includes(normalize(p.name.trim()))
     );
     if (matchedProj) {
       handleProjectChange(matchedProj.id);
+      detectedParts.push(`Obra: ${matchedProj.name}`);
     } else {
       const matchedComp = selectableCompanies.find((c) =>
-        lowerText.includes(c.name.trim().toLowerCase())
+        lowerText.includes(normalize(c.name.trim()))
       );
       if (matchedComp) {
         handleCompanyChange(matchedComp.id);
+        detectedParts.push(`S.A.: ${matchedComp.name}`);
       }
+    }
+
+    // 2) Auto-match Contractor / Beneficiary (full name or distinctive tokens >= 4 chars)
+    const matchedCtr = selectableContractors.find((ctr) => {
+      const normName = normalize(ctr.name.trim());
+      if (normName.length >= 3 && lowerText.includes(normName)) return true;
+      const tokens = normName.split(/\s+/).filter((t) => t.length >= 4 && !['ing.', 'arq.', 'sa', 'cv', 'del', 'los', 'las'].includes(t));
+      return tokens.length > 0 && tokens.some((tok) => lowerText.includes(tok));
+    });
+    if (matchedCtr) {
+      setContractorId(matchedCtr.id);
+      detectedParts.push(`Contratista: ${matchedCtr.name}`);
+    }
+
+    // 3) Auto-detect Category / Rubro by construction keywords
+    const categoryKeywords: { cat: ExpenseCategory; words: string[] }[] = [
+      {
+        cat: 'mano_obra',
+        words: ['mano de obra', 'nomina', 'raya', 'albanil', 'cuadrilla', 'destajo', 'jornal', 'maestro', 'peon', 'sueldo'],
+      },
+      {
+        cat: 'material',
+        words: ['cemento', 'varilla', 'block', 'arena', 'grava', 'concreto', 'ferreteria', 'acero', 'pintura', 'tablaroca', 'tuberia', 'cable', 'material', 'ladrillo', 'bulto', 'mortero', 'cimbra', 'madera'],
+      },
+      {
+        cat: 'subcontratos',
+        words: ['subcontrato', 'estimacion', 'electrico', 'electrica', 'plomeria', 'carpinteria', 'herreria', 'canceleria', 'aluminio', 'clima', 'aire acondicionado', 'impermeabilizacion', 'yeso', 'piso', 'azulejo'],
+      },
+      {
+        cat: 'maquinaria',
+        words: ['maquinaria', 'renta', 'retroexcavadora', 'revolvedora', 'andamio', 'vibrador', 'grua', 'herramienta', 'compactadora', 'excavadora', 'diesel'],
+      },
+      {
+        cat: 'fletes',
+        words: ['flete', 'acarreo', 'volteo', 'envio', 'mudanza', 'camion', 'transporte', 'escombro'],
+      },
+      {
+        cat: 'indirectos',
+        words: ['oficina', 'cfe', 'luz', 'internet', 'telefono', 'papeleria', 'gasolina', 'viaticos', 'comida', 'honorarios', 'contador', 'imss', 'renta oficina'],
+      },
+    ];
+
+    const matchedCat = categoryKeywords.find((entry) =>
+      entry.words.some((w) => lowerText.includes(w))
+    );
+    if (matchedCat) {
+      setCategory(matchedCat.cat);
+      detectedParts.push(`Rubro: ${EXPENSE_CATEGORY_LABELS[matchedCat.cat]}`);
     }
 
     const cleanedConcept = text
@@ -306,6 +395,11 @@ export const CODEgresosView: React.FC = () => {
       .replace(/\s{2,}/g, ' ')
       .trim();
     setConcept(cleanedConcept.slice(0, 72) || text.slice(0, 72));
+    setWhatsappDetectedNote(
+      detectedParts.length > 0
+        ? `Detectado automáticamente: ${detectedParts.join(' · ')}`
+        : 'Texto copiado al concepto. Revisa monto, obra, rubro y contratista.'
+    );
   };
 
   const handleQuickAddSave = () => {
@@ -352,10 +446,13 @@ export const CODEgresosView: React.FC = () => {
     setCategory('');
     setContractorId('');
     setWhatsappRawText('');
+    setWhatsappDetectedNote(null);
     setLoanInstitution('');
     setCardLast4('');
     setDueDate('');
     setLinkedLoanId('');
+    setReceiptUrl('');
+    setReceiptName('');
   };
 
   const handleStartEdit = (row: CODExpense) => {
@@ -374,6 +471,8 @@ export const CODEgresosView: React.FC = () => {
     setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
     setAmountInput(String(row.total));
     setLinkedLoanId(row.linkedLoanId || '');
+    setReceiptUrl(row.receiptUrl || '');
+    setReceiptName(row.receiptName || '');
     if (row.linkedLoanId && (row.expenseKind === 'prestamo' || row.expenseKind === 'credito_bancario')) {
       const linked = loansCredits.find((l) => l.id === row.linkedLoanId);
       setLoanInstitution(linked?.institution || '');
@@ -387,7 +486,7 @@ export const CODEgresosView: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Consume quick-create or edit jump triggered from Project Dossier
+  // Consume quick-create, edit jump, or filter_expenses shortcut (Fix 5)
   useEffect(() => {
     if (!pendingAction) return;
     if (pendingAction.type === 'new_expense') {
@@ -403,6 +502,15 @@ export const CODEgresosView: React.FC = () => {
         handleStartEdit(target);
       }
       clearPendingAction();
+    } else if (pendingAction.type === 'filter_expenses') {
+      setFilter({ ...INITIAL_ADVANCED_FILTER, projectId: pendingAction.projectId });
+      setStatusFilter('ALL');
+      setKindFilter('ALL');
+      setCategoryFilter('ALL');
+      setContractorFilter('ALL');
+      setActiveFilter('ALL');
+      clearPendingAction();
+      window.scrollTo({ top: 450, behavior: 'smooth' });
     }
   }, [pendingAction, expenses, clearPendingAction]);
 
@@ -425,6 +533,8 @@ export const CODEgresosView: React.FC = () => {
       expenseKind,
       category: category || undefined,
       contractorId: contractorId || undefined,
+      receiptUrl: receiptUrl.trim() || undefined,
+      receiptName: receiptName.trim() || undefined,
       loanInstitution:
         expenseKind === 'prestamo' || expenseKind === 'credito_bancario'
           ? loanInstitution || undefined
@@ -634,32 +744,44 @@ export const CODEgresosView: React.FC = () => {
           </p>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs self-start">
-          <button
-            type="button"
-            onClick={() => setCaptureMode('Manual')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-              captureMode === 'Manual'
-                ? 'bg-slate-900 text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            <span>Captura Manual</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCaptureMode('WhatsApp OCR')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-              captureMode === 'WhatsApp OCR'
-                ? 'bg-emerald-700 text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Pegar Texto WhatsApp</span>
-          </button>
+        {/* Right Controls: Return to Project + Mode Switcher */}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {returnProject && (
+            <button
+              type="button"
+              onClick={handleReturnToProject}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-amber-400" />
+              <span>Volver a {returnProject.name}</span>
+            </button>
+          )}
+          <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+            <button
+              type="button"
+              onClick={() => setCaptureMode('Manual')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                captureMode === 'Manual'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Captura Manual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCaptureMode('WhatsApp OCR')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                captureMode === 'WhatsApp OCR'
+                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Pegar Texto WhatsApp</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -865,7 +987,7 @@ export const CODEgresosView: React.FC = () => {
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
               <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                Pega el mensaje o ticket copiado de WhatsApp: el sistema detecta automáticamente el importe (c/IVA), concepto y proyecto mencionado.
+                Pega el mensaje o ticket copiado de WhatsApp: detecta automáticamente importe (c/IVA), obra, contratista/beneficiario y rubro (material, mano de obra, etc.).
               </span>
             </div>
 
@@ -874,7 +996,7 @@ export const CODEgresosView: React.FC = () => {
                 type="text"
                 value={whatsappRawText}
                 onChange={(e) => setWhatsappRawText(e.target.value)}
-                placeholder="Ej. 40 bultos cemento ferretería Obra Norte total $18,560.00"
+                placeholder="Ej. 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00"
                 className="flex-1 px-3 py-2 text-xs bg-white border border-emerald-300 rounded-xl focus:outline-hidden focus:border-emerald-600"
               />
               <button
@@ -886,6 +1008,11 @@ export const CODEgresosView: React.FC = () => {
                 Extraer Datos del Mensaje
               </button>
             </div>
+            {whatsappDetectedNote && (
+              <div className="text-[11px] font-semibold text-emerald-800 bg-white/80 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                {whatsappDetectedNote}
+              </div>
+            )}
           </div>
         )}
 
@@ -1218,10 +1345,20 @@ export const CODEgresosView: React.FC = () => {
           </div>
         </div>
 
+        {/* Digital Receipt Attachment (Feature F) */}
+        <ReceiptAttachmentInput
+          receiptUrl={receiptUrl}
+          receiptName={receiptName}
+          onChange={({ receiptUrl: url, receiptName: name }) => {
+            setReceiptUrl(url);
+            setReceiptName(name);
+          }}
+        />
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           {feedback ? (
             <div
-              className={`flex items-center gap-2 text-xs font-semibold px-3 py-2 rounded-xl border ${
+              className={`flex flex-wrap items-center gap-2 text-xs font-semibold px-3 py-2 rounded-xl border ${
                 feedback.kind === 'pending'
                   ? 'text-amber-900 bg-amber-50 border-amber-300'
                   : 'text-emerald-800 bg-emerald-50 border-emerald-200'
@@ -1233,6 +1370,16 @@ export const CODEgresosView: React.FC = () => {
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
               <span>{feedback.text}</span>
+              {returnProject && (
+                <button
+                  type="button"
+                  onClick={handleReturnToProject}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                >
+                  <ArrowLeft className="w-3 h-3 text-amber-300" />
+                  <span>Volver a {returnProject.name}</span>
+                </button>
+              )}
             </div>
           ) : !companyId || !accountId ? (
             <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
@@ -1520,6 +1667,22 @@ export const CODEgresosView: React.FC = () => {
                             </button>
                           </>
                         )}
+                        {row.receiptUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewReceipt({
+                                url: row.receiptUrl!,
+                                name: row.receiptName,
+                                title: `Comprobante · Egreso #${row.movNumber}`,
+                              })
+                            }
+                            title="Ver comprobante adjunto"
+                            className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setViewingExpense(row)}
@@ -1658,6 +1821,15 @@ export const CODEgresosView: React.FC = () => {
               ? () => setConfirmDelete(viewingExpense)
               : undefined
           }
+        />
+      )}
+
+      {previewReceipt && (
+        <ReceiptPreviewModal
+          receiptUrl={previewReceipt.url}
+          receiptName={previewReceipt.name}
+          title={previewReceipt.title}
+          onClose={() => setPreviewReceipt(null)}
         />
       )}
 

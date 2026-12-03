@@ -40,6 +40,8 @@ const DashboardContent: React.FC = () => {
     setActiveModule,
     unreadNotificationsCount,
     pendingApprovalsCount,
+    overdueLoansCount,
+    upcomingLoansCount,
     lastSync,
     clearLastSync,
     isSyncing,
@@ -134,6 +136,8 @@ const DashboardContent: React.FC = () => {
               const isActive =
                 activeModule === tab.id || (!activeModule && tab.id === 'cdo_resumen');
               const isNotif = tab.id === 'cdo_notificaciones';
+              const isLoans = tab.id === 'cdo_prestamos';
+              const loanAlertsTotal = overdueLoansCount + upcomingLoansCount;
 
               return (
                 <button
@@ -149,6 +153,20 @@ const DashboardContent: React.FC = () => {
                   {isNotif && notifCount > 0 && (
                     <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black leading-tight">
                       {notifCount}
+                    </span>
+                  )}
+                  {isLoans && loanAlertsTotal > 0 && (
+                    <span
+                      title={
+                        overdueLoansCount > 0
+                          ? `${overdueLoansCount} vencido(s) · ${upcomingLoansCount} próximo(s)`
+                          : `${upcomingLoansCount} próximo(s) a vencer`
+                      }
+                      className={`px-1.5 py-0.2 rounded-full text-white text-[10px] font-black leading-tight ${
+                        overdueLoansCount > 0 ? 'bg-rose-600' : 'bg-amber-600'
+                      }`}
+                    >
+                      {loanAlertsTotal}
                     </span>
                   )}
                 </button>

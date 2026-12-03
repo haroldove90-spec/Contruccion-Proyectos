@@ -7,6 +7,7 @@ import {
   CODAccountComputed,
   CODCompany,
   CODConceptItem,
+  EXPENSE_CATEGORY_LABELS,
 } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
@@ -36,6 +37,8 @@ import {
   AlertCircle,
   FolderOpen,
   Briefcase,
+  Wallet,
+  ExternalLink,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -166,6 +169,7 @@ export const CODCatalogosView: React.FC = () => {
   // Modals
   const [detailModal, setDetailModal] = useState<DetailPayload | null>(null);
   const [deleteModal, setDeleteModal] = useState<DeletePayload | null>(null);
+  const [statementContractorId, setStatementContractorId] = useState<string | null>(null);
 
   // Client form state
   const [clientName, setClientName] = useState('');
@@ -271,6 +275,156 @@ export const CODCatalogosView: React.FC = () => {
     () => concepts.filter((c) => matchesStatus(c.isActive)),
     [concepts, activeFilter]
   );
+
+  // Global Multi-Obra summary per contractor (Feature C)
+  const contractorGlobalStats = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        projectsCount: number;
+        totalContracted: number;
+        totalRetained: number;
+        totalPaid: number;
+        totalPendingExigible: number;
+        byProject: {
+          projectId: string;
+          projectName: string;
+          contractsCount: number;
+          contracted: number;
+          retained: number;
+          paid: number;
+          pendingExigible: number;
+          paymentsCount: number;
+        }[];
+        payments: typeof expenses;
+      }
+    >();
+
+    contractors.forEach((ctr) => {
+      const ctrContracts = projectContracts.filter(
+        (pc) => pc.contractorId === ctr.id && pc.isActive !== false
+      );
+      const ctrExpenses = expenses
+        .filter((e) => e.contractorId === ctr.id && e.isActive !== false)
+        .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+      const projectIds = new Set<string>();
+      ctrContracts.forEach((c) => projectIds.add(c.projectId));
+      ctrExpenses.forEach((e) => projectIds.add(e.projectId || 'NONE'));
+
+      const byProject: {
+        projectId: string;
+        projectName: string;
+        contractsCount: number;
+        contracted: number;
+        retained: number;
+        paid: number;
+        pendingExigible: number;
+        paymentsCount: number;
+      }[] = [];
+
+      let totalContracted = 0;
+      let totalRetained = 0;
+      let totalPaid = 0;
+      let totalPendingExigible = 0;
+
+      projectIds.forEach((pid) => {
+        const proj = pid !== 'NONE' ? costCenters.find((p) => p.id === pid) : undefined;
+        const pContracts = ctrContracts.filter((c) => c.projectId === pid);
+        const pExps = ctrExpenses.filter(
+          (e) => (e.projectId || 'NONE') === pid && e.approvalStatus === 'autorizado'
+        );
+        const contracted = pContracts.reduce((s, c) => s + c.contractedAmount, 0);
+        const retained = pContracts.reduce((s, c) => {
+          if (c.retentionReleased) return s;
+          return s + (c.contractedAmount * (c.retentionPct || 0)) / 100;
+        }, 0);
+        const allWithoutIva =
+          pContracts.length > 0 && pContracts.every((c) => c.includesIva === false);
+        const paid = pExps.reduce((s, e) => s + (allWithoutIva ? e.subtotal : e.total), 0);
+        const exigibleCap = Math.max(0, contracted - retained);
+        const pendingExigible = contracted > 0 ? Math.max(0, exigibleCap - paid) : 0;
+
+        totalContracted += contracted;
+        totalRetained += retained;
+        totalPaid += paid;
+        totalPendingExigible += pendingExigible;
+
+        byProject.push({
+          projectId: pid,
+          projectName:
+            pid === 'NONE'
+              ? 'Gastos Generales / Oficina (Sin Proyecto)'
+              : proj?.name || pExps[0]?.projectName || 'Proyecto',
+          contractsCount: pContracts.length,
+          contracted,
+          retained,
+          paid,
+          pendingExigible,
+          paymentsCount: pExps.length,
+        });
+      });
+
+      byProject.sort((a, b) => b.pendingExigible - a.pendingExigible || b.paid - a.paid);
+
+      map.set(ctr.id, {
+        projectsCount: byProject.length,
+        totalContracted,
+        totalRetained,
+        totalPaid,
+        totalPendingExigible,
+        byProject,
+        payments: ctrExpenses,
+      });
+    });
+
+    return map;
+  }, [contractors, projectContracts, expenses, costCenters]);
+
+  const statementContractor = useMemo(
+    () => (statementContractorId ? contractors.find((c) => c.id === statementContractorId) || null : null),
+    [statementContractorId, contractors]
+  );
+
+  const statementStats = statementContractor
+    ? contractorGlobalStats.get(statementContractor.id) || null
+    : null;
+
+  const handleExportContractorStatement = (format: 'excel' | 'pdf') => {
+    if (!statementContractor || !statementStats) return;
+    const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+    fn({
+      filename: `CDO_EstadoCuenta_Contratista_${statementContractor.name.replace(/\s+/g, '_')}`,
+      sheetName: 'Estado Contratista',
+      title: `Estado de Cuenta Global · ${statementContractor.name}`,
+      subtitle: `${statementStats.projectsCount} obra(s) · Contratado $${fmt(statementStats.totalContracted)} · Retenido $${fmt(statementStats.totalRetained)} · Pagado $${fmt(statementStats.totalPaid)} · Por Pagar $${fmt(statementStats.totalPendingExigible)}`,
+      orientation: 'landscape',
+      columns: [
+        { header: 'Proyecto / Obra', key: 'projectName', width: 30 },
+        { header: 'Contratos', key: 'contractsCount', width: 12 },
+        { header: 'Contratado', key: 'contracted', format: 'currency', width: 16 },
+        { header: 'Fondo Retenido', key: 'retained', format: 'currency', width: 16 },
+        { header: 'Total Pagado', key: 'paid', format: 'currency', width: 16 },
+        { header: 'Por Pagar Exigible', key: 'pendingExigible', format: 'currency', width: 18 },
+      ],
+      rows: statementStats.byProject.map((row) => ({
+        projectName: row.projectName,
+        contractsCount: row.contractsCount,
+        contracted: row.contracted,
+        retained: row.retained,
+        paid: row.paid,
+        pendingExigible: row.pendingExigible,
+      })),
+      summaryRow: {
+        projectName: 'TOTAL GLOBAL CONTRATISTA',
+        contractsCount: statementStats.byProject.reduce((s, r) => s + r.contractsCount, 0),
+        contracted: statementStats.totalContracted,
+        retained: statementStats.totalRetained,
+        paid: statementStats.totalPaid,
+        pendingExigible: statementStats.totalPendingExigible,
+      },
+    });
+  };
 
   const handleConfirmReset = async () => {
     if (!confirmReset) return;
@@ -436,12 +590,14 @@ export const CODCatalogosView: React.FC = () => {
     const incCount = incomes.filter((i) => i.projectId === obra.id).length;
     const expCount = expenses.filter((e) => e.projectId === obra.id).length;
     const loanCount = loansCredits.filter((l) => l.projectId === obra.id).length;
-    const totalLinked = incCount + expCount + loanCount;
+    const contractCount = projectContracts.filter((pc) => pc.projectId === obra.id).length;
+    const totalLinked = incCount + expCount + loanCount + contractCount;
 
     const parts = [
       incCount > 0 ? `${incCount} ingreso(s)` : null,
       expCount > 0 ? `${expCount} egreso(s)` : null,
       loanCount > 0 ? `${loanCount} préstamo(s)/crédito(s)` : null,
+      contractCount > 0 ? `${contractCount} contrato(s) de contratista` : null,
     ].filter(Boolean);
 
     const isAct = obra.isActive !== false;
@@ -1282,16 +1438,20 @@ export const CODCatalogosView: React.FC = () => {
                   <tr className="bg-[#0B2545] text-white">
                     <th className="py-3 px-4 text-left font-bold">Contratista / Beneficiario</th>
                     <th className="py-3 px-4 text-left font-bold">Especialidad / Giro</th>
-                    <th className="py-3 px-4 text-left font-bold">RFC</th>
-                    <th className="py-3 px-4 text-left font-bold">Contacto</th>
+                    <th className="py-3 px-4 text-right font-bold whitespace-nowrap">Contratado</th>
+                    <th className="py-3 px-4 text-right font-bold whitespace-nowrap">Pagado</th>
+                    <th className="py-3 px-4 text-right font-bold whitespace-nowrap bg-[#061830] text-amber-300">
+                      Por Pagar
+                    </th>
                     <th className="py-3 px-4 text-center font-bold">Estado</th>
-                    <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
+                    <th className="py-3 px-4 text-center font-bold w-48">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {filteredContractors.map((ctr) => {
                     const isEditing = editingContractorId === ctr.id;
                     const isAct = ctr.isActive !== false;
+                    const stats = contractorGlobalStats.get(ctr.id);
                     return (
                       <tr
                         key={ctr.id}
@@ -1311,59 +1471,90 @@ export const CODCatalogosView: React.FC = () => {
                               className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             />
                           ) : (
-                            <span className={!isAct ? 'line-through' : ''}>{ctr.name}</span>
+                            <div>
+                              <span className={!isAct ? 'line-through' : ''}>{ctr.name}</span>
+                              {(ctr.rfc || ctr.contact) && (
+                                <div className="text-[10px] text-slate-500 font-normal mt-0.5">
+                                  {ctr.rfc ? <span className="font-mono">{ctr.rfc}</span> : null}
+                                  {ctr.rfc && ctr.contact ? ' · ' : ''}
+                                  {ctr.contact || ''}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="py-3 px-4 text-slate-600">
                           {isEditing ? (
-                            <input
-                              type="text"
-                              value={editContractorData.specialty}
-                              onChange={(e) =>
-                                setEditContractorData({
-                                  ...editContractorData,
-                                  specialty: e.target.value,
-                                })
-                              }
-                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                            />
+                            <div className="space-y-1">
+                              <input
+                                type="text"
+                                value={editContractorData.specialty}
+                                onChange={(e) =>
+                                  setEditContractorData({
+                                    ...editContractorData,
+                                    specialty: e.target.value,
+                                  })
+                                }
+                                placeholder="Especialidad"
+                                className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                              />
+                              <div className="grid grid-cols-2 gap-1">
+                                <input
+                                  type="text"
+                                  value={editContractorData.rfc}
+                                  onChange={(e) =>
+                                    setEditContractorData({
+                                      ...editContractorData,
+                                      rfc: e.target.value,
+                                    })
+                                  }
+                                  placeholder="RFC"
+                                  className="w-full px-2 py-1 border border-slate-300 rounded-lg text-[11px] font-mono"
+                                />
+                                <input
+                                  type="text"
+                                  value={editContractorData.contact}
+                                  onChange={(e) =>
+                                    setEditContractorData({
+                                      ...editContractorData,
+                                      contact: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Contacto"
+                                  className="w-full px-2 py-1 border border-slate-300 rounded-lg text-[11px]"
+                                />
+                              </div>
+                            </div>
                           ) : (
-                            ctr.specialty || '—'
+                            <div>
+                              <div>{ctr.specialty || '—'}</div>
+                              {stats && stats.projectsCount > 0 && (
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  En {stats.projectsCount} obra(s)
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 font-mono text-slate-600">
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editContractorData.rfc}
-                              onChange={(e) =>
-                                setEditContractorData({
-                                  ...editContractorData,
-                                  rfc: e.target.value,
-                                })
-                              }
-                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs font-mono"
-                            />
-                          ) : (
-                            ctr.rfc || '—'
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 font-semibold">
+                          ${fmt(stats?.totalContracted || 0)}
+                          {(stats?.totalRetained || 0) > 0 && (
+                            <div className="text-[10px] text-amber-700 font-semibold">
+                              Ret. ${fmt(stats!.totalRetained)}
+                            </div>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-slate-600">
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editContractorData.contact}
-                              onChange={(e) =>
-                                setEditContractorData({
-                                  ...editContractorData,
-                                  contact: e.target.value,
-                                })
-                              }
-                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                            />
-                          ) : (
-                            ctr.contact || '—'
-                          )}
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-bold">
+                          ${fmt(stats?.totalPaid || 0)}
+                        </td>
+                        <td
+                          className={`py-3 px-4 text-right font-mono tabular-nums font-black bg-slate-50/70 ${
+                            (stats?.totalPendingExigible || 0) > 0
+                              ? 'text-amber-700'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          ${fmt(stats?.totalPendingExigible || 0)}
                         </td>
                         <td className="py-3 px-4 text-center">
                           <span
@@ -1376,7 +1567,7 @@ export const CODCatalogosView: React.FC = () => {
                             {isAct ? 'Activo' : 'Inactivo'}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-center">
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             {isEditing ? (
                               <>
@@ -1404,6 +1595,15 @@ export const CODCatalogosView: React.FC = () => {
                               </>
                             ) : (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => setStatementContractorId(ctr.id)}
+                                  title="Ver Estado de Cuenta Global (todas las obras)"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-[#0B2545] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer"
+                                >
+                                  <Wallet className="w-3 h-3 text-amber-600" />
+                                  <span>Edo. Cta.</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openContractorDetail(ctr)}
@@ -1457,7 +1657,7 @@ export const CODCatalogosView: React.FC = () => {
                   })}
                   {filteredContractors.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
                         No hay contratistas o beneficiarios registrados con este filtro. Agrega el primero arriba.
                       </td>
                     </tr>
@@ -2445,6 +2645,238 @@ export const CODCatalogosView: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Global Multi-Project Contractor Statement Modal (Feature C) */}
+      {statementContractor && statementStats && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
+          onClick={() => setStatementContractorId(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B2545] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  Estado de Cuenta Global Multi-Obra
+                </div>
+                <h2 className="text-base md:text-lg font-black">{statementContractor.name}</h2>
+                <p className="text-[11px] text-slate-300">
+                  {statementContractor.specialty || 'Contratista / Beneficiario'}
+                  {statementContractor.rfc ? ` · RFC: ${statementContractor.rfc}` : ''}
+                  {statementContractor.contact ? ` · ${statementContractor.contact}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportContractorStatement('excel')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportContractorStatement('pdf')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatementContractorId(null)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+                  title="Cerrar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5">
+              {/* 4 Global KPI Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Total Contratado
+                  </div>
+                  <div className="text-lg font-black font-mono text-slate-900 mt-0.5">
+                    ${fmt(statementStats.totalContracted)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    En {statementStats.projectsCount} obra(s)
+                  </div>
+                </div>
+                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    Fondo Retenido
+                  </div>
+                  <div className="text-lg font-black font-mono text-amber-800 mt-0.5">
+                    ${fmt(statementStats.totalRetained)}
+                  </div>
+                  <div className="text-[10px] text-amber-700">Retenciones vigentes</div>
+                </div>
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                    Total Pagado
+                  </div>
+                  <div className="text-lg font-black font-mono text-emerald-800 mt-0.5">
+                    ${fmt(statementStats.totalPaid)}
+                  </div>
+                  <div className="text-[10px] text-emerald-700">
+                    {statementStats.payments.filter((e) => e.approvalStatus === 'autorizado').length}{' '}
+                    pago(s) autorizado(s)
+                  </div>
+                </div>
+                <div className="bg-[#0B2545] text-white rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    Por Pagar Exigible
+                  </div>
+                  <div className="text-lg font-black font-mono text-white mt-0.5">
+                    ${fmt(statementStats.totalPendingExigible)}
+                  </div>
+                  <div className="text-[10px] text-slate-300">Saldo neto pendiente</div>
+                </div>
+              </div>
+
+              {/* Table 1: Breakdown by Project */}
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                  Saldos por Obra / Proyecto
+                </h3>
+                <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                        <th className="py-2.5 px-3 text-left font-bold">Proyecto / Obra</th>
+                        <th className="py-2.5 px-3 text-center font-bold">Contratos</th>
+                        <th className="py-2.5 px-3 text-right font-bold">Contratado</th>
+                        <th className="py-2.5 px-3 text-right font-bold">Retenido</th>
+                        <th className="py-2.5 px-3 text-right font-bold">Pagado</th>
+                        <th className="py-2.5 px-3 text-right font-black text-[#0B2545]">Por Pagar</th>
+                        <th className="py-2.5 px-3 text-center font-bold">Expediente</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {statementStats.byProject.map((row) => (
+                        <tr key={row.projectId} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-3 font-bold text-slate-900">{row.projectName}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-600">
+                            {row.contractsCount}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono">${fmt(row.contracted)}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-amber-700">
+                            ${fmt(row.retained)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono text-emerald-700 font-bold">
+                            ${fmt(row.paid)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 text-right font-mono font-black ${
+                              row.pendingExigible > 0 ? 'text-amber-700' : 'text-slate-500'
+                            }`}
+                          >
+                            ${fmt(row.pendingExigible)}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            {row.projectId !== 'NONE' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStatementContractorId(null);
+                                  openProjectDossier(row.projectId);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                              >
+                                <span>Abrir Obra</span>
+                                <ExternalLink className="w-3 h-3 text-amber-300" />
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">Oficina</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {statementStats.byProject.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                            Este contratista aún no tiene contratos ni pagos registrados en ninguna obra.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Table 2: Chronological payments across all works */}
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                  Historial Cronológico de Pagos ({statementStats.payments.length})
+                </h3>
+                <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-64 overflow-y-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3 text-left font-bold">Fecha</th>
+                        <th className="py-2 px-3 text-left font-bold">Obra</th>
+                        <th className="py-2 px-3 text-left font-bold">Concepto</th>
+                        <th className="py-2 px-3 text-left font-bold">Rubro</th>
+                        <th className="py-2 px-3 text-left font-bold">Cuenta</th>
+                        <th className="py-2 px-3 text-right font-bold">Total</th>
+                        <th className="py-2 px-3 text-center font-bold">Estatus</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {statementStats.payments.map((exp) => (
+                        <tr key={exp.id} className="hover:bg-slate-50">
+                          <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
+                            {exp.date}
+                          </td>
+                          <td className="py-2 px-3 font-semibold text-slate-800">
+                            {exp.projectName || 'Gastos Generales / Oficina'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-700">{exp.concept}</td>
+                          <td className="py-2 px-3 text-slate-500">
+                            {exp.category ? EXPENSE_CATEGORY_LABELS[exp.category] : '—'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-600">{exp.accountName}</td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                            ${fmt(exp.total)}
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                exp.approvalStatus === 'autorizado'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : exp.approvalStatus === 'pendiente'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {exp.approvalStatus}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                      {statementStats.payments.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-6 text-center text-slate-400">
+                            Sin pagos registrados para este contratista.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
