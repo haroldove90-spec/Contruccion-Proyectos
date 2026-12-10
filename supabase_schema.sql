@@ -1,7 +1,7 @@
 -- ============================================================================
--- SUPABASE SQL SCHEMA — PROYECTO: projectos_inmobiliarios (qflgjlwfzfqspxvwoegs)
--- Módulos CDO: Resumen, Ingresos, Egresos (con Autorización), Control Bancario,
---              Préstamos y Tarjetas Bancarias, Notificaciones, Catálogos y Perfil
+-- SUPABASE SQL SCHEMA — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
+-- Módulos CDO: Resumen, Proyectos, Contratistas/Retenciones, Ingresos, Egresos (con Autorización),
+--              Control Bancario y Traspasos, Préstamos y Tarjetas, Notificaciones, Catálogos y Perfil
 -- Incluye: soporte Activo/Inactivo (is_active) en todas las tablas.
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- Es idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
@@ -464,7 +464,7 @@ INSERT INTO public.cdo_users (id, full_name, username, password_hash, role, posi
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
--- ACTIVACIÓN DE SUPABASE REALTIME EN LAS 12 TABLAS (IDEMPOTENTE)
+-- ACTIVACIÓN DE SUPABASE REALTIME EN LAS 13 TABLAS (IDEMPOTENTE)
 -- Permite sincronización instantánea entre múltiples usuarios y dispositivos
 -- ============================================================================
 DO $$
