@@ -760,7 +760,7 @@ export const CODProyectosView: React.FC = () => {
       .filter((i) =>
         filterMov(
           i.date,
-          `${i.concept} ${i.clientName || ''} ${i.accountName} ${i.companyName}`,
+          `#${i.movNumber} ${i.invoiceFolio || ''} ${i.concept} ${i.clientName || ''} ${i.accountName} ${i.companyName}`,
           i.isActive
         )
       )
@@ -786,7 +786,7 @@ export const CODProyectosView: React.FC = () => {
         }
         return filterMov(
           e.date,
-          `${e.concept} ${e.clientName || ''} ${e.contractorName || ''} ${
+          `#${e.movNumber} ${e.invoiceFolio || ''} ${e.concept} ${e.clientName || ''} ${e.contractorName || ''} ${
             e.category ? EXPENSE_CATEGORY_LABELS[e.category] : ''
           } ${e.accountName} ${e.companyName} ${e.approvalStatus}`,
           e.isActive
@@ -903,6 +903,7 @@ export const CODProyectosView: React.FC = () => {
             title: 'Ingresos del Proyecto',
             columns: [
               { header: 'Fecha', key: 'date', width: 12 },
+              { header: 'Folio / Factura', key: 'folio', width: 15 },
               { header: 'Concepto', key: 'concept', width: 30 },
               { header: 'Cliente', key: 'client', width: 22 },
               { header: 'Cuenta Depósito', key: 'account', width: 20 },
@@ -913,6 +914,7 @@ export const CODProyectosView: React.FC = () => {
             ],
             rows: filteredIncomes.map((i) => ({
               date: i.date,
+              folio: i.invoiceFolio || `#${i.movNumber}`,
               concept: i.concept,
               client: i.clientName || '—',
               account: i.accountName,
@@ -933,6 +935,7 @@ export const CODProyectosView: React.FC = () => {
             title: 'Egresos del Proyecto (por Rubro y Contratista)',
             columns: [
               { header: 'Fecha', key: 'date', width: 12 },
+              { header: 'Folio / Factura', key: 'folio', width: 15 },
               { header: 'Rubro / Categoría', key: 'category', width: 18 },
               { header: 'Concepto / Proveedor', key: 'concept', width: 28 },
               { header: 'Contratista / Beneficiario', key: 'contractor', width: 22 },
@@ -945,6 +948,7 @@ export const CODProyectosView: React.FC = () => {
             ],
             rows: filteredExpenses.map((e) => ({
               date: e.date,
+              folio: e.invoiceFolio || `#${e.movNumber}`,
               category: e.category ? EXPENSE_CATEGORY_LABELS[e.category] : 'Sin clasificar',
               concept: e.concept,
               contractor: e.contractorName || '—',
@@ -1740,10 +1744,15 @@ export const CODProyectosView: React.FC = () => {
                           )}
                         </td>
                         <td className="py-3 px-3 font-semibold text-slate-900">
-                          <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span className={!isAct ? 'line-through' : ''}>{item.raw.concept}</span>
+                            {item.raw.invoiceFolio && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
+                                Folio: {item.raw.invoiceFolio}
+                              </span>
+                            )}
                             {!isAct && (
-                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
                                 Inactivo
                               </span>
                             )}
@@ -1932,12 +1941,19 @@ export const CODProyectosView: React.FC = () => {
                           {inc.date}
                         </td>
                         <td className="py-3 px-3 font-bold text-slate-900">
-                          <span className={!isAct ? 'line-through' : ''}>{inc.concept}</span>
-                          {!isAct && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
-                              Inactivo
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={!isAct ? 'line-through' : ''}>{inc.concept}</span>
+                            {inc.invoiceFolio && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
+                                Folio: {inc.invoiceFolio}
+                              </span>
+                            )}
+                            {!isAct && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+                                Inactivo
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-slate-600">{inc.clientName || '—'}</td>
                         <td className="py-3 px-3 text-slate-700">{inc.accountName}</td>
@@ -2195,12 +2211,19 @@ export const CODProyectosView: React.FC = () => {
                             )}
                           </td>
                           <td className="py-3 px-3 font-bold text-slate-900">
-                            <span className={!isAct ? 'line-through' : ''}>{exp.concept}</span>
-                            {!isAct && (
-                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
-                                Inactivo
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={!isAct ? 'line-through' : ''}>{exp.concept}</span>
+                              {exp.invoiceFolio && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
+                                  Folio: {exp.invoiceFolio}
+                                </span>
+                              )}
+                              {!isAct && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
+                                  Inactivo
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-3">
                             {exp.contractorName ? (

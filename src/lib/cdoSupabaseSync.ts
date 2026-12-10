@@ -58,8 +58,8 @@ function isMissingIsActiveError(error: { message?: string; code?: string } | nul
 
 const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
   cdo_projects: ['contract_value', 'estimated_cost_budget'],
-  cdo_incomes: ['receipt_url', 'receipt_name'],
-  cdo_expenses: ['category', 'contractor_id', 'contractor_name', 'receipt_url', 'receipt_name'],
+  cdo_incomes: ['invoice_folio', 'receipt_url', 'receipt_name'],
+  cdo_expenses: ['category', 'contractor_id', 'contractor_name', 'invoice_folio', 'receipt_url', 'receipt_name'],
   cdo_project_contracts: ['includes_iva', 'retention_released', 'retention_released_at_ms'],
 };
 
@@ -278,6 +278,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         total: Number(r.total) || 0,
         accountId: r.account_id || '',
         accountName: r.account_name,
+        invoiceFolio: r.invoice_folio || undefined,
         receiptUrl: r.receipt_url || undefined,
         receiptName: r.receipt_name || undefined,
         isActive: r.is_active !== false,
@@ -312,6 +313,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         category: (r.category || undefined) as ExpenseCategory | undefined,
         contractorId: r.contractor_id || undefined,
         contractorName: r.contractor_name || undefined,
+        invoiceFolio: r.invoice_folio || undefined,
         receiptUrl: r.receipt_url || undefined,
         receiptName: r.receipt_name || undefined,
         isActive: r.is_active !== false,
@@ -496,6 +498,7 @@ export async function dbUpsertIncome(i: CODIncome) {
       total: i.total,
       account_id: i.accountId || null,
       account_name: i.accountName,
+      invoice_folio: i.invoiceFolio || null,
       receipt_url: i.receiptUrl || null,
       receipt_name: i.receiptName || null,
       is_active: i.isActive !== false,
@@ -542,6 +545,7 @@ export async function dbUpsertExpense(e: CODExpense) {
       category: e.category || null,
       contractor_id: e.contractorId || null,
       contractor_name: e.contractorName || null,
+      invoice_folio: e.invoiceFolio || null,
       receipt_url: e.receiptUrl || null,
       receipt_name: e.receiptName || null,
       is_active: e.isActive !== false,

@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_incomes (
   total NUMERIC(14, 2) NOT NULL CHECK (total >= 0),
   account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
   account_name TEXT NOT NULL,
+  invoice_folio TEXT,
   receipt_url TEXT,
   receipt_name TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
@@ -129,6 +130,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   category TEXT,
   contractor_id TEXT,
   contractor_name TEXT,
+  invoice_folio TEXT,
   receipt_url TEXT,
   receipt_name TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
@@ -275,8 +277,10 @@ ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS contractor_name TEXT;
 ALTER TABLE public.cdo_contractors ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS contract_value NUMERIC(14, 2) NOT NULL DEFAULT 0;
 ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS estimated_cost_budget NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS invoice_folio TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_url TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_name TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS invoice_folio TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_url TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_name TEXT;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS includes_iva BOOLEAN NOT NULL DEFAULT true;
@@ -293,10 +297,12 @@ CREATE INDEX IF NOT EXISTS idx_cdo_users_username ON public.cdo_users(username);
 CREATE INDEX IF NOT EXISTS idx_cdo_incomes_company ON public.cdo_incomes(company_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_incomes_account ON public.cdo_incomes(account_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_incomes_date ON public.cdo_incomes(date);
+CREATE INDEX IF NOT EXISTS idx_cdo_incomes_folio ON public.cdo_incomes(invoice_folio);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_company ON public.cdo_expenses(company_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_account ON public.cdo_expenses(account_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_project ON public.cdo_expenses(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_date ON public.cdo_expenses(date);
+CREATE INDEX IF NOT EXISTS idx_cdo_expenses_folio ON public.cdo_expenses(invoice_folio);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_status ON public.cdo_expenses(approval_status);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_category ON public.cdo_expenses(category);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_contractor ON public.cdo_expenses(contractor_id);

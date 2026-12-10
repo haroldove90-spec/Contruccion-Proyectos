@@ -188,6 +188,7 @@ export const CODBancosView: React.FC = () => {
       projectId?: string;
       clientId?: string;
       extra: string;
+      folio?: string;
       amount: number;
       altAmount?: number;
       timestamp: number;
@@ -209,11 +210,18 @@ export const CODBancosView: React.FC = () => {
         accountName: i.accountName,
         projectId: i.projectId,
         clientId: i.clientId,
-        extra: i.projectName
-          ? `Obra: ${i.projectName}`
-          : i.clientName
-          ? `Cliente: ${i.clientName}`
-          : 'Cobro directo',
+        extra: [
+          `#${i.movNumber}`,
+          i.invoiceFolio ? `Folio: ${i.invoiceFolio}` : null,
+          i.projectName
+            ? `Obra: ${i.projectName}`
+            : i.clientName
+            ? `Cliente: ${i.clientName}`
+            : 'Cobro directo',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        folio: i.invoiceFolio,
         amount: i.total,
         altAmount: i.subtotal,
         timestamp: i.timestamp,
@@ -225,6 +233,8 @@ export const CODBancosView: React.FC = () => {
       .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
       .map((e) => {
         const extraParts = [
+          `#${e.movNumber}`,
+          e.invoiceFolio ? `Folio: ${e.invoiceFolio}` : null,
           e.projectId ? `Obra: ${e.projectName}` : 'Gasto General / Oficina',
           e.category ? EXPENSE_CATEGORY_LABELS[e.category] : null,
           e.contractorName ? `Benef.: ${e.contractorName}` : null,
@@ -242,6 +252,7 @@ export const CODBancosView: React.FC = () => {
           projectId: e.projectId,
           clientId: e.clientId,
           extra: extraParts.join(' · '),
+          folio: e.invoiceFolio,
           amount: e.total,
           altAmount: e.subtotal,
           timestamp: e.timestamp,
@@ -411,6 +422,7 @@ export const CODBancosView: React.FC = () => {
     columns: [
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Tipo', key: 'tipo', width: 16 },
+      { header: 'Folio / Ref.', key: 'folio', width: 16 },
       { header: 'Concepto', key: 'concept', width: 30 },
       { header: 'Cuenta', key: 'accountName', width: 22 },
       { header: 'S.A.', key: 'companyName', width: 18 },
@@ -427,6 +439,7 @@ export const CODBancosView: React.FC = () => {
           : m.kind === 'traspaso_entrada'
           ? 'Traspaso (+)'
           : 'Traspaso (⇄)',
+      folio: m.folio || m.transferRecord?.reference || '—',
       concept: m.concept,
       accountName: m.accountName,
       companyName: m.companyName,
@@ -1185,6 +1198,11 @@ export const CODBancosView: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-bold text-slate-900 truncate">{mov.concept}</span>
+                      {(mov.folio || mov.transferRecord?.reference) && (
+                        <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold">
+                          Folio: {mov.folio || mov.transferRecord?.reference}
+                        </span>
+                      )}
                       {isTransfer && (
                         <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
                           Traspaso
@@ -1257,6 +1275,10 @@ export const CODBancosView: React.FC = () => {
                                 : 'Egreso (−)',
                           },
                           { label: 'Fecha', value: mov.date },
+                          {
+                            label: 'Folio / Factura / Ref.',
+                            value: mov.folio || mov.transferRecord?.reference || 'Sin folio externo',
+                          },
                           { label: 'Concepto', value: mov.concept },
                           { label: 'Cuenta(s)', value: mov.accountName },
                           { label: 'Empresa S.A.', value: mov.companyName },

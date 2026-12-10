@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v2.8 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.0 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -492,13 +492,14 @@ export function buildUserManualPDFDocument(): jsPDF {
   y += 20;
 
   const tocItems = [
-    { num: '01', title: 'Especificaciones del Sistema', desc: 'Arquitectura cloud, motor financiero al centavo, seguridad, PWA y exportaciones.' },
+    { num: '01', title: 'Especificaciones del Sistema', desc: 'Arquitectura cloud, motor fiscal (s/IVA, c/IVA, 0%), seguridad, PWA y exportaciones.' },
     { num: '02', title: 'Acceso, Sesión y Sincronización', desc: 'Inicio de sesión seguro, persistencia al recargar (F5), interfaz y sincronización en vivo.' },
     { num: '03', title: 'Roles y Flujo de Autorización', desc: 'Permisos exactos de Admin vs Administración y candados de control interno.' },
     { num: '04', title: 'Arranque desde Cero', desc: 'Borrado permanente de datos de muestra y secuencia correcta de captura real.' },
-    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Operación detallada de Resumen, Proyectos, Ingresos, Egresos, Bancos, Préstamos y más.' },
-    { num: '06', title: 'Acciones Estándar e Historial', desc: 'Ver, Editar, Desactivar vs Borrar, protección de catálogos y reportes Excel/PDF.' },
-    { num: '07', title: 'Rutina Diaria y FAQ', desc: 'Checklists diarios recomendados para Administración y Dirección + preguntas frecuentes.' },
+    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Resumen, Proyectos, Contratistas/Retenciones, Ingresos, Egresos, Bancos/Traspasos y Préstamos.' },
+    { num: '06', title: 'Folios, WhatsApp y Comprobantes', desc: 'Uso de No. Mov y Folio de Factura/Nota, captura desde WhatsApp OCR y adjuntos digitales.' },
+    { num: '07', title: 'Acciones Estándar e Historial', desc: 'Ver, Editar, Desactivar vs Borrar, protección de catálogos y reportes Excel/PDF.' },
+    { num: '08', title: 'Rutina Diaria y FAQ', desc: 'Checklists diarios recomendados para Administración y Dirección + preguntas frecuentes.' },
   ];
 
   const tocGap = 10;
@@ -631,14 +632,14 @@ export function buildUserManualPDFDocument(): jsPDF {
     head: [['Componente / Rubro', 'Especificación Oficial Implementada']],
     body: [
       ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil).'],
-      ['Estructura Organizacional', 'Soporte ilimitado para Sociedades Anónimas (S.A.), Clientes, Proyectos/Obras, Cuentas Bancarias/Efectivo y Conceptos.'],
-      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 10 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
+      ['Estructura Organizacional', 'Soporte ilimitado para Empresas (S.A.), Clientes, Proyectos/Obras, Contratistas, Cuentas Bancarias/Efectivo y Conceptos.'],
+      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 13 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
       ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
       ['Seguridad de Acceso', 'Autenticación por usuario/contraseña con cifrado criptográfico SHA-256, sesión persistente al recargar (F5) y gestión de usuarios por Admin.'],
       ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, créditos bancarios y abonos solicitados por Administración.'],
-      ['Sincronización Integral', 'Enlace bidireccional entre Egresos, Bancos, Préstamos y Tarjetas, Expedientes de Proyectos y Resumen Consolidado sin doble captura.'],
-      ['Captura Ágil en Campo', 'Captura manual rápida y Simulador WhatsApp OCR para extraer importes y conceptos desde mensajes o tickets de obra.'],
-      ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier completo por Proyecto.'],
+      ['Control de Obra y Tesorería', 'Traspasos entre cuentas propias, Gastos Generales/Oficina, Saldos Por Pagar y Retenciones/Fondo de Garantía por contratista.'],
+      ['Folios, WhatsApp y Adjuntos', 'Folio consecutivo automático (No. Mov), campo dedicado Folio/Factura/Nota/Ref., extractor WhatsApp OCR y comprobantes digitales (Foto/PDF/Enlace).'],
+      ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier por Proyecto y Estado de Cuenta Multi-Obra.'],
       ['Navegadores Compatibles', 'Google Chrome, Microsoft Edge, Apple Safari (iOS/macOS) y Mozilla Firefox en sus versiones actuales.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
@@ -948,11 +949,11 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M1',
     'Resumen Financiero Consolidado',
-    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Sociedad Anónima y en Consolidado Global.',
+    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Empresa (S.A.) y en Consolidado Global.',
     [
       'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto (Ingresos menos Egresos) y Saldo en Bancos y Efectivo.',
-      'Selector "Total c/IVA" vs "Base s/IVA": Cambia instantáneamente la base de lectura (el saldo bancario siempre refleja efectivo real en cuenta).',
-      'Acceso rápido por obra: Haz clic en cualquier proyecto de la tabla para abrir directamente su Expediente Individual.',
+      'Selector "Total c/IVA" vs "Base s/IVA" + Alertas: Cambia la base de lectura y muestra avisos directos de Préstamos vencidos o próximos a vencer.',
+      'Accesos rápidos: Haz clic en cualquier obra para abrir su Expediente o en "Gastos Generales / Oficina" para ver filtrados los gastos indirectos.',
     ],
     COLORS.navy,
     sec5
@@ -961,11 +962,12 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M2',
     'Proyectos (Expediente Individual por Obra)',
-    'Espacio exclusivo para consultar y auditar de forma independiente la rentabilidad y el historial de cada proyecto.',
+    'Control integral de rentabilidad, cobros, gastos por rubro y trazabilidad de contratistas para cada obra.',
     [
-      'Directorio de Obras: Muestra tarjetas y tabla comparativa con Ingresos, Egresos autorizados, Utilidad/Flujo Neto y Deuda de préstamos por obra.',
-      'Expediente Completo: Al entrar a un proyecto ves sus KPIs propios, datos del cliente (RFC y contacto), edición rápida y 4 pestañas (Estado de Cuenta, Ingresos, Egresos y Préstamos).',
-      'Dossier de Proyecto: Exporta un archivo Excel multi-hoja o un Dossier ejecutivo en PDF exclusivo de esa obra.',
+      'Valor Contrato y Presupuesto: Controla cuánto falta por cobrar al cliente (Por Cobrar Cliente) y qué porcentaje del presupuesto de costo llevas ejercido.',
+      'Filtros por Rubro y Contratista: Desglosa egresos de la obra por Mano de Obra, Materiales, Subcontratos, Maquinaria, Fletes, Indirectos o beneficiario.',
+      'Contratistas, Por Pagar y Retenciones: Registra contratos con % de Fondo de Garantía, consulta el saldo neto exigible y libera fondos en 1 clic.',
+      'Dossier de Proyecto: Exporta un Excel multi-hoja o un Dossier PDF exclusivo de esa obra incluyendo folios y saldos de contratistas.',
     ],
     COLORS.amber,
     sec5
@@ -974,11 +976,11 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M3',
     'Módulo de Ingresos (Cobros)',
-    'Captura anticipos, estimaciones, finiquitos y cobros directos con cálculo fiscal automático y abono bancario inmediato.',
+    'Captura anticipos, estimaciones, finiquitos y cobros en efectivo o factura con abono bancario inmediato.',
     [
-      'Cálculo automático: Ingresa el Monto sin IVA y el sistema calcula IVA (16%) y Total con IVA, sumándolo al instante a la cuenta de depósito.',
-      'Autorrelleno inteligente: Al elegir un Proyecto, se vinculan automáticamente su Cliente, S.A. facturadora y cuenta bancaria sugerida.',
-      'Alta rápida (+ Nuevo): Permite crear un Cliente, Proyecto, Cuenta o Concepto sin abandonar el formulario de captura.',
+      '3 modos fiscales exactos: Captura en "s/IVA" (+16%), "c/IVA" (desglose inverso) o "0% Efec." (pagos en efectivo sin IVA).',
+      'Folio y Comprobante Digital: Captura el Folio/No. Factura/Nota/Ref. y adjunta la foto, PDF o enlace de respaldo visible en todas las vistas.',
+      'Autorrelleno inteligente: Al elegir un Proyecto, se vinculan automáticamente Cliente y cuenta sugerida; incluye botón para regresar al Expediente.',
     ],
     COLORS.emerald,
     sec5
@@ -986,13 +988,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M4',
-    'Módulo de Egresos (Gastos, Préstamos, Créditos y WhatsApp OCR)',
-    'Centraliza toda salida de dinero ligada obligatoriamente a Obra, S.A. Pagadora y Cuenta Bancaria de origen.',
+    'Módulo de Egresos (Obra, Oficina, Préstamos y WhatsApp OCR)',
+    'Centraliza salidas de dinero para obras o gastos indirectos de oficina, ligadas a S.A. Pagadora y Cuenta Bancaria.',
     [
-      'Captura exacta s/IVA o c/IVA: Permite elegir cómo capturar el importe asegurando exactitud matemática al centavo ($0.00 de variación).',
-      'Clasificación sincronizada: Registra Gasto Operativo, Préstamo (crea automáticamente el registro en Préstamos), Crédito/Tarjeta o Abono a Préstamo.',
-      'Simulador WhatsApp OCR: Extrae monto y descripción automáticamente desde mensajes o comprobantes de compra en obra.',
-      'Cuadratura de totales: El pie de tabla suma únicamente Egresos Autorizados y Activos (cuadrando con Resumen y Bancos) e indica aparte el monto Pendiente.',
+      'Obra opcional (Gastos de Oficina): Deja sin proyecto para registrar gastos indirectos (renta, luz, papelería) sin distorsionar costos de obra.',
+      'Clasificación completa: Asigna Rubro/Categoría, Contratista/Beneficiario, Folio de Factura/Nota/Ticket, modo fiscal (s/IVA, c/IVA, 0%) y Comprobante Digital.',
+      'Pegar Texto WhatsApp (OCR): Extrae automáticamente monto, folio/factura, obra, contratista y rubro desde mensajes de WhatsApp (ver Sección 06).',
+      'Cuadratura exacta: El pie de tabla suma únicamente Egresos Autorizados y Activos e indica aparte los Pendientes de autorización.',
     ],
     COLORS.blue,
     sec5
@@ -1004,11 +1006,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M5',
-    'Control Bancario y Efectivo',
+    'Control Bancario, Efectivo y Traspasos entre Cuentas',
     'Conciliación automática de todas las cuentas bancarias y cajas de efectivo del grupo en una sola matriz.',
     [
-      'Fórmula en vivo: Saldo Actual = Saldo Inicial + Ingresos Activos (+) - Egresos Autorizados Activos (-).',
-      'Historial filtrado por cuenta: Haz clic en cualquier banco para revisar y exportar exclusivamente sus entradas y salidas sincronizadas.',
+      'Traspasos entre Cuentas Propias: Mueve dinero de Banco a Banco o a Caja Chica (con Folio SPEI opcional) sin inflar Ingresos ni Egresos.',
+      'Fórmula en vivo: Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) + Traspasos Entrada - Traspasos Salida.',
+      'Búsqueda completa: Filtra por cuenta, tipo (Ingreso/Egreso/Traspaso), monto con o sin IVA, folio, contratista, rubro y Gastos de Oficina.',
     ],
     COLORS.navy,
     sec5
@@ -1016,11 +1019,11 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M6',
-    'Préstamos y Tarjetas Bancarias',
-    'Seguimiento de deuda vigente, parcialidades abonadas y vencimientos por Obra, Cliente o Sociedad Anónima.',
+    'Préstamos y Tarjetas Bancarias (con Alertas de Vencimiento)',
+    'Seguimiento de deuda vigente, parcialidades abonadas y alertas automáticas de fechas de pago por Obra o S.A.',
     [
-      'Sincronización bidireccional: Cualquier edición, desactivación, abono o borrado de un préstamo vinculado a Egresos actualiza ambos módulos automáticamente.',
-      'Abonos controlados (+ Abonar): Descuenta saldo pendiente y genera su egreso bancario; si lo captura Administración, pasa primero por autorización del Admin.',
+      'Alertas automáticas: Detecta préstamos/tarjetas vencidos o por vencer en los próximos 7 días, mostrando contador en el menú y botón de filtro rápido.',
+      'Sincronización bidireccional y Abonos (+ Abonar): Descuenta saldo pendiente y genera su egreso bancario con autorización previa cuando captura Administración.',
     ],
     COLORS.amber,
     sec5
@@ -1040,11 +1043,11 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M8',
-    'Catálogos y Clientes',
-    'Administración centralizada de los 5 catálogos maestros: Clientes, Proyectos, Cuentas Bancarias, Empresas S.A. y Conceptos.',
+    'Catálogos, Clientes y Estado de Cuenta Multi-Obra',
+    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas, Cuentas Bancarias, Empresas S.A. y Conceptos.',
     [
-      'Propagación automática de nombres: Si cambias el nombre de una S.A., Cliente, Proyecto o Cuenta, el cambio se actualiza en los registros ligados en la nube.',
-      'Protección de integridad: Al intentar eliminar un catálogo con movimientos históricos, el sistema muestra el conteo exacto y recomienda desactivarlo.',
+      'Estado de Cuenta Global por Contratista: Desde la pestaña Contratistas consulta cuánto se le debe a un contratista sumando todas sus obras y exporta a Excel/PDF.',
+      'Propagación automática y protección: Renombrar una S.A., Cliente, Obra o Cuenta actualiza los registros ligados y protege contra borrados accidentales.',
     ],
     COLORS.blue,
     sec5
@@ -1063,24 +1066,91 @@ export function buildUserManualPDFDocument(): jsPDF {
   );
 
   // =========================================================================
-  // PAGINA 8 · SECCION 06: LAS 6 ACCIONES ESTANDAR, FILTROS E HISTORIAL
+  // PAGINA 8 · SECCION 06: GUIA DETALLADA DE FOLIOS, WHATSAPP OCR Y COMPROBANTES
   // =========================================================================
-  const sec6 = '06. Acciones Estándar e Historial';
+  const sec6 = '06. Folios, WhatsApp y Comprobantes';
   doc.addPage();
   drawPageHeader(sec6);
   drawSectionTitle(
     '06',
+    'Guía Práctica: Folios, Compras por WhatsApp y Comprobantes',
+    'Cómo llevar el control de folios internos y de factura, cargar tickets de WhatsApp y respaldar pagos',
+    sec6
+  );
+
+  drawTwoColCards(
+    [
+      {
+        tag: 'Folio Interno · Automático',
+        title: 'Número de Movimiento (No. Mov)',
+        body: 'Cada Ingreso y cada Egreso recibe automáticamente un número consecutivo propio (#1, #2, #3...). No se escribe ni edita a mano: garantiza auditoría. Si desactivas o eliminas un registro intermedio, los demás conservan su folio original y el siguiente toma el más alto + 1.',
+        accent: COLORS.navy,
+      },
+      {
+        tag: 'Folio Externo · Opcional',
+        title: 'Folio / No. Factura / Nota / Ref.',
+        body: 'Campo dedicado en Ingresos y Egresos para capturar el número de factura, nota de remisión, ticket o referencia bancaria (ej. FAC-1042, Nota 25, SPEI-8821). En Traspasos existe también "Referencia / Folio SPEI". Es buscable y aparece en tablas, detalles, Excel y PDF.',
+        accent: COLORS.blue,
+      },
+    ],
+    sec6
+  );
+
+  drawCallout(
+    '¿Cómo cargar una compra enviada por WhatsApp? (Extractor WhatsApp OCR)',
+    'Esta herramienta funciona dentro del módulo de Egresos copiando y pegando el texto del mensaje de WhatsApp que envían desde obra (no requiere conectar un número telefónico ni bots externos). Sigue estos 5 pasos:\n1) Entra a Egresos y pulsa el botón verde "Pegar Texto WhatsApp" (arriba a la derecha del formulario).\n2) Pega el mensaje recibido (Ej.: "Factura A-1042 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00").\n3) Haz clic en "Extraer Datos del Mensaje" para que el sistema llene automáticamente los campos reconocidos.\n4) Verifica el monto (cambia a "0% Efec." si fue pago en efectivo sin IVA), elige la Cuenta Bancaria/Caja y adjunta la foto del ticket con "Subir Foto / PDF".\n5) Guarda el egreso: quedará marcado con la etiqueta "WhatsApp OCR" (y pasará a autorización si captura Administración).',
+    sec6,
+    'emerald'
+  );
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Dato Detectado por WhatsApp OCR', 'Qué reconoce automáticamente del texto pegado']],
+    body: [
+      ['Importe / Monto', 'Cantidades con signo "$" o palabras como "total:", "monto:", "pago:", "MXN" (por defecto en modo c/IVA; ajustable a 0% Efectivo).'],
+      ['Folio / Factura / Nota', 'Patrones como "Factura A-1042", "Fact. 4521", "Folio 9832", "Nota 25", "Ticket 504", "Remisión 33" o "SPEI-8821".'],
+      ['Obra / Proyecto o S.A.', 'Si el mensaje incluye el nombre de una Obra o Empresa S.A. dada de alta en tus catálogos, la selecciona automáticamente.'],
+      ['Contratista / Beneficiario', 'Coincidencias con nombres registrados en tu catálogo de Contratistas / Proveedores.'],
+      ['Rubro / Categoría', 'Palabras clave: cemento/varilla/block (Materiales), raya/nómina/albañil (Mano de Obra), plomería/eléctrico/estimación (Subcontratos), renta/retroexcavadora (Maquinaria), flete/volteo (Fletes), luz/oficina/gasolina (Indirectos).'],
+      ['Concepto', 'Limpia el importe del texto y deja lista la descripción de la compra para que solo revises y guardes.'],
+    ],
+    margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
+    styles: { fontSize: 7.9, cellPadding: 4.8, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: COLORS.slate50 },
+    columnStyles: {
+      0: { cellWidth: 158, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 'auto' },
+    },
+  });
+  y = getFinalY(y + 170) + 14;
+
+  drawCallout(
+    'Respaldo con Comprobantes Digitales (Foto, PDF o Enlace)',
+    'En Ingresos y Egresos puedes adjuntar una fotografía del ticket/transferencia (se comprime automáticamente), un archivo PDF de factura (hasta 1.5 MB) o pegar un enlace de Google Drive. Todo movimiento con respaldo muestra un ícono de clip en Ingresos, Egresos, Proyectos y Control Bancario para abrir el visor integrado en 1 clic.',
+    sec6,
+    'navy'
+  );
+
+  // =========================================================================
+  // PAGINA 9 · SECCION 07: LAS 6 ACCIONES ESTANDAR, FILTROS E HISTORIAL
+  // =========================================================================
+  const sec7 = '07. Acciones Estándar e Historial';
+  doc.addPage();
+  drawPageHeader(sec7);
+  drawSectionTitle(
+    '07',
     'Las 6 Acciones Estándar, Filtros y Protección de Historial',
     'Herramientas uniformes disponibles en cada módulo para consultar, editar y exportar con seguridad',
-    sec6
+    sec7
   );
 
   autoTable(doc, {
     startY: y,
     head: [['Acción', 'Botón / Ícono', 'Comportamiento en el Sistema']],
     body: [
-      ['1. Ver Detalle', 'Ícono de Ojo', 'Abre la ficha completa del registro con todos sus atributos y permite exportar esa ficha individual en Excel o PDF.'],
-      ['2. Editar', 'Ícono de Lápiz', 'Carga los datos para corregir importes, fechas, conceptos o catálogos y recalcula saldos al instante.'],
+      ['1. Ver Detalle / Comprobante', 'Ícono de Ojo / Clip', 'Abre la ficha completa del registro (incluyendo folio y comprobante adjunto) y permite exportar esa ficha en Excel o PDF.'],
+      ['2. Editar', 'Ícono de Lápiz', 'Carga los datos para corregir importes, folios, fechas, conceptos o catálogos y recalcula saldos al instante.'],
       ['3. Desactivar / Reactivar', 'Ícono Power', 'Excluye el registro de los saldos y totales activos conservando íntegro su historial contable; reversible en cualquier momento.'],
       ['4. Borrar', 'Ícono Papelera', 'Elimina permanentemente el registro de la base de datos en la nube previa confirmación explícita.'],
       ['5. Exportar Excel', 'Botón Excel (.xlsx)', 'Descarga la tabla con los filtros activos (o el expediente multi-hoja) listo para análisis en Microsoft Excel.'],
@@ -1091,17 +1161,17 @@ export function buildUserManualPDFDocument(): jsPDF {
     headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: COLORS.slate50 },
     columnStyles: {
-      0: { cellWidth: 112, fontStyle: 'bold', textColor: COLORS.navy },
-      1: { cellWidth: 108, fontStyle: 'bold' },
+      0: { cellWidth: 118, fontStyle: 'bold', textColor: COLORS.navy },
+      1: { cellWidth: 106, fontStyle: 'bold' },
       2: { cellWidth: 'auto' },
     },
   });
   y = getFinalY(y + 165) + 16;
 
   drawCallout(
-    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, S.A. o Cuenta con movimientos?',
-    'Si intentas eliminar un registro de catálogo que ya tiene ingresos, egresos o préstamos registrados, el sistema despliega una advertencia indicando el número exacto de movimientos ligados y ofrece el botón "Desactivar en su lugar (Recomendado)". Si decides eliminarlo de todas formas, los movimientos históricos y los saldos bancarios NO se borran ni se descuadran: conservan el nombre histórico en texto, aunque ya no aparecerá disponible para nuevos movimientos.',
-    sec6,
+    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, Contratista, S.A. o Cuenta con movimientos?',
+    'Si intentas eliminar un registro de catálogo que ya tiene ingresos, egresos, contratos, traspasos o préstamos registrados, el sistema despliega una advertencia indicando el número exacto de movimientos ligados y ofrece el botón "Desactivar en su lugar (Recomendado)". Si decides eliminarlo de todas formas, los movimientos históricos y los saldos bancarios NO se borran ni se descuadran: conservan el nombre histórico en texto.',
+    sec7,
     'warning'
   );
 
@@ -1110,37 +1180,37 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Búsqueda Avanzada',
         title: 'Filtros Multicriterio en Tablas',
-        body: 'Filtra en segundos por texto libre (concepto, proveedor, banco), mes calendario, día exacto, proyecto, cliente, rango de importes mínimo/máximo y estado (Activos o Inactivos).',
+        body: 'Filtra en segundos por texto libre (concepto, No. Mov, folio de factura, contratista, rubro, banco), mes calendario, día exacto, proyecto o Gastos de Oficina, cliente, rango de importes (con o sin IVA) y estado.',
         accent: COLORS.blue,
       },
       {
         tag: 'Reportes Listos para Junta',
         title: 'Exportación Fiel a tus Filtros',
-        body: 'Todo archivo Excel (.xlsx) o PDF (.pdf) descargado incluye exactamente los registros filtrados en pantalla, con tarjetas de resumen (KPIs), subtotales y totales al pie.',
+        body: 'Todo archivo Excel (.xlsx) o PDF (.pdf) descargado incluye exactamente los registros filtrados en pantalla, con tarjetas de resumen (KPIs), columna de Folio/Factura, subtotales y totales al pie.',
         accent: COLORS.emerald,
       },
     ],
-    sec6
+    sec7
   );
 
   drawCallout(
-    'Borrado Seguro de Movimientos Vinculados (Egresos y Préstamos)',
-    'Cuando eliminas un egreso que originó un préstamo o tarjeta (o viceversa), la ventana de confirmación te avisará antes de proceder para mantener ambos módulos exactamente conciliados sin registros huérfanos. Si eliminas un abono, el saldo adeudado del préstamo se revierte automáticamente.',
-    sec6,
+    'Borrado Seguro de Movimientos Vinculados (Egresos, Préstamos y Traspasos)',
+    'Cuando eliminas un egreso que originó un préstamo o tarjeta (o viceversa), la ventana de confirmación avisa antes de proceder para mantener ambos módulos conciliados. Si eliminas un abono o un traspaso bancario, los saldos de préstamo o de ambas cuentas bancarias se revierten automáticamente.',
+    sec7,
     'navy'
   );
 
   // =========================================================================
-  // PAGINA 9 · SECCION 07: FLUJO DIARIO RECOMENDADO Y PREGUNTAS FRECUENTES
+  // PAGINA 10 · SECCION 08: FLUJO DIARIO RECOMENDADO Y PREGUNTAS FRECUENTES
   // =========================================================================
-  const sec7 = '07. Rutina Diaria y Preguntas Frecuentes';
+  const sec8 = '08. Rutina Diaria y Preguntas Frecuentes';
   doc.addPage();
-  drawPageHeader(sec7);
+  drawPageHeader(sec8);
   drawSectionTitle(
-    '07',
+    '08',
     'Flujo de Trabajo Diario y Preguntas Frecuentes',
     'Rutina recomendada para el equipo operativo y respuestas rápidas de consulta',
-    sec7
+    sec8
   );
 
   drawTwoColCards(
@@ -1148,31 +1218,32 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Checklist Diario · Contabilidad',
         title: 'Rol Administración',
-        body: '1. Captura cobros recibidos en Ingresos ligando Cliente, Proyecto, S.A. y Banco.\n2. Registra gastos, facturas o tickets OCR en Egresos (se envían al Admin).\n3. Solicita abonos a tarjetas/préstamos seleccionando la cuenta de retiro.\n4. Revisa Notificaciones para validar aprobaciones o corregir rechazos.\n5. Exporta reportes Excel/PDF por mes, proyecto o cuenta bancaria.',
+        body: '1. Captura cobros en Ingresos (s/IVA, c/IVA o 0% Efectivo) con Folio y comprobante.\n2. Registra egresos de obra o de oficina (manual o pegando texto de WhatsApp).\n3. Registra traspasos entre cuentas propias desde Control Bancario.\n4. Revisa Notificaciones para validar aprobaciones o corregir rechazos.\n5. Exporta reportes Excel/PDF por obra, contratista o cuenta bancaria.',
         accent: COLORS.blue,
       },
       {
         tag: 'Checklist Diario · Dirección',
         title: 'Rol Admin (Socio / Director)',
-        body: '1. Abre la campana de Notificaciones para revisar solicitudes pendientes.\n2. Verifica importe, obra y cuenta origen; haz clic en Autorizar o Rechazar.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por S.A.\n4. Entra a Proyectos para evaluar utilidad/flujo neto por obra individual.\n5. Descarga el Dossier PDF o Excel para juntas directivas y socios.',
+        body: '1. Revisa la campana de Notificaciones y alertas de vencimiento de Préstamos.\n2. Autoriza o rechaza egresos pendientes verificando obra, folio y cuenta.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por S.A.\n4. Entra a Proyectos para revisar Por Cobrar Cliente, Por Pagar Contratistas y Retenciones.\n5. Consulta Catálogos > Contratistas para el Estado de Cuenta Multi-Obra.',
         accent: COLORS.amber,
       },
     ],
-    sec7
+    sec8
   );
 
   autoTable(doc, {
     startY: y,
     head: [['Pregunta Frecuente', 'Respuesta Oficial']],
     body: [
+      ['¿Cuál es la diferencia entre "No. Mov" y "Folio / Factura / Nota"?', '"No. Mov" (#1, #2, #3...) es el folio consecutivo interno que asigna el sistema automáticamente. "Folio / No. Factura / Nota / Ref." es el campo opcional donde capturas el folio externo de tu factura, ticket o SPEI.'],
+      ['¿Cómo cargo una compra que me mandaron por WhatsApp?', 'En Egresos pulsa "Pegar Texto WhatsApp", pega el mensaje y haz clic en "Extraer Datos del Mensaje". El sistema detecta monto, folio, obra, contratista y rubro; luego eliges la cuenta bancaria, adjuntas la foto del ticket si deseas y guardas.'],
+      ['¿Cómo muevo dinero de un banco a otro o a Caja Chica sin duplicar gastos?', 'En Control Bancario usa el botón "Traspaso entre Cuentas". Actualiza ambos saldos bancarios en tiempo real sin alterar tus totales de Ingresos ni Egresos en el Resumen.'],
+      ['¿Cómo registro un gasto de oficina que no pertenece a ninguna obra?', 'En Egresos deja el campo Obra en "-- Gasto General / Oficina (Indirecto) --". Se refleja en Bancos y Resumen en su propia fila de Gastos Generales sin cargar costos a ninguna obra.'],
       ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
-      ['¿Por qué Administración ve un candado en egresos o préstamos ya aprobados?', 'Por control interno: una vez que Dirección autoriza un movimiento bancario o crédito, únicamente el rol Admin puede modificarlo, desactivarlo o eliminarlo.'],
-      ['¿Necesito recargar la página para ver lo que acaba de registrar mi equipo?', 'No. La plataforma sincroniza cambios automáticamente en vivo y al retomar la pestaña; también puedes pulsar "Sincronizar" en la barra superior en cualquier momento.'],
-      ['¿Cómo entro a ver toda la información individual de un solo proyecto?', 'Desde la pestaña "Proyectos" o haciendo clic en el botón "Expediente" de cualquier obra en el Resumen. Ahí verás sus KPIs, movimientos, ingresos, egresos y préstamos propios.'],
-      ['¿Qué debo hacer si un usuario olvidó su contraseña de acceso?', 'Un usuario con rol Admin puede asignarle una nueva contraseña al instante desde "Mi Perfil > Gestión de Usuarios del Equipo".'],
+      ['¿Cómo manejo retenciones o fondo de garantía con contratistas?', 'Dentro de Proyectos > Contratistas y Por Pagar indica el % de retención al crear el contrato. El sistema separa el monto retenido del saldo exigible hasta que presiones "Liberar Fondo".'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
-    styles: { fontSize: 8.1, cellPadding: 5.5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
+    styles: { fontSize: 7.9, cellPadding: 5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
     headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: COLORS.slate50 },
     columnStyles: {
@@ -1180,10 +1251,10 @@ export function buildUserManualPDFDocument(): jsPDF {
       1: { cellWidth: 'auto' },
     },
   });
-  y = getFinalY(y + 180) + 22;
+  y = getFinalY(y + 180) + 20;
 
   // Bloque de cierre institucional con logotipo vectorial
-  ensureSpace(64, sec7);
+  ensureSpace(64, sec8);
   doc.setFillColor(...COLORS.navy);
   doc.roundedRect(marginX, y, contentWidth, 58, 7, 7, 'F');
   doc.setFillColor(...COLORS.amberBright);
@@ -1198,7 +1269,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 2.8 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.0 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

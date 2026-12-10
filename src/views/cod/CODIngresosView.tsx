@@ -80,6 +80,7 @@ export const CODIngresosView: React.FC = () => {
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [subtotalInput, setSubtotalInput] = useState('');
   const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
+  const [invoiceFolio, setInvoiceFolio] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
   const [receiptName, setReceiptName] = useState('');
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
@@ -233,6 +234,7 @@ export const CODIngresosView: React.FC = () => {
     setSubtotalInput('');
     setProjectId('');
     setClientId('');
+    setInvoiceFolio('');
     setReceiptUrl('');
     setReceiptName('');
   };
@@ -247,6 +249,7 @@ export const CODIngresosView: React.FC = () => {
     setClientId(row.clientId || '');
     setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
     setSubtotalInput(String(row.total));
+    setInvoiceFolio(row.invoiceFolio || '');
     setReceiptUrl(row.receiptUrl || '');
     setReceiptName(row.receiptName || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -286,6 +289,7 @@ export const CODIngresosView: React.FC = () => {
       accountId: resolvedAccountId,
       projectId: projectId || undefined,
       clientId: clientId || undefined,
+      invoiceFolio: invoiceFolio.trim() || undefined,
       receiptUrl: receiptUrl.trim() || undefined,
       receiptName: receiptName.trim() || undefined,
     };
@@ -313,6 +317,9 @@ export const CODIngresosView: React.FC = () => {
       if (activeFilter === 'active' && !isAct) return false;
       if (activeFilter === 'inactive' && isAct) return false;
       const searchableText = [
+        `#${item.movNumber}`,
+        String(item.movNumber),
+        item.invoiceFolio || '',
         item.concept,
         item.clientName || '',
         item.projectName || '',
@@ -361,6 +368,7 @@ export const CODIngresosView: React.FC = () => {
     ],
     columns: [
       { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
+      { header: 'Folio / Factura', key: 'invoiceFolio', width: 16 },
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Concepto', key: 'concept', width: 28 },
       { header: 'Cliente', key: 'clientName', width: 22 },
@@ -374,6 +382,7 @@ export const CODIngresosView: React.FC = () => {
     ],
     rows: filteredIncomes.map((r) => ({
       movNumber: r.movNumber,
+      invoiceFolio: r.invoiceFolio || '—',
       date: r.date,
       concept: r.concept,
       clientName: r.clientName || '—',
@@ -755,15 +764,31 @@ export const CODIngresosView: React.FC = () => {
           </div>
         </div>
 
-        {/* Digital Receipt Attachment (Feature F) */}
-        <ReceiptAttachmentInput
-          receiptUrl={receiptUrl}
-          receiptName={receiptName}
-          onChange={({ receiptUrl: url, receiptName: name }) => {
-            setReceiptUrl(url);
-            setReceiptName(name);
-          }}
-        />
+        {/* Folio / Factura / Referencia + Digital Receipt Attachment */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-start">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Folio / No. Factura / Nota / Ref. (Opcional)
+            </label>
+            <input
+              type="text"
+              value={invoiceFolio}
+              onChange={(e) => setInvoiceFolio(e.target.value)}
+              placeholder="Ej. FAC-1042, Nota 25, SPEI-8821"
+              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <ReceiptAttachmentInput
+              receiptUrl={receiptUrl}
+              receiptName={receiptName}
+              onChange={({ receiptUrl: url, receiptName: name }) => {
+                setReceiptUrl(url);
+                setReceiptName(name);
+              }}
+            />
+          </div>
+        </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           {feedback ? (
@@ -839,7 +864,7 @@ export const CODIngresosView: React.FC = () => {
           clients={clients}
           includeUnassignedProject
           unassignedProjectLabel="Sin proyecto específico"
-          placeholder="Buscar concepto, cliente, proyecto, S.A., banco..."
+          placeholder="Buscar concepto, folio/factura, cliente, proyecto, S.A., banco..."
           extraSlot={
             <select
               value={activeFilter}
@@ -884,6 +909,11 @@ export const CODIngresosView: React.FC = () => {
                     <td className="py-3 px-3 font-semibold text-slate-900">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={!isAct ? 'line-through text-slate-500' : ''}>{row.concept}</span>
+                        {row.invoiceFolio && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
+                            Folio: {row.invoiceFolio}
+                          </span>
+                        )}
                         {!isAct && (
                           <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
                             Inactivo
@@ -1019,6 +1049,7 @@ export const CODIngresosView: React.FC = () => {
           isActive={viewingIncome.isActive !== false}
           fields={[
             { label: 'No. Movimiento', value: `#${viewingIncome.movNumber}` },
+            { label: 'Folio / Factura / Nota / Ref.', value: viewingIncome.invoiceFolio || 'Sin folio externo' },
             { label: 'Fecha', value: viewingIncome.date },
             { label: 'Concepto', value: viewingIncome.concept },
             { label: 'Empresa S.A. Facturadora', value: viewingIncome.companyName },

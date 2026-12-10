@@ -120,6 +120,7 @@ export interface CODIncome {
   accountName: string;
   projectId?: string;
   projectName?: string;
+  invoiceFolio?: string;
   receiptUrl?: string;
   receiptName?: string;
   isActive?: boolean;
@@ -243,6 +244,7 @@ export interface CODExpense {
   reviewedByName?: string;
   reviewedAt?: number;
   rejectionReason?: string;
+  invoiceFolio?: string;
   receiptUrl?: string;
   receiptName?: string;
   isActive?: boolean;
@@ -354,6 +356,7 @@ export interface AddCODIncomeInput {
   accountId: string;
   projectId?: string;
   clientId?: string;
+  invoiceFolio?: string;
   receiptUrl?: string;
   receiptName?: string;
 }
@@ -394,6 +397,7 @@ export interface AddCODExpenseInput {
   cardLast4?: string;
   dueDate?: string;
   linkedLoanId?: string;
+  invoiceFolio?: string;
   receiptUrl?: string;
   receiptName?: string;
 }
@@ -1576,6 +1580,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accountName: account?.name || input.accountId,
       projectId: project?.id,
       projectName: project?.name,
+      invoiceFolio: input.invoiceFolio?.trim() || undefined,
       receiptUrl: input.receiptUrl?.trim() || undefined,
       receiptName: input.receiptName?.trim() || undefined,
       isActive: true,
@@ -1641,6 +1646,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subtotal,
       iva,
       total,
+      invoiceFolio:
+        input.invoiceFolio !== undefined
+          ? input.invoiceFolio.trim() || undefined
+          : existing.invoiceFolio,
       receiptUrl:
         input.receiptUrl !== undefined ? input.receiptUrl.trim() || undefined : existing.receiptUrl,
       receiptName:
@@ -1834,6 +1843,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reviewedByUserId: isAdmin ? currentUser?.id : undefined,
       reviewedByName: isAdmin ? currentUser?.fullName : undefined,
       reviewedAt: isAdmin ? now : undefined,
+      invoiceFolio: input.invoiceFolio?.trim() || undefined,
       receiptUrl: input.receiptUrl?.trim() || undefined,
       receiptName: input.receiptName?.trim() || undefined,
       isActive: true,
@@ -2173,6 +2183,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       contractorId: contractor?.id,
       contractorName: contractor?.name,
       linkedLoanId: nextLinkedLoanId,
+      invoiceFolio:
+        input.invoiceFolio !== undefined
+          ? input.invoiceFolio.trim() || undefined
+          : existing.invoiceFolio,
       receiptUrl:
         input.receiptUrl !== undefined ? input.receiptUrl.trim() || undefined : existing.receiptUrl,
       receiptName:

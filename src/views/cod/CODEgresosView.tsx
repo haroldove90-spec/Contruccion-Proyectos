@@ -79,6 +79,17 @@ function extractAmountFromWhatsAppText(raw: string): number | null {
   return Math.max(...allNums);
 }
 
+function extractFolioFromWhatsAppText(raw: string): string | null {
+  const m = raw.match(
+    /(?:factura|fact\.?|folio|nota|remisi[oó]n|ticket|ref(?:erencia)?|spei|recibo)\s*(?:no\.?|n[uú]m\.?|#|:|-)?\s*([A-Za-z0-9][A-Za-z0-9\-/]{1,24})/i
+  );
+  if (!m) return null;
+  const candidate = m[1].trim();
+  // Avoid accidentally capturing currency labels or plain words
+  if (/^(mxn|pesos|iva|total|obra|pago)$/i.test(candidate)) return null;
+  return candidate;
+}
+
 const EXPENSE_KIND_LABELS: Record<ExpenseKind, string> = {
   gasto: 'Gasto Operativo',
   prestamo: 'Préstamo',
@@ -142,6 +153,7 @@ export const CODEgresosView: React.FC = () => {
   const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
   const [amountInput, setAmountInput] = useState('');
   const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
+  const [invoiceFolio, setInvoiceFolio] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
   const [receiptName, setReceiptName] = useState('');
 
@@ -318,6 +330,12 @@ export const CODEgresosView: React.FC = () => {
       detectedParts.push(`Monto $${fmt(detectedAmount)}`);
     }
 
+    const detectedFolio = extractFolioFromWhatsAppText(text);
+    if (detectedFolio) {
+      setInvoiceFolio(detectedFolio);
+      detectedParts.push(`Folio: ${detectedFolio}`);
+    }
+
     const normalize = (s: string) =>
       s
         .toLowerCase()
@@ -451,6 +469,7 @@ export const CODEgresosView: React.FC = () => {
     setCardLast4('');
     setDueDate('');
     setLinkedLoanId('');
+    setInvoiceFolio('');
     setReceiptUrl('');
     setReceiptName('');
   };
@@ -471,6 +490,7 @@ export const CODEgresosView: React.FC = () => {
     setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
     setAmountInput(String(row.total));
     setLinkedLoanId(row.linkedLoanId || '');
+    setInvoiceFolio(row.invoiceFolio || '');
     setReceiptUrl(row.receiptUrl || '');
     setReceiptName(row.receiptName || '');
     if (row.linkedLoanId && (row.expenseKind === 'prestamo' || row.expenseKind === 'credito_bancario')) {
@@ -533,6 +553,7 @@ export const CODEgresosView: React.FC = () => {
       expenseKind,
       category: category || undefined,
       contractorId: contractorId || undefined,
+      invoiceFolio: invoiceFolio.trim() || undefined,
       receiptUrl: receiptUrl.trim() || undefined,
       receiptName: receiptName.trim() || undefined,
       loanInstitution:
@@ -608,6 +629,9 @@ export const CODEgresosView: React.FC = () => {
       if (activeFilter === 'active' && !isAct) return false;
       if (activeFilter === 'inactive' && isAct) return false;
       const searchableText = [
+        `#${item.movNumber}`,
+        String(item.movNumber),
+        item.invoiceFolio || '',
         item.concept,
         item.projectName,
         item.clientName || '',
@@ -690,6 +714,7 @@ export const CODEgresosView: React.FC = () => {
     ],
     columns: [
       { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
+      { header: 'Folio / Factura', key: 'invoiceFolio', width: 16 },
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Tipo', key: 'tipo', width: 16 },
       { header: 'Rubro / Categoría', key: 'category', width: 18 },
@@ -707,6 +732,7 @@ export const CODEgresosView: React.FC = () => {
     ],
     rows: filteredExpenses.map((r) => ({
       movNumber: r.movNumber,
+      invoiceFolio: r.invoiceFolio || '—',
       date: r.date,
       tipo: EXPENSE_KIND_LABELS[r.expenseKind],
       category: r.category ? EXPENSE_CATEGORY_LABELS[r.category] : 'Sin clasificar',
@@ -987,7 +1013,7 @@ export const CODEgresosView: React.FC = () => {
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
               <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                Pega el mensaje o ticket copiado de WhatsApp: detecta automáticamente importe (c/IVA), obra, contratista/beneficiario y rubro (material, mano de obra, etc.).
+                Pega el mensaje o ticket copiado de WhatsApp: detecta automáticamente importe (c/IVA), folio/factura/nota, obra, contratista/beneficiario y rubro (material, mano de obra, etc.).
               </span>
             </div>
 
@@ -996,7 +1022,7 @@ export const CODEgresosView: React.FC = () => {
                 type="text"
                 value={whatsappRawText}
                 onChange={(e) => setWhatsappRawText(e.target.value)}
-                placeholder="Ej. 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00"
+                placeholder="Ej. Factura A-1042 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00"
                 className="flex-1 px-3 py-2 text-xs bg-white border border-emerald-300 rounded-xl focus:outline-hidden focus:border-emerald-600"
               />
               <button
@@ -1345,15 +1371,31 @@ export const CODEgresosView: React.FC = () => {
           </div>
         </div>
 
-        {/* Digital Receipt Attachment (Feature F) */}
-        <ReceiptAttachmentInput
-          receiptUrl={receiptUrl}
-          receiptName={receiptName}
-          onChange={({ receiptUrl: url, receiptName: name }) => {
-            setReceiptUrl(url);
-            setReceiptName(name);
-          }}
-        />
+        {/* Folio / Factura / Nota / Referencia + Digital Receipt Attachment */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-start">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Folio / No. Factura / Nota / Ref. (Opcional)
+            </label>
+            <input
+              type="text"
+              value={invoiceFolio}
+              onChange={(e) => setInvoiceFolio(e.target.value)}
+              placeholder="Ej. FAC-1042, Nota 25, Ticket 504"
+              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <ReceiptAttachmentInput
+              receiptUrl={receiptUrl}
+              receiptName={receiptName}
+              onChange={({ receiptUrl: url, receiptName: name }) => {
+                setReceiptUrl(url);
+                setReceiptName(name);
+              }}
+            />
+          </div>
+        </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           {feedback ? (
@@ -1459,7 +1501,7 @@ export const CODEgresosView: React.FC = () => {
           clients={clients}
           includeUnassignedProject
           unassignedProjectLabel="Gasto General / Oficina (Indirectos)"
-          placeholder="Buscar concepto, proveedor, S.A., banco..."
+          placeholder="Buscar concepto, folio/factura, proveedor, S.A., banco..."
           extraSlot={
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -1566,6 +1608,11 @@ export const CODEgresosView: React.FC = () => {
                         <span className={`font-semibold ${isAct ? 'text-slate-900' : 'line-through text-slate-500'}`}>
                           {row.concept}
                         </span>
+                        {row.invoiceFolio && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
+                            Folio: {row.invoiceFolio}
+                          </span>
+                        )}
                         {!isAct && (
                           <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
                             Inactivo
@@ -1780,6 +1827,7 @@ export const CODEgresosView: React.FC = () => {
           extraBadge={viewingExpense.approvalStatus.toUpperCase()}
           fields={[
             { label: 'No. Movimiento', value: `#${viewingExpense.movNumber}` },
+            { label: 'Folio / Factura / Nota / Ref.', value: viewingExpense.invoiceFolio || 'Sin folio externo' },
             { label: 'Fecha', value: viewingExpense.date },
             { label: 'Clasificación', value: EXPENSE_KIND_LABELS[viewingExpense.expenseKind] },
             {
