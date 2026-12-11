@@ -530,7 +530,7 @@ export const CODCatalogosView: React.FC = () => {
     if (!accName.trim() || !resolvedCompanyId) {
       setBanner({
         type: 'error',
-        text: 'Primero da de alta al menos una Sociedad Anónima (S.A.) activa antes de crear una cuenta bancaria.',
+        text: 'Primero da de alta al menos una Unidad de Negocio activa antes de crear una cuenta bancaria.',
       });
       return;
     }
@@ -724,11 +724,11 @@ export const CODCatalogosView: React.FC = () => {
     const isAct = co.isActive !== false;
 
     setDeleteModal({
-      title: `¿Eliminar Sociedad Anónima "${co.name}"?`,
-      description: `Se eliminará permanentemente esta S.A. de Supabase y desaparecerá del Resumen Consolidado.`,
+      title: `¿Eliminar Unidad de Negocio "${co.name}"?`,
+      description: `Se eliminará permanentemente esta Unidad de Negocio de Supabase y desaparecerá del Resumen Consolidado.`,
       warningNotice:
         totalLinked > 0
-          ? `ATENCIÓN CONTABLE: Esta S.A. tiene ${parts.join(', ')} ligados. Si la borras, esos registros quedarán sin empresa asignada y dejarán de reflejarse en la matriz de Resumen Consolidado. Te recomendamos DESACTIVARLA en su lugar.`
+          ? `ATENCIÓN CONTABLE: Esta Unidad de Negocio tiene ${parts.join(', ')} ligados. Si la borras, esos registros quedarán sin unidad asignada y dejarán de reflejarse en la matriz de Resumen Consolidado. Te recomendamos DESACTIVARLA en su lugar.`
           : undefined,
       secondaryActionLabel:
         totalLinked > 0 && isAct ? 'Desactivar en su lugar (Recomendado)' : undefined,
@@ -808,8 +808,8 @@ export const CODCatalogosView: React.FC = () => {
 
   const openProjectDetail = (obra: CODCostCenter) => {
     const coName = obra.companyId
-      ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
-      : 'Sin S.A. fija (Multi-empresa)';
+      ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin Unidad fija'
+      : 'Sin Unidad fija (Multi-unidad)';
     const eff = computeProjectEffectiveSummary(obra, projectAdjustments);
     setDetailModal({
       title: 'Ficha de Proyecto / Obra',
@@ -819,7 +819,7 @@ export const CODCatalogosView: React.FC = () => {
       fields: [
         { label: 'Proyecto / Obra', value: obra.name, highlight: true },
         { label: 'Cliente Asignado', value: obra.clientName || 'Sin cliente' },
-        { label: 'S.A. Sugerida', value: coName },
+        { label: 'Unidad de Negocio Sugerida', value: coName },
         {
           label: 'Valor Obra Vigente (Cliente)',
           value: eff.effectiveContractValue > 0 ? `$${fmt(eff.effectiveContractValue)}` : '—',
@@ -854,7 +854,7 @@ export const CODCatalogosView: React.FC = () => {
         { label: 'Nombre de Cuenta', value: acc.name, highlight: true },
         { label: 'No. Cuenta / CLABE', value: acc.accountNumber || '—' },
         { label: 'Tipo', value: acc.type === 'banco' ? 'Banco' : 'Efectivo / Caja' },
-        { label: 'S.A. Asociada', value: acc.companyName },
+        { label: 'Unidad de Negocio', value: acc.companyName },
         { label: 'Saldo Inicial', value: `$${fmt(acc.initialBalance)}` },
         { label: 'Total Ingresos', value: `$${fmt(acc.totalIncomes)}` },
         { label: 'Total Egresos', value: `$${fmt(acc.totalExpenses)}` },
@@ -877,12 +877,12 @@ export const CODCatalogosView: React.FC = () => {
 
   const openCompanyDetail = (co: CODCompany) => {
     setDetailModal({
-      title: 'Ficha de Sociedad Anónima (S.A.)',
+      title: 'Ficha de Unidad de Negocio',
       subtitle: co.name,
-      filename: `CDO_Empresa_${co.id}`,
+      filename: `CDO_Unidad_${co.id}`,
       isActive: co.isActive !== false,
       fields: [
-        { label: 'Razón Social / S.A.', value: co.name, highlight: true },
+        { label: 'Unidad de Negocio', value: co.name, highlight: true },
         { label: 'Nombre Corto', value: co.shortName || co.name },
         { label: 'RFC', value: co.rfc || '—' },
         { label: 'Estado', value: co.isActive !== false ? 'Activa' : 'Inactiva' },
@@ -974,15 +974,15 @@ export const CODCatalogosView: React.FC = () => {
         columns: [
           { header: 'Proyecto / Obra', key: 'name', width: 32 },
           { header: 'Cliente', key: 'client', width: 24 },
-          { header: 'S.A. Asociada', key: 'company', width: 24 },
+          { header: 'Unidad de Negocio', key: 'company', width: 24 },
           { header: 'Estado', key: 'status', width: 12 },
         ],
         rows: filteredProjects.map((p) => ({
           name: p.name,
           client: p.clientName || '—',
           company: p.companyId
-            ? companies.find((c) => c.id === p.companyId)?.name || 'Sin S.A. fija'
-            : 'Sin S.A. fija (Multi-empresa)',
+            ? companies.find((c) => c.id === p.companyId)?.name || 'Sin Unidad fija'
+            : 'Sin Unidad fija (Multi-unidad)',
           status: p.isActive !== false ? 'Activo' : 'Inactivo',
         })),
       });
@@ -998,7 +998,7 @@ export const CODCatalogosView: React.FC = () => {
           { header: 'Banco / Cuenta', key: 'name', width: 26 },
           { header: 'No. Cuenta', key: 'accountNumber', width: 16 },
           { header: 'Tipo', key: 'type', width: 12 },
-          { header: 'S.A. Asociada', key: 'company', width: 22 },
+          { header: 'Unidad de Negocio', key: 'company', width: 22 },
           { header: 'Saldo Inicial', key: 'initialBalance', format: 'currency', width: 16 },
           { header: 'Saldo Actual', key: 'currentBalance', format: 'currency', width: 16 },
           { header: 'Estado', key: 'status', width: 12 },
@@ -1020,12 +1020,12 @@ export const CODCatalogosView: React.FC = () => {
       });
     } else if (activeTab === 'empresas') {
       fn({
-        filename: 'CDO_Catalogo_Empresas_SA',
-        sheetName: 'Empresas SA',
-        title: 'Catálogo de Sociedades Anónimas (S.A.)',
-        subtitle: `${filteredCompanies.length} empresa(s)`,
+        filename: 'CDO_Catalogo_Unidades_Negocio',
+        sheetName: 'Unidades de Negocio',
+        title: 'Catálogo de Unidades de Negocio',
+        subtitle: `${filteredCompanies.length} unidad(es)`,
         columns: [
-          { header: 'Sociedad Anónima', key: 'name', width: 32 },
+          { header: 'Unidad de Negocio', key: 'name', width: 32 },
           { header: 'RFC', key: 'rfc', width: 18 },
           { header: 'Estado', key: 'status', width: 12 },
         ],
@@ -1065,7 +1065,7 @@ export const CODCatalogosView: React.FC = () => {
     { id: 'contratistas', label: 'Contratistas', count: contractors.length, icon: Briefcase },
     { id: 'proyectos', label: 'Proyectos / Obras', count: costCenters.length, icon: HardHat },
     { id: 'bancos', label: 'Bancos y Cuentas', count: accounts.length, icon: Landmark },
-    { id: 'empresas', label: 'Empresas (S.A.)', count: companies.length, icon: Building2 },
+    { id: 'empresas', label: 'Unidades de Negocio', count: companies.length, icon: Building2 },
     { id: 'conceptos', label: 'Conceptos', count: concepts.length, icon: Tags },
   ];
 
@@ -1078,7 +1078,7 @@ export const CODCatalogosView: React.FC = () => {
             Catálogos y Control Total
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Administra libremente tus Clientes, Contratistas, Proyectos, Cuentas Bancarias, Sociedades Anónimas y Conceptos · Sincronizado con Supabase
+            Administra libremente tus Clientes, Contratistas, Proyectos, Cuentas Bancarias, Unidades de Negocio y Conceptos · Sincronizado con Supabase
           </p>
         </div>
 
@@ -1771,14 +1771,14 @@ export const CODCatalogosView: React.FC = () => {
             <div className="flex gap-2">
               <div className="flex-1">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  S.A. Sugerida (Opcional)
+                  Unidad de Negocio Sugerida (Opcional)
                 </label>
                 <select
                   value={projCompanyId}
                   onChange={(e) => setProjCompanyId(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
-                  <option value="">-- Sin S.A. fija (Multi-empresa) --</option>
+                  <option value="">-- Sin Unidad fija (Multi-unidad) --</option>
                   {activeCompanies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1803,7 +1803,7 @@ export const CODCatalogosView: React.FC = () => {
                   <tr className="bg-[#0B2545] text-white">
                     <th className="py-3 px-4 text-left font-bold">Proyecto / Obra</th>
                     <th className="py-3 px-4 text-left font-bold">Cliente</th>
-                    <th className="py-3 px-4 text-left font-bold">S.A. Sugerida</th>
+                    <th className="py-3 px-4 text-left font-bold">Unidad de Negocio Sugerida</th>
                     <th className="py-3 px-4 text-center font-bold">Estado</th>
                     <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
                   </tr>
@@ -1813,8 +1813,8 @@ export const CODCatalogosView: React.FC = () => {
                     const isEditing = editingProjId === obra.id;
                     const isAct = obra.isActive !== false;
                     const coName = obra.companyId
-                      ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
-                      : 'Sin S.A. fija (Multi-empresa)';
+                      ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin Unidad fija'
+                      : 'Sin Unidad fija (Multi-unidad)';
                     return (
                       <tr
                         key={obra.id}
@@ -1872,7 +1872,7 @@ export const CODCatalogosView: React.FC = () => {
                               }
                               className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
                             >
-                              <option value="">-- Sin S.A. fija (Multi-empresa) --</option>
+                              <option value="">-- Sin Unidad fija (Multi-unidad) --</option>
                               {companies.map((c) => (
                                 <option key={c.id} value={c.id}>
                                   {c.name}
@@ -2041,7 +2041,7 @@ export const CODCatalogosView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">S.A. Asociada *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Unidad de Negocio *</label>
               <select
                 required
                 value={accCompanyId}
@@ -2049,7 +2049,7 @@ export const CODCatalogosView: React.FC = () => {
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
               >
                 {activeCompanies.length === 0 && (
-                  <option value="">-- Crea una S.A. primero --</option>
+                  <option value="">-- Crea una Unidad de Negocio primero --</option>
                 )}
                 {activeCompanies.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -2097,7 +2097,7 @@ export const CODCatalogosView: React.FC = () => {
                     <th className="py-3 px-4 text-left font-bold">Banco / Cuenta</th>
                     <th className="py-3 px-3 text-left font-bold">No. Cuenta</th>
                     <th className="py-3 px-3 text-center font-bold">Tipo</th>
-                    <th className="py-3 px-4 text-left font-bold">S.A. Asociada</th>
+                    <th className="py-3 px-4 text-left font-bold">Unidad de Negocio</th>
                     <th className="py-3 px-4 text-right font-bold">Saldo Inicial</th>
                     <th className="py-3 px-4 text-right font-bold">Saldo Actual</th>
                     <th className="py-3 px-3 text-center font-bold">Estado</th>
@@ -2322,7 +2322,7 @@ export const CODCatalogosView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: SOCIEDADES ANÓNIMAS (S.A.) */}
+      {/* TAB 4: UNIDADES DE NEGOCIO */}
       {activeTab === 'empresas' && (
         <div className="space-y-4">
           <form
@@ -2331,14 +2331,14 @@ export const CODCatalogosView: React.FC = () => {
           >
             <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Nombre de la Sociedad Anónima (S.A.) *
+                Nombre de la Unidad de Negocio *
               </label>
               <input
                 type="text"
                 required
                 value={compName}
                 onChange={(e) => setCompName(e.target.value)}
-                placeholder="Ej. S.A. Desarrolladora 4"
+                placeholder="Ej. Exar (Construcción) / Zapino (Muebles)"
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
               />
             </div>
@@ -2358,7 +2358,7 @@ export const CODCatalogosView: React.FC = () => {
                 className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-                <span>Agregar S.A.</span>
+                <span>Agregar Unidad</span>
               </button>
             </div>
           </form>
@@ -2369,7 +2369,7 @@ export const CODCatalogosView: React.FC = () => {
                 <thead>
                   <tr className="bg-[#0B2545] text-white">
                     <th className="py-3 px-4 text-left font-bold">
-                      Sociedad Anónima (Columna en Resumen)
+                      Unidad de Negocio (Columna en Resumen)
                     </th>
                     <th className="py-3 px-4 text-left font-bold">RFC</th>
                     <th className="py-3 px-4 text-center font-bold">Estado</th>
@@ -2478,7 +2478,7 @@ export const CODCatalogosView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => toggleCompanyActive(co.id)}
-                                  title={isAct ? 'Desactivar S.A.' : 'Reactivar S.A.'}
+                                  title={isAct ? 'Desactivar Unidad de Negocio' : 'Reactivar Unidad de Negocio'}
                                   className={`p-1.5 rounded-lg cursor-pointer ${
                                     isAct
                                       ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
@@ -2491,7 +2491,7 @@ export const CODCatalogosView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => requestDeleteCompany(co)}
-                                    title="Eliminar S.A."
+                                    title="Eliminar Unidad de Negocio"
                                     className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2507,7 +2507,7 @@ export const CODCatalogosView: React.FC = () => {
                   {filteredCompanies.length === 0 && (
                     <tr>
                       <td colSpan={4} className="py-8 text-center text-slate-400">
-                        No hay Sociedades Anónimas registradas con este filtro. Agrega la primera arriba.
+                        No hay Unidades de Negocio registradas con este filtro. Agrega la primera arriba.
                       </td>
                     </tr>
                   )}
@@ -3042,7 +3042,7 @@ export const CODCatalogosView: React.FC = () => {
         }
         description={
           confirmReset === 'movements'
-            ? 'Se eliminarán todos los ingresos, egresos, préstamos, notificaciones y se reiniciarán los saldos iniciales de cuentas a $0.00 en Supabase. Tus catálogos (S.A., Bancos, Clientes, Proyectos, Conceptos) y usuarios permanecerán intactos.'
+            ? 'Se eliminarán todos los ingresos, egresos, préstamos, notificaciones y se reiniciarán los saldos iniciales de cuentas a $0.00 en Supabase. Tus catálogos (Unidades de Negocio, Bancos, Clientes, Proyectos, Conceptos) y usuarios permanecerán intactos.'
             : 'Se borrarán permanentemente de Supabase y del navegador TODOS los registros de empresas, clientes, proyectos, cuentas, conceptos, ingresos, egresos, préstamos y notificaciones. Nunca volverán a cargarse datos de muestra. Tus usuarios y sesión actual se mantendrán intactos.'
         }
         confirmLabel={

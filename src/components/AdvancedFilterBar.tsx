@@ -87,7 +87,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
   onChange,
   projects,
   clients = [],
-  placeholder = 'Buscar concepto, banco, S.A., cliente...',
+  placeholder = 'Buscar concepto, banco, Unidad de Negocio, cliente...',
   includeUnassignedProject = false,
   unassignedProjectLabel = 'Gasto General / Oficina (Sin Proyecto)',
   extraSlot,

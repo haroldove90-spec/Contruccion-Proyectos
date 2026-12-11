@@ -19,6 +19,7 @@ import {
   FolderPlus,
   FolderOpen,
   AlertTriangle,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -32,6 +33,7 @@ export const CODResumenView: React.FC = () => {
     incomes,
     expenses,
     loansCredits,
+    interUnitNetPairs,
     costCenters,
     pendingApprovalsCount,
     overdueLoansCount,
@@ -149,13 +151,24 @@ export const CODResumenView: React.FC = () => {
       .reduce((s, l) => s + l.remainingAmount, 0);
   }, [loansCredits, selectedCompanyFilter]);
 
+  const visibleInterUnitPairs = useMemo(() => {
+    return interUnitNetPairs.filter((p) => {
+      if (p.netOwed <= 0.009) return false;
+      if (selectedCompanyFilter === 'ALL') return true;
+      return (
+        p.lenderCompanyId === selectedCompanyFilter ||
+        p.borrowerCompanyId === selectedCompanyFilter
+      );
+    });
+  }, [interUnitNetPairs, selectedCompanyFilter]);
+
   // Gasto acumulado por Obra (Centro de Costos) - only active authorized expenses
   const costCenterSummary = useMemo(() => {
     return activeCostCenters
       .map((obra) => {
         const companyName = obra.companyId
-          ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
-          : 'Multi-empresa';
+          ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin Unidad fija'
+          : 'Multi-unidad';
         const obraExpenses = authorizedExpenses.filter(
           (e) =>
             e.projectId === obra.id &&
@@ -317,7 +330,7 @@ export const CODResumenView: React.FC = () => {
             Resumen Financiero Consolidado
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Sincronización automática en tiempo real por Sociedad Anónima y Consolidado Global
+            Sincronización automática en tiempo real por Unidad de Negocio y Consolidado Global
           </p>
         </div>
 
@@ -363,6 +376,19 @@ export const CODResumenView: React.FC = () => {
           </button>
 
           <button
+            type="button"
+            onClick={() => {
+              setPendingAction({ type: 'open_interunit_transfer' });
+              setActiveModule('cdo_bancos');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            title="Registrar préstamo o cruce de fondos entre dos Unidades de Negocio"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5 text-violet-700" />
+            <span>Cruce Unidades</span>
+          </button>
+
+          <button
             onClick={() => setActiveModule('cdo_prestamos')}
             className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
           >
@@ -377,10 +403,10 @@ export const CODResumenView: React.FC = () => {
               setActiveModule('cdo_catalogos');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-            title="Administrar, editar o agregar Sociedades Anónimas (S.A.)"
+            title="Administrar, editar o agregar Unidades de Negocio"
           >
             <Building2 className="w-3.5 h-3.5 text-amber-700" />
-            <span>Empresas (S.A.)</span>
+            <span>Unidades de Negocio</span>
           </button>
 
           <button
@@ -420,7 +446,7 @@ export const CODResumenView: React.FC = () => {
             Sistema listo en cero — sin datos de muestra
           </h3>
           <p className="text-xs text-slate-500 max-w-lg mx-auto">
-            Comienza dando de alta tus Empresas S.A., Cuentas Bancarias, Clientes y Proyectos reales desde el módulo de Catálogos. Todo se guardará directamente en Supabase.
+            Comienza dando de alta tus Unidades de Negocio, Cuentas Bancarias, Clientes y Proyectos reales desde el módulo de Catálogos. Todo se guardará directamente en Supabase.
           </p>
           <button
             type="button"
@@ -600,6 +626,66 @@ export const CODResumenView: React.FC = () => {
         </div>
       </div>
 
+      {/* Active Inter-Business-Unit Balances Snapshot */}
+      {visibleInterUnitPairs.length > 0 && (
+        <div className="bg-white border border-violet-200 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="px-4 py-3 border-b border-violet-100 flex flex-wrap items-center justify-between gap-2 bg-violet-50/60">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight className="w-4 h-4 text-violet-700" />
+              <h3 className="text-xs font-black text-violet-950 uppercase tracking-wide">
+                Saldos Pendientes entre Unidades de Negocio
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveModule('cdo_bancos')}
+              className="text-xs font-bold text-violet-800 hover:underline cursor-pointer"
+            >
+              Ver cruces y registrar devoluciones →
+            </button>
+          </div>
+          <div className="p-3.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {visibleInterUnitPairs.map((pair) => {
+              const isLenderView =
+                selectedCompanyFilter !== 'ALL' && pair.lenderCompanyId === selectedCompanyFilter;
+              const isBorrowerView =
+                selectedCompanyFilter !== 'ALL' && pair.borrowerCompanyId === selectedCompanyFilter;
+              return (
+                <div
+                  key={pair.key}
+                  className="rounded-xl border border-violet-200 bg-violet-50/30 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900 truncate">
+                      {pair.borrowerCompanyName} debe a {pair.lenderCompanyName}
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Prestado: ${fmt(pair.totalLent)} · Devuelto: ${fmt(pair.totalRepaid)}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`text-sm font-mono font-black ${
+                        isLenderView
+                          ? 'text-emerald-700'
+                          : isBorrowerView
+                          ? 'text-amber-700'
+                          : 'text-violet-800'
+                      }`}
+                    >
+                      ${fmt(pair.netOwed)}
+                    </div>
+                    <div className="text-[10px] font-bold text-slate-500">
+                      {isLenderView ? 'Por cobrar' : isBorrowerView ? 'Por pagar' : 'Pendiente'}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Bottom Two-Column Operational Breakdown: Banks + Cost Centers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Live Bank & Cash Snapshot */}
@@ -652,7 +738,7 @@ export const CODResumenView: React.FC = () => {
                             { label: 'Nombre de Cuenta', value: acc.name },
                             { label: 'No. Cuenta / CLABE', value: acc.accountNumber || '—' },
                             { label: 'Tipo', value: acc.type === 'banco' ? 'Cuenta Bancaria' : 'Efectivo / Caja' },
-                            { label: 'Empresa S.A.', value: acc.companyName },
+                            { label: 'Unidad de Negocio', value: acc.companyName },
                             { label: 'Saldo Inicial', value: `$${fmt(acc.initialBalance)}` },
                             { label: 'Total Ingresos (+)', value: `+$${fmt(acc.totalIncomes)}` },
                             { label: 'Total Egresos (−)', value: `-$${fmt(acc.totalExpenses)}` },
@@ -742,7 +828,7 @@ export const CODResumenView: React.FC = () => {
                         isActive: row.obra.isActive !== false,
                         fields: [
                           { label: 'Proyecto / Obra', value: row.obra.name },
-                          { label: 'Empresa S.A.', value: row.companyName },
+                          { label: 'Unidad de Negocio', value: row.companyName },
                           { label: 'Cliente Asociado', value: row.obra.clientName || 'Sin cliente asignado' },
                           { label: 'Egresos Autorizados', value: String(row.count) },
                           {

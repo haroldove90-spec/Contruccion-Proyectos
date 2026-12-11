@@ -446,7 +446,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFontSize(10.2);
   doc.setTextColor(226, 232, 240);
   const coverDesc = doc.splitTextToSize(
-    'Documentación técnica y guía operativa completa de la plataforma integral de Control Financiero Inmobiliario, Gestión de Obras por Proyecto, Tesorería Multibancos por Sociedad Anónima, Control de Préstamos y Flujo de Autorizaciones en Tiempo Real.',
+    'Documentación técnica y guía operativa completa de la plataforma integral de Control Financiero Inmobiliario, Gestión de Obras por Proyecto, Tesorería Multibancos por Unidad de Negocio, Cruces y Préstamos entre Unidades, y Flujo de Autorizaciones en Tiempo Real.',
     contentWidth - 10
   );
   doc.text(coverDesc, marginX, 206);
@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.3 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.4 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -539,7 +539,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   // Banda inferior de 4 pilares clave
   const pillarY = 640;
   const pillars = [
-    { title: 'Multiempresa S.A.', desc: 'Control independiente y consolidado', accent: COLORS.navy },
+    { title: 'Multi-Unidad', desc: 'Control independiente y consolidado', accent: COLORS.navy },
     { title: 'Nube en Tiempo Real', desc: 'Respaldo continuo y sincronizado', accent: COLORS.blue },
     { title: 'Control por Roles', desc: 'Autorización previa de egresos', accent: COLORS.amber },
     { title: 'Web & App Móvil', desc: 'Instalable en PC, Android e iOS', accent: COLORS.emerald },
@@ -632,7 +632,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     head: [['Componente / Rubro', 'Especificación Oficial Implementada']],
     body: [
       ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil).'],
-      ['Estructura Organizacional', 'Soporte ilimitado para Empresas (S.A.), Clientes, Proyectos/Obras, Contratistas, Cuentas Bancarias/Efectivo y Conceptos.'],
+      ['Estructura Organizacional', 'Soporte ilimitado para Unidades de Negocio (ej. Exar, Zapino), Clientes, Proyectos/Obras, Contratistas, Cuentas Bancarias/Efectivo y Conceptos.'],
       ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 15 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
       ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
       ['Seguridad de Acceso', 'Autenticación por usuario/contraseña con cifrado criptográfico SHA-256, sesión persistente al recargar (F5) y gestión de usuarios por Admin.'],
@@ -681,7 +681,7 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Continuidad',
         title: 'Sesión Persistente (F5)',
-        body: 'Al recargar la página o volver a abrir el navegador en el mismo equipo, la plataforma recuerda tu sesión, la pestaña activa, la S.A. filtrada y el proyecto abierto.',
+        body: 'Al recargar la página o volver a abrir el navegador en el mismo equipo, la plataforma recuerda tu sesión, la pestaña activa, la Unidad de Negocio filtrada y el proyecto abierto.',
         accent: COLORS.blue,
       },
       {
@@ -712,7 +712,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Elemento de la Barra Superior', 'Función Principal en la Operación Diaria']],
     body: [
-      ['Selector de Empresa S.A.', 'Filtra todos los módulos por una sola Sociedad Anónima o muestra el "Consolidado Grupo" de las S.A. activas.'],
+      ['Selector de Unidad de Negocio', 'Filtra todos los módulos por una sola Unidad de Negocio (ej. Exar o Zapino) o muestra el "Consolidado Grupo" con todas las Unidades activas.'],
       ['Campana de Notificaciones', 'Indica con un contador rojo cuántas solicitudes pendientes o respuestas nuevas tienes por revisar.'],
       ['Perfil y Etiqueta de Rol', 'Muestra tu nombre y rol activo (Admin o Administración); al hacer clic abre directamente "Mi Perfil".'],
       ['Botón "Sincronizar"', 'Consulta de inmediato los registros más recientes en la nube sin necesidad de recargar la página.'],
@@ -816,14 +816,14 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Módulo / Acción', 'Admin (Dirección / Socio)', 'Administración (Contabilidad)']],
     body: [
-      ['Resumen, Proyectos y Exportaciones Excel/PDF', 'Acceso total a todas las S.A. y expedientes', 'Acceso total a consultas y exportaciones'],
+      ['Resumen, Proyectos y Exportaciones Excel/PDF', 'Acceso total a todas las Unidades de Negocio y expedientes', 'Acceso total a consultas y exportaciones'],
       ['Registrar Ingresos (Cobros)', 'Sí - abona directo al banco y al proyecto', 'Sí - abona directo al banco y al proyecto'],
       ['Registrar Egresos, Préstamos y Créditos', 'Se autorizan al instante y descuentan saldo', 'Se envían como "Pendiente" (no descuentan banco hasta aprobación)'],
       ['Autorizar o Rechazar Solicitudes', 'Sí (desde Notificaciones, Egresos, Préstamos o Proyectos)', 'No - recibe notificación del resultado o motivo de rechazo'],
       ['Editar / Desactivar / Borrar Egresos Autorizados', 'Sí - control total', 'Bloqueado (solo modifica solicitudes Pendientes o Rechazadas)'],
       ['Editar / Desactivar / Borrar Préstamos Aprobados', 'Sí - control total', 'Bloqueado (no puede auto-aprobar ni alterar préstamos vigentes)'],
       ['Registrar Abonos a Préstamos / Tarjetas', 'Con cargo a cuenta bancaria o ajuste directo', 'Siempre selecciona cuenta bancaria y pasa a autorización del Admin'],
-      ['Catálogos (Clientes, Proyectos, S.A., Bancos)', 'Alta, edición, desactivación y eliminación', 'Alta, edición, desactivación y eliminación'],
+      ['Catálogos (Clientes, Proyectos, Unidades, Bancos)', 'Alta, edición, desactivación y eliminación', 'Alta, edición, desactivación y eliminación'],
       ['Reiniciar Datos / Borrar Datos de Muestra', 'Sí - función exclusiva de Admin', 'No disponible'],
       ['Gestión de Usuarios del Equipo', 'Alta, edición, contraseñas y baja de usuarios', 'Solo actualiza su propio perfil y contraseña'],
     ],
@@ -873,18 +873,18 @@ export function buildUserManualPDFDocument(): jsPDF {
     },
     {
       step: 'PASO 2',
-      title: 'Dar de Alta tus Empresas (Sociedades Anónimas)',
-      body: 'En "Catálogos y Clientes > Empresas S.A.", registra cada Sociedad Anónima de tu grupo empresarial con su razón social y RFC. Estas alimentarán automáticamente el selector superior de todo el sistema.',
+      title: 'Dar de Alta tus Unidades de Negocio',
+      body: 'En "Catálogos y Clientes > Unidades de Negocio", registra cada unidad operativa de tu grupo (ej. Exar Construcción, Zapino Muebles) con su nombre y RFC opcional. Estas alimentarán automáticamente el selector superior de todo el sistema.',
     },
     {
       step: 'PASO 3',
       title: 'Registrar Cuentas Bancarias y Cajas de Efectivo',
-      body: 'Desde "Control Bancario y Efectivo" o "Catálogos > Cuentas Bancarias", agrega todas tus cuentas (BBVA, Banorte, Santander, Banregio, Caja Chica, etc.), vincúlalas a su S.A. y captura el Saldo Inicial real de arranque.',
+      body: 'Desde "Control Bancario y Efectivo" o "Catálogos > Cuentas Bancarias", agrega todas tus cuentas (bancos, cuentas personales o cajas de efectivo), vincúlalas a su Unidad de Negocio y captura el Saldo Inicial real de arranque.',
     },
     {
       step: 'PASO 4',
       title: 'Crear Clientes y Proyectos / Obras',
-      body: 'Da de alta tus Clientes (con RFC y datos de contacto) y después registra cada Obra o Proyecto seleccionando su Cliente y S.A. responsable para habilitar su expediente individual desde el primer día.',
+      body: 'Da de alta tus Clientes (con RFC y datos de contacto) y después registra cada Obra o Proyecto seleccionando su Cliente y Unidad de Negocio sugerida para habilitar su expediente individual desde el primer día.',
     },
     {
       step: 'PASO 5',
@@ -949,11 +949,11 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M1',
     'Resumen Financiero Consolidado',
-    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Empresa (S.A.) y en Consolidado Global.',
+    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Unidad de Negocio y en Consolidado Global.',
     [
-      'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto (Ingresos menos Egresos) y Saldo en Bancos y Efectivo.',
+      'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto (Ingresos menos Egresos), Saldo en Bancos/Efectivo y Saldos Pendientes entre Unidades de Negocio.',
       'Selector "Total c/IVA" vs "Base s/IVA" + Alertas: Cambia la base de lectura y muestra avisos directos de Préstamos vencidos o próximos a vencer.',
-      'Accesos rápidos: Haz clic en cualquier obra para abrir su Expediente o en "Gastos Generales / Oficina" para ver filtrados los gastos indirectos.',
+      'Accesos rápidos: Abre cualquier obra, consulta "Gastos Generales / Oficina" o pulsa "Cruce Unidades" para registrar al instante un préstamo entre Unidades de Negocio.',
     ],
     COLORS.navy,
     sec5
@@ -989,7 +989,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M4',
     'Módulo de Egresos (Retenciones por Pago, Presupuesto, Folio y WhatsApp)',
-    'Centraliza salidas de dinero para obras o gastos indirectos de oficina, ligadas a S.A. Pagadora y Cuenta Bancaria.',
+    'Centraliza salidas de dinero para obras o gastos indirectos de oficina, ligadas a Unidad de Negocio Pagadora y Cuenta Bancaria.',
     [
       'Retención Editable por Pago a Contratistas (Opción 1): Al elegir Obra y Contratista, sugiere el % de retención del contrato (ej. 5%) pero puedes cambiarlo a otro %, monto fijo ($) o pulsar "Dejar en 0% ($0)". El sistema resta la retención a la estimación bruta para descontar del banco solo el neto pagado.',
       'Alerta Preventiva de Presupuesto por Rubro: Al elegir Obra y Rubro, un aviso en vivo indica cuánto queda disponible y alerta en amarillo (>=80%) o rojo (excede presupuesto) antes de guardar.',
@@ -1006,12 +1006,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M5',
-    'Control Bancario, Efectivo y Aislamiento Estricto por S.A.',
-    'Conciliación automática de todas las cuentas bancarias y cajas de efectivo de cada Sociedad Anónima de forma 100% independiente.',
+    'Control Bancario, Efectivo y Cruces entre Unidades de Negocio',
+    'Conciliación automática de cuentas bancarias y cajas independientes por Unidad de Negocio, traspasos internos y préstamos entre Unidades.',
     [
-      'Aislamiento de Cuentas por S.A.: Cada cuenta pertenece a una sola S.A. Al capturar Ingresos, Egresos o Préstamos, el sistema muestra únicamente las cuentas de la S.A. elegida para evitar cruces por error.',
-      'Traspasos Seguros entre Cuentas: Al filtrar una S.A. arriba, solo permite traspasos internos de esa S.A. Desde "Consolidado Grupo", si eliges dos S.A. distintas muestra un aviso y exige confirmación explícita.',
-      'Cruce Bancario y Fórmula en vivo: Cada movimiento muestra su Folio (I/E{AA}{MM}-NNN) copiable en 1 clic. Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) ± Traspasos.',
+      'Aislamiento de Cuentas por Unidad de Negocio: Cada cuenta (banco, cuenta personal o efectivo) pertenece a una sola Unidad. En Ingresos, Egresos y Préstamos solo aparecen las cuentas de la Unidad elegida.',
+      'Préstamos / Cruces entre Unidades de Negocio: Permite mover dinero de una Unidad a otra (ej. Efectivo Zapino -> Efectivo o Cuenta de Exar) eligiendo explícitamente Unidad Origen + Cuenta Origen y Unidad Destino + Cuenta Destino, sin inflar ingresos ni gastos operativos.',
+      'Saldos y Devoluciones entre Unidades: El panel "Préstamos y Saldos entre Unidades de Negocio" lleva la cuenta exacta de cuánto debe cada Unidad a otra e incluye el botón "Devolver" para registrar reembolsos parciales o totales.',
+      'Cruce Bancario y Fórmula en vivo: Cada movimiento muestra su Folio (I/E{AA}{MM}-NNN). Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) ± Traspasos/Cruces.',
     ],
     COLORS.navy,
     sec5
@@ -1020,7 +1021,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M6',
     'Préstamos y Tarjetas Bancarias (con Alertas de Vencimiento)',
-    'Seguimiento de deuda vigente, parcialidades abonadas y alertas automáticas de fechas de pago por Obra o S.A.',
+    'Seguimiento de deuda vigente, parcialidades abonadas y alertas automáticas de fechas de pago por Obra o Unidad de Negocio.',
     [
       'Alertas automáticas: Detecta préstamos/tarjetas vencidos o por vencer en los próximos 7 días, mostrando contador en el menú y botón de filtro rápido.',
       'Sincronización bidireccional y Abonos (+ Abonar): Descuenta saldo pendiente y genera su egreso bancario con autorización previa cuando captura Administración.',
@@ -1044,10 +1045,10 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M8',
     'Catálogos, Clientes y Estado de Cuenta Multi-Obra',
-    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas, Cuentas Bancarias, Empresas S.A. y Conceptos.',
+    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas, Cuentas Bancarias, Unidades de Negocio y Conceptos.',
     [
       'Estado de Cuenta Global por Contratista: Desde la pestaña Contratistas consulta Contratado, Retenido Real vs. Teórico, Pagado Neto y Por Pagar sumando todas sus obras y exporta a Excel/PDF.',
-      'Propagación automática y protección: Renombrar una S.A., Cliente, Obra o Cuenta actualiza los registros ligados y protege contra borrados accidentales.',
+      'Propagación automática y protección: Renombrar una Unidad de Negocio, Cliente, Obra o Cuenta actualiza los registros ligados y protege contra borrados accidentales.',
     ],
     COLORS.blue,
     sec5
@@ -1121,7 +1122,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     body: [
       ['Importe / Monto', 'Cantidades con signo "$" o palabras como "total:", "monto:", "pago:", "MXN" (por defecto en modo c/IVA; ajustable a 0% Efectivo).'],
       ['Folio / Factura / Nota', 'Patrones como "Factura A-1042", "Fact. 4521", "Folio 9832", "Nota 25", "Ticket 504", "Remisión 33" o "SPEI-8821".'],
-      ['Obra / Proyecto o S.A.', 'Si el mensaje incluye el nombre de una Obra o Empresa S.A. dada de alta en tus catálogos, la selecciona automáticamente.'],
+      ['Obra / Proyecto o Unidad', 'Si el mensaje incluye el nombre de una Obra o Unidad de Negocio dada de alta en tus catálogos, la selecciona automáticamente.'],
       ['Contratista / Beneficiario', 'Coincidencias con nombres registrados en tu catálogo de Contratistas / Proveedores.'],
       ['Rubro / Categoría', 'Palabras clave: cemento/varilla/block (Materiales), raya/nómina/albañil (Mano de Obra), plomería/eléctrico/estimación (Subcontratos), renta/retroexcavadora (Maquinaria), flete/volteo (Fletes), luz/oficina/gasolina (Indirectos).'],
       ['Concepto', 'Limpia el importe del texto y deja lista la descripción de la compra para que solo revises y guardes.'],
@@ -1181,7 +1182,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   y = getFinalY(y + 165) + 16;
 
   drawCallout(
-    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, Contratista, S.A. o Cuenta con movimientos?',
+    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, Contratista, Unidad de Negocio o Cuenta con movimientos?',
     'Si intentas eliminar un registro de catálogo que ya tiene ingresos, egresos, contratos, traspasos o préstamos registrados, el sistema despliega una advertencia indicando el número exacto de movimientos ligados y ofrece el botón "Desactivar en su lugar (Recomendado)". Si decides eliminarlo de todas formas, los movimientos históricos y los saldos bancarios NO se borran ni se descuadran: conservan el nombre histórico en texto.',
     sec7,
     'warning'
@@ -1236,7 +1237,7 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Checklist Diario · Dirección',
         title: 'Rol Admin (Socio / Director)',
-        body: '1. Revisa la campana de Notificaciones y alertas de vencimiento de Préstamos.\n2. Autoriza o rechaza egresos pendientes verificando obra, folio y cuenta.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por S.A.\n4. Entra a Proyectos para revisar Por Cobrar Cliente, Por Pagar Contratistas y Retenciones.\n5. Consulta Catálogos > Contratistas para el Estado de Cuenta Multi-Obra.',
+        body: '1. Revisa la campana de Notificaciones y alertas de vencimiento de Préstamos.\n2. Autoriza o rechaza egresos pendientes verificando obra, folio y cuenta.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por Unidad de Negocio y saldos entre Unidades.\n4. Entra a Proyectos para revisar Por Cobrar Cliente, Por Pagar Contratistas y Retenciones.\n5. Consulta Catálogos > Contratistas para el Estado de Cuenta Multi-Obra.',
         accent: COLORS.amber,
       },
     ],
@@ -1252,8 +1253,8 @@ export function buildUserManualPDFDocument(): jsPDF {
       ['¿Cómo modifico un contrato de contratista y qué pasa con lo que ya le retuve?', 'En Proyectos > Contratistas y Saldos presiona "+ Adic./Ded." para sumar extras o restar deductivas. Eso actualiza el Contrato Vigente y el saldo por pagar, pero NUNCA modifica ni recalcula las retenciones que ya le aplicaste (o dejaste en 0%) en pagos anteriores.'],
       ['¿Puedo dejar un pago a contratista sin retención (0%) o con otro monto?', 'Sí. Al capturar el pago en Egresos, el sistema sugiere el % del contrato (ej. 5%), pero puedes pulsar "Dejar en 0% ($0)" o escribir otro % o monto fijo. Al descontar del banco sale el monto neto (Bruto menos Retención) y al cierre del contrato verás un aviso indicando la diferencia entre lo retenido real y el % teórico del contrato.'],
       ['¿Cómo cargo una compra que me mandaron por WhatsApp?', 'En Egresos pulsa "Pegar Texto WhatsApp", pega el mensaje y haz clic en "Extraer Datos del Mensaje". El sistema detecta monto, folio, obra, contratista y rubro; luego eliges la cuenta bancaria, adjuntas la foto del ticket si deseas y guardas.'],
-      ['¿Cada Sociedad Anónima (S.A.) maneja sus cuentas de forma independiente?', 'Sí. Al elegir una S.A. en Ingresos, Egresos o Préstamos (o en el selector superior), el sistema muestra únicamente las cuentas bancarias y cajas de esa S.A. Así puedes llevar varios giros (ej. Construcción y Muebles) sin riesgo de mezclar cuentas ni saldos.'],
-      ['¿Cómo muevo dinero de un banco a otro o a Caja Chica sin duplicar gastos?', 'En Control Bancario usa el botón "Traspaso entre Cuentas". Dentro de una S.A. solo muestra cuentas de esa S.A.; desde Consolidado Grupo, si eliges cuentas de dos S.A. distintas, te mostrará un aviso y pedirá confirmación antes de aplicarlo.'],
+      ['¿Cada Unidad de Negocio maneja sus cuentas de forma independiente?', 'Sí. Al elegir una Unidad de Negocio (ej. Exar o Zapino) en el selector superior o en Ingresos, Egresos y Préstamos, el sistema muestra únicamente las cuentas bancarias y cajas de esa Unidad. Así mantienes separados tus giros sin mezclar saldos.'],
+      ['¿Cómo registro un préstamo o cruce de una Unidad de Negocio a otra (ej. Zapino -> Exar)?', 'En Control Bancario pulsa "Préstamo / Cruce entre Unidades" (o "Cruce Unidades" desde Resumen). Selecciona la Unidad y Cuenta de Origen (ej. Zapino > Efectivo) y la Unidad y Cuenta de Destino (ej. Exar > Efectivo o cuenta bancaria). Se actualizan ambos saldos sin inflar ingresos ni gastos y queda registrado el saldo pendiente con botón "Devolver".'],
       ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
@@ -1283,7 +1284,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.3 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.4 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

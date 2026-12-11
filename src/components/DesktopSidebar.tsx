@@ -28,7 +28,7 @@ const CDO_MODULES: CDOModuleItem[] = [
   {
     id: 'cdo_resumen',
     label: 'Resumen',
-    sublabel: 'Ingresos, Egresos y Flujo por S.A.',
+    sublabel: 'Flujo y Saldos por Unidad de Negocio',
     icon: PieChart,
     badge: 'Global',
   },
@@ -49,14 +49,14 @@ const CDO_MODULES: CDOModuleItem[] = [
   {
     id: 'cdo_egresos',
     label: 'Egresos',
-    sublabel: 'Obra + S.A. + Cuenta + WhatsApp OCR',
+    sublabel: 'Obra + Unidad + Cuenta + OCR',
     icon: Receipt,
     badge: 'Gastos',
   },
   {
     id: 'cdo_bancos',
     label: 'Control Bancario y Efectivo',
-    sublabel: 'Cuentas Bancarias (8+) y Cajas',
+    sublabel: 'Cuentas, Cajas y Cruces entre Unidades',
     icon: Landmark,
     badge: 'Tiempo Real',
   },
@@ -76,7 +76,7 @@ const CDO_MODULES: CDOModuleItem[] = [
   {
     id: 'cdo_catalogos',
     label: 'Catálogos y Clientes',
-    sublabel: 'Clientes, Proyectos, S.A. y Conceptos',
+    sublabel: 'Clientes, Proyectos, Unidades y Conceptos',
     icon: FolderCog,
     badge: 'Control',
   },
@@ -266,7 +266,7 @@ export const DesktopSidebar: React.FC = () => {
       {!collapsed && (
         <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
           <span>CDO · {roleLabel}</span>
-          <span className="font-mono">v3.3</span>
+          <span className="font-mono">v3.4</span>
         </div>
       )}
     </aside>

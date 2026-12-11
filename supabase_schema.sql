@@ -1,9 +1,10 @@
 -- ============================================================================
--- SUPABASE SQL SCHEMA v3.2 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
+-- SUPABASE SQL SCHEMA v3.4 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
 -- Módulos CDO: Resumen, Proyectos (Presupuesto por Rubro + Adicionales/Deductivas),
 --              Contratistas (Contratos Modificables + Retención Real Editable por Movimiento),
 --              Ingresos y Egresos (Folio de Seguimiento Alfanumérico Mensual + Autorización),
---              Control Bancario y Traspasos, Préstamos y Tarjetas, Notificaciones, Catálogos y Perfil
+--              Control Bancario, Traspasos y Préstamos/Cruces entre Unidades de Negocio,
+--              Préstamos y Tarjetas, Notificaciones, Catálogos (Unidades de Negocio) y Perfil
 -- Incluye: Permisos GRANT completos para anon/authenticated (corrige "permission denied").
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- Es 100% idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 1. SOCIEDADES ANÓNIMAS (S.A.)
+-- 1. UNIDADES DE NEGOCIO (Ej. Exar, Zapino, Constructora, etc.)
 CREATE TABLE IF NOT EXISTS public.cdo_companies (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -178,7 +179,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_project_contracts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 7D. TRASPASOS ENTRE CUENTAS PROPIAS (Banco <-> Banco / Banco -> Efectivo Caja Chica)
+-- 7D. TRASPASOS Y PRÉSTAMOS / CRUCES ENTRE UNIDADES DE NEGOCIO (Banco <-> Banco / Efectivo)
 CREATE TABLE IF NOT EXISTS public.cdo_bank_transfers (
   id TEXT PRIMARY KEY,
   date TEXT NOT NULL,
@@ -191,6 +192,8 @@ CREATE TABLE IF NOT EXISTS public.cdo_bank_transfers (
   to_company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
   to_company_name TEXT NOT NULL,
   amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
+  transfer_kind TEXT NOT NULL DEFAULT 'traspaso' CHECK (transfer_kind IN ('traspaso', 'prestamo_interunidad', 'devolucion_interunidad')),
+  linked_transfer_id TEXT,
   reference TEXT,
   concept TEXT NOT NULL,
   created_by_user_id TEXT,
@@ -338,6 +341,8 @@ ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_rele
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_released_at_ms BIGINT;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_bank_transfers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_bank_transfers ADD COLUMN IF NOT EXISTS transfer_kind TEXT NOT NULL DEFAULT 'traspaso';
+ALTER TABLE public.cdo_bank_transfers ADD COLUMN IF NOT EXISTS linked_transfer_id TEXT;
 ALTER TABLE public.cdo_project_adjustments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_contract_adjustments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 
@@ -372,6 +377,8 @@ CREATE INDEX IF NOT EXISTS idx_cdo_notifications_role ON public.cdo_notification
 CREATE INDEX IF NOT EXISTS idx_cdo_transfers_from ON public.cdo_bank_transfers(from_account_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_transfers_to ON public.cdo_bank_transfers(to_account_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_transfers_date ON public.cdo_bank_transfers(date);
+CREATE INDEX IF NOT EXISTS idx_cdo_transfers_kind ON public.cdo_bank_transfers(transfer_kind);
+CREATE INDEX IF NOT EXISTS idx_cdo_transfers_linked ON public.cdo_bank_transfers(linked_transfer_id);
 
 -- ============================================================================
 -- VISTAS EN TIEMPO REAL (SOLO REGISTROS ACTIVOS Y EGRESOS AUTORIZADOS)

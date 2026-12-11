@@ -271,8 +271,8 @@ export const CODProyectosView: React.FC = () => {
   const projectSummaries = useMemo(() => {
     return costCenters.map((proj) => {
       const companyName = proj.companyId
-        ? companies.find((c) => c.id === proj.companyId)?.name || 'Sin S.A. fija'
-        : 'Sin S.A. fija (Multi-empresa)';
+        ? companies.find((c) => c.id === proj.companyId)?.name || 'Sin Unidad fija'
+        : 'Sin Unidad fija (Multi-unidad)';
       const clientObj = clients.find((c) => c.id === proj.clientId);
       const clientName = clientObj?.name || proj.clientName || 'Sin cliente asignado';
 
@@ -1051,11 +1051,11 @@ export const CODProyectosView: React.FC = () => {
       return {
         filename: safeFile,
         projectName: proj.name,
-        subtitle: `Cliente: ${clientName} · S.A.: ${companyName} · Base: ${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'}`,
+        subtitle: `Cliente: ${clientName} · Unidad de Negocio: ${companyName} · Base: ${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'}`,
         statusLabel: isProjActive ? 'Activo' : 'Inactivo',
         infoFields: [
           { label: 'Proyecto / Obra', value: proj.name },
-          { label: 'Sociedad Anónima (S.A.)', value: companyName },
+          { label: 'Unidad de Negocio', value: companyName },
           { label: 'Cliente Asociado', value: clientName },
           { label: 'RFC Cliente', value: clientObj?.rfc || '—' },
           { label: 'Valor Obra Vigente (Cliente)', value: contractValue > 0 ? `$${fmt(contractValue)}` : '—' },
@@ -1321,19 +1321,19 @@ export const CODProyectosView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Quick S.A. Filter inside Dossier so multi-company vs single-company view is always transparent */}
+            {/* Quick Unidad de Negocio Filter inside Dossier so multi-unit vs single-unit view is always transparent */}
             <select
               value={dossierCompanyFilter}
               onChange={(e) => setDossierCompanyFilter(e.target.value)}
-              title="Filtrar movimientos de esta obra por Empresa S.A."
+              title="Filtrar movimientos de esta obra por Unidad de Negocio"
               className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
             >
-              <option value="ALL">Vista Consolidada (Todas las S.A.)</option>
+              <option value="ALL">Vista Consolidada (Todas las Unidades)</option>
               {companies
                 .filter((c) => participatingCompanyIds.includes(c.id) || c.id === proj.companyId)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
-                    Solo S.A.: {c.shortName || c.name}
+                    Solo Unidad: {c.shortName || c.name}
                   </option>
                 ))}
             </select>
@@ -1382,14 +1382,14 @@ export const CODProyectosView: React.FC = () => {
         {selectedCompanyFilter !== 'ALL' && dossierCompanyFilter === 'ALL' && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
             <span>
-              Este expediente muestra el <strong>consolidado multi-empresa</strong> de toda la obra (todas las S.A. que han participado).
+              Este expediente muestra el <strong>consolidado multi-unidad</strong> de toda la obra (todas las Unidades de Negocio que han participado).
             </span>
             <button
               type="button"
               onClick={() => setDossierCompanyFilter(selectedCompanyFilter)}
               className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold rounded-lg cursor-pointer"
             >
-              Filtrar solo a {companies.find((c) => c.id === selectedCompanyFilter)?.shortName || 'S.A. activa'}
+              Filtrar solo a {companies.find((c) => c.id === selectedCompanyFilter)?.shortName || 'Unidad activa'}
             </button>
           </div>
         )}
@@ -1426,14 +1426,14 @@ export const CODProyectosView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  S.A. Sugerida (Opcional)
+                  Unidad de Negocio Sugerida (Opcional)
                 </label>
                 <select
                   value={editForm.companyId}
                   onChange={(e) => setEditForm({ ...editForm, companyId: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-white text-slate-900 rounded-xl"
                 >
-                  <option value="">-- Sin S.A. fija --</option>
+                  <option value="">-- Sin Unidad fija --</option>
                   {companies.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1587,7 +1587,7 @@ export const CODProyectosView: React.FC = () => {
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 text-amber-400" />
-                    S.A.: <strong className="text-white">{companyName}</strong>
+                    Unidad de Negocio: <strong className="text-white">{companyName}</strong>
                   </span>
                   {clientObj?.contact && (
                     <span className="text-slate-300">Contacto: {clientObj.contact}</span>
@@ -2665,7 +2665,7 @@ export const CODProyectosView: React.FC = () => {
                                       { label: 'Fecha', value: r.date },
                                       { label: 'Concepto', value: r.concept },
                                       { label: 'Cliente', value: r.clientName || '—' },
-                                      { label: 'S.A.', value: r.companyName },
+                                      { label: 'Unidad de Negocio', value: r.companyName },
                                       { label: 'Cuenta Depósito', value: r.accountName },
                                       { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
                                       { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
@@ -2711,7 +2711,7 @@ export const CODProyectosView: React.FC = () => {
                                       },
                                       { label: 'Concepto / Proveedor', value: r.concept },
                                       { label: 'Cliente', value: r.clientName || '—' },
-                                      { label: 'S.A.', value: r.companyName },
+                                      { label: 'Unidad de Negocio', value: r.companyName },
                                       { label: 'Cuenta Origen', value: r.accountName },
                                       { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
                                       { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
@@ -4634,13 +4634,13 @@ export const CODProyectosView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">S.A. (Opcional)</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Unidad de Negocio (Opcional)</label>
             <select
               value={newProjCompanyId}
               onChange={(e) => setNewProjCompanyId(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
             >
-              <option value="">-- Multi-empresa --</option>
+              <option value="">-- Multi-unidad --</option>
               {activeCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -4731,7 +4731,7 @@ export const CODProyectosView: React.FC = () => {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar proyecto por nombre, cliente o S.A..."
+            placeholder="Buscar proyecto por nombre, cliente o Unidad de Negocio..."
             className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
           />
         </div>

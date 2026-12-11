@@ -5,6 +5,7 @@ import type {
   CODContractor,
   CODProjectContract,
   CODBankTransfer,
+  BankTransferKind,
   CODProjectAdjustment,
   CODContractAdjustment,
   CODCostCenter,
@@ -85,6 +86,7 @@ const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
     'receipt_name',
   ],
   cdo_project_contracts: ['includes_iva', 'retention_released', 'retention_released_at_ms'],
+  cdo_bank_transfers: ['transfer_kind', 'linked_transfer_id'],
   cdo_notifications: ['tracking_folio'],
 };
 
@@ -282,6 +284,13 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               toCompanyId: r.to_company_id || '',
               toCompanyName: r.to_company_name,
               amount: Number(r.amount) || 0,
+              transferKind: (
+                r.transfer_kind === 'prestamo_interunidad' ||
+                r.transfer_kind === 'devolucion_interunidad'
+                  ? r.transfer_kind
+                  : 'traspaso'
+              ) as BankTransferKind,
+              linkedTransferId: r.linked_transfer_id || undefined,
               reference: r.reference || undefined,
               concept: r.concept,
               createdByUserId: r.created_by_user_id || undefined,
@@ -491,13 +500,13 @@ export async function dbUpsertCompany(c: CODCompany) {
       rfc: c.rfc || null,
       is_active: c.isActive !== false,
     },
-    'Guardar S.A.'
+    'Guardar Unidad de Negocio'
   );
 }
 
 export async function dbDeleteCompany(id: string) {
   const res = await supabase.from('cdo_companies').delete().eq('id', id);
-  assertOk(res, 'Eliminar S.A.');
+  assertOk(res, 'Eliminar Unidad de Negocio');
 }
 
 export async function dbUpsertClient(c: CODClient) {
@@ -783,6 +792,8 @@ export async function dbUpsertBankTransfer(t: CODBankTransfer) {
       to_company_id: t.toCompanyId || null,
       to_company_name: t.toCompanyName,
       amount: t.amount,
+      transfer_kind: t.transferKind || 'traspaso',
+      linked_transfer_id: t.linkedTransferId || null,
       reference: t.reference || null,
       concept: t.concept,
       created_by_user_id: t.createdByUserId || null,
@@ -1005,7 +1016,11 @@ export async function dbPropagateCompanyName(companyId: string, newName: string)
     supabase.from('cdo_expenses').update({ company_name: newName }).eq('company_id', companyId),
     supabase.from('cdo_loans_credits').update({ company_name: newName }).eq('company_id', companyId),
   ]);
-  results.forEach((r, idx) => assertOk(r, `Propagar nombre de S.A. (${idx})`));
+  results.forEach((r, idx) => assertOk(r, `Propagar nombre de Unidad de Negocio (${idx})`));
+  await Promise.all([
+    supabase.from('cdo_bank_transfers').update({ from_company_name: newName }).eq('from_company_id', companyId),
+    supabase.from('cdo_bank_transfers').update({ to_company_name: newName }).eq('to_company_id', companyId),
+  ]);
 }
 
 export async function dbPropagateClientName(clientId: string, newName: string) {

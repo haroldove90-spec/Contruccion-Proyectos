@@ -43,7 +43,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
   return (
     <header className="sticky top-0 z-30 w-full bg-white border-b border-slate-200 shadow-2xs">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
-        {/* Left: Brand Logo & S.A. Filter */}
+        {/* Left: Brand Logo & Unidad de Negocio Filter */}
         <div className="flex items-center gap-3 sm:gap-6 min-w-0">
           <BrandLogo size="sm" showText={true} />
 
@@ -52,12 +52,16 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
             <select
               value={selectedCompanyFilter}
               onChange={(e) => setSelectedCompanyFilter(e.target.value)}
+              title="Filtrar vista por Unidad de Negocio o Consolidado Grupo"
               className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
-              <option value="ALL">Consolidado Grupo ({activeCompanies.length} S.A.)</option>
+              <option value="ALL">
+                Consolidado Grupo ({activeCompanies.length}{' '}
+                {activeCompanies.length === 1 ? 'Unidad' : 'Unidades'})
+              </option>
               {activeCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  Unidad: {c.name}
                 </option>
               ))}
             </select>
@@ -115,7 +119,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
           <button
             type="button"
             onClick={() => exportUserManualToPDF()}
-            title="Descargar Manual de Usuario completo v3.3 en PDF"
+            title="Descargar Manual de Usuario completo v3.4 en PDF"
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-[#0B2545] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5 text-blue-700" />
@@ -125,11 +129,11 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
           <button
             type="button"
             onClick={() => exportClientUpdateReportPDF()}
-            title="Descargar Reporte de Cambios v3.3 y Guía Rápida para el Cliente (PDF)"
+            title="Descargar Reporte de Cambios v3.4 y Guía Rápida para el Cliente (PDF)"
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5 text-emerald-700" />
-            <span className="hidden sm:inline">Reporte v3.3 PDF</span>
+            <span className="hidden sm:inline">Reporte v3.4 PDF</span>
           </button>
 
           <button

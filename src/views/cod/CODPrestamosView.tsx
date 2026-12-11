@@ -354,7 +354,7 @@ export const CODPrestamosView: React.FC = () => {
 
     const resolvedCompanyId = companyId || activeCompanies[0]?.id || companies[0]?.id || '';
     if (!resolvedCompanyId) {
-      setFeedback('Primero da de alta al menos una Sociedad Anónima (S.A.) en Catálogos.');
+      setFeedback('Primero da de alta al menos una Unidad de Negocio en Catálogos.');
       return;
     }
 
@@ -377,7 +377,7 @@ export const CODPrestamosView: React.FC = () => {
         date,
         dueDate: dueDate || undefined,
         companyId: resolvedCompanyId,
-        companyName: companyObj?.name || 'Sin S.A.',
+        companyName: companyObj?.name || 'Sin Unidad',
         clientId: clientId || undefined,
         clientName: clientObj?.name,
         projectId: projectId || undefined,
@@ -537,7 +537,7 @@ export const CODPrestamosView: React.FC = () => {
         { header: 'Vencimiento', key: 'dueDate', width: 12 },
         { header: 'Proyecto', key: 'project', width: 22 },
         { header: 'Cliente', key: 'client', width: 20 },
-        { header: 'S.A.', key: 'company', width: 18 },
+        { header: 'Unidad de Negocio', key: 'company', width: 20 },
         { header: 'Original', key: 'originalAmount', format: 'currency' as const, width: 15 },
         { header: 'Abonado', key: 'paidAmount', format: 'currency' as const, width: 15 },
         { header: 'Saldo Pendiente', key: 'remainingAmount', format: 'currency' as const, width: 16 },
@@ -929,7 +929,7 @@ export const CODPrestamosView: React.FC = () => {
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>S.A. Responsable *</span>
+              <span>Unidad de Negocio *</span>
             </label>
             <select
               required
@@ -938,7 +938,7 @@ export const CODPrestamosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
               {companyOptions.length === 0 && (
-                <option value="">-- Da de alta una S.A. en Catálogos --</option>
+                <option value="">-- Da de alta una Unidad de Negocio en Catálogos --</option>
               )}
               {companyOptions.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -961,14 +961,14 @@ export const CODPrestamosView: React.FC = () => {
             >
               <option value="">
                 {accountOptions.length === 0
-                  ? '-- Esta S.A. aún no tiene cuentas activas --'
+                  ? '-- Esta Unidad de Negocio aún no tiene cuentas activas --'
                   : '-- Sin cuenta vinculada --'}
               </option>
               {accountOptions.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
                   {a.isActive === false ? ' (Inactiva)' : ''}
-                  {a.companyId !== companyId ? ` [Otra S.A.: ${a.companyName}]` : ''}
+                  {a.companyId !== companyId ? ` [Otra Unidad: ${a.companyName}]` : ''}
                 </option>
               ))}
             </select>
@@ -1193,7 +1193,7 @@ export const CODPrestamosView: React.FC = () => {
                 <th className="py-3 px-3 text-left font-bold min-w-[190px]">Concepto / Banco</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[160px]">Proyecto / Cliente</th>
-                <th className="py-3 px-3 text-left font-bold">S.A. / Cuenta</th>
+                <th className="py-3 px-3 text-left font-bold">Unidad / Cuenta</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Original</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Abonado</th>
                 <th className="py-3 px-3 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
@@ -1542,7 +1542,7 @@ export const CODPrestamosView: React.FC = () => {
             { label: 'Tarjeta (4 dígitos)', value: viewingLoan.cardLast4 ? `*${viewingLoan.cardLast4}` : '—' },
             { label: 'Fecha de Solicitud', value: viewingLoan.date },
             { label: 'Fecha de Vencimiento', value: viewingLoan.dueDate || '—' },
-            { label: 'Sociedad Anónima (S.A.)', value: viewingLoan.companyName },
+            { label: 'Unidad de Negocio', value: viewingLoan.companyName },
             { label: 'Proyecto / Obra', value: viewingLoan.projectName || 'General' },
             { label: 'Cliente Asociado', value: viewingLoan.clientName || '—' },
             { label: 'Cuenta Bancaria', value: viewingLoan.accountName || '—' },

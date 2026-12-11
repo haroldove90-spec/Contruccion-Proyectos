@@ -193,6 +193,8 @@ export interface AddCODProjectContractInput {
   notes?: string;
 }
 
+export type BankTransferKind = 'traspaso' | 'prestamo_interunidad' | 'devolucion_interunidad';
+
 export interface CODBankTransfer {
   id: string;
   date: string;
@@ -205,6 +207,8 @@ export interface CODBankTransfer {
   toCompanyId: string;
   toCompanyName: string;
   amount: number;
+  transferKind?: BankTransferKind;
+  linkedTransferId?: string;
   reference?: string;
   concept: string;
   createdByUserId?: string;
@@ -218,8 +222,35 @@ export interface AddCODBankTransferInput {
   fromAccountId: string;
   toAccountId: string;
   amount: number;
+  transferKind?: BankTransferKind;
+  linkedTransferId?: string;
   concept: string;
   reference?: string;
+}
+
+export interface InterUnitLoanComputed {
+  transfer: CODBankTransfer;
+  lenderCompanyId: string;
+  lenderCompanyName: string;
+  borrowerCompanyId: string;
+  borrowerCompanyName: string;
+  originalAmount: number;
+  repaidAmount: number;
+  remainingAmount: number;
+  status: 'pendiente' | 'liquidado';
+  repayments: CODBankTransfer[];
+}
+
+export interface InterUnitNetPair {
+  key: string;
+  lenderCompanyId: string;
+  lenderCompanyName: string;
+  borrowerCompanyId: string;
+  borrowerCompanyName: string;
+  totalLent: number;
+  totalRepaid: number;
+  netOwed: number;
+  pendingLoansCount: number;
 }
 
 export interface CODProjectAdjustment {
@@ -439,7 +470,8 @@ export type CDOPendingAction =
   | {
       type: 'open_catalog_tab';
       tab: 'clientes' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos' | 'contratistas';
-    };
+    }
+  | { type: 'open_interunit_transfer' };
 
 export interface AddCODExpenseInput {
   concept: string;
@@ -531,6 +563,8 @@ interface CODContextType {
   projectAdjustments: CODProjectAdjustment[];
   contractAdjustments: CODContractAdjustment[];
   bankTransfers: CODBankTransfer[];
+  interUnitLoans: InterUnitLoanComputed[];
+  interUnitNetPairs: InterUnitNetPair[];
   costCenters: CODCostCenter[];
   accounts: CODAccountComputed[];
   concepts: CODConceptItem[];
@@ -1984,6 +2018,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const toCo = companies.find((c) => c.id === (toAcc?.companyId || tr.toCompanyId));
       return {
         ...tr,
+        transferKind: tr.transferKind || 'traspaso',
         fromAccountName: fromAcc?.name || tr.fromAccountName,
         fromCompanyId: fromCo?.id || tr.fromCompanyId,
         fromCompanyName: fromCo?.name || tr.fromCompanyName,
@@ -1993,6 +2028,164 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
   }, [rawBankTransfers, baseAccounts, companies]);
+
+  const { interUnitLoans, interUnitNetPairs } = useMemo(() => {
+    const activeTransfers = bankTransfers.filter((t) => t.isActive !== false);
+    const loanTransfers = activeTransfers.filter(
+      (t) =>
+        t.transferKind === 'prestamo_interunidad' &&
+        t.fromCompanyId &&
+        t.toCompanyId &&
+        t.fromCompanyId !== t.toCompanyId
+    );
+    const repaymentTransfers = activeTransfers.filter(
+      (t) => t.transferKind === 'devolucion_interunidad'
+    );
+
+    const computedLoans: InterUnitLoanComputed[] = loanTransfers
+      .map((loan) => {
+        const linkedRepayments = repaymentTransfers.filter(
+          (r) => r.linkedTransferId === loan.id
+        );
+        const repaidAmount = round2(
+          linkedRepayments.reduce((sum, r) => sum + r.amount, 0)
+        );
+        const remainingAmount = Math.max(0, round2(loan.amount - repaidAmount));
+        return {
+          transfer: loan,
+          lenderCompanyId: loan.fromCompanyId,
+          lenderCompanyName: loan.fromCompanyName,
+          borrowerCompanyId: loan.toCompanyId,
+          borrowerCompanyName: loan.toCompanyName,
+          originalAmount: loan.amount,
+          repaidAmount,
+          remainingAmount,
+          status: remainingAmount <= 0.009 ? ('liquidado' as const) : ('pendiente' as const),
+          repayments: linkedRepayments,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (a.status === 'pendiente' ? 0 : 1) - (b.status === 'pendiente' ? 0 : 1) ||
+          b.transfer.date.localeCompare(a.transfer.date) ||
+          b.transfer.timestamp - a.transfer.timestamp
+      );
+
+    // Aggregate net balance per unordered pair of Business Units
+    const pairMap = new Map<
+      string,
+      {
+        idA: string;
+        nameA: string;
+        idB: string;
+        nameB: string;
+        aLentToB: number;
+        bRepaidToA: number;
+        bLentToA: number;
+        aRepaidToB: number;
+        pendingCount: number;
+      }
+    >();
+
+    const ensurePair = (
+      co1Id: string,
+      co1Name: string,
+      co2Id: string,
+      co2Name: string
+    ) => {
+      const [idA, nameA, idB, nameB] =
+        co1Id < co2Id
+          ? [co1Id, co1Name, co2Id, co2Name]
+          : [co2Id, co2Name, co1Id, co1Name];
+      const key = `${idA}__${idB}`;
+      let entry = pairMap.get(key);
+      if (!entry) {
+        entry = {
+          idA,
+          nameA,
+          idB,
+          nameB,
+          aLentToB: 0,
+          bRepaidToA: 0,
+          bLentToA: 0,
+          aRepaidToB: 0,
+          pendingCount: 0,
+        };
+        pairMap.set(key, entry);
+      }
+      return entry;
+    };
+
+    computedLoans.forEach((loan) => {
+      const entry = ensurePair(
+        loan.lenderCompanyId,
+        loan.lenderCompanyName,
+        loan.borrowerCompanyId,
+        loan.borrowerCompanyName
+      );
+      if (loan.lenderCompanyId === entry.idA) {
+        entry.aLentToB = round2(entry.aLentToB + loan.originalAmount);
+        entry.bRepaidToA = round2(entry.bRepaidToA + loan.repaidAmount);
+      } else {
+        entry.bLentToA = round2(entry.bLentToA + loan.originalAmount);
+        entry.aRepaidToB = round2(entry.aRepaidToB + loan.repaidAmount);
+      }
+      if (loan.status === 'pendiente') {
+        entry.pendingCount += 1;
+      }
+    });
+
+    // Also include unlinked repayments (if any) between two units
+    repaymentTransfers
+      .filter((r) => !r.linkedTransferId && r.fromCompanyId && r.toCompanyId && r.fromCompanyId !== r.toCompanyId)
+      .forEach((r) => {
+        const entry = ensurePair(
+          r.toCompanyId,
+          r.toCompanyName,
+          r.fromCompanyId,
+          r.fromCompanyName
+        );
+        if (r.toCompanyId === entry.idA) {
+          entry.bRepaidToA = round2(entry.bRepaidToA + r.amount);
+        } else {
+          entry.aRepaidToB = round2(entry.aRepaidToB + r.amount);
+        }
+      });
+
+    const netPairs: InterUnitNetPair[] = [];
+    pairMap.forEach((p, key) => {
+      const netAOwedByB = round2((p.aLentToB - p.bRepaidToA) - (p.bLentToA - p.aRepaidToB));
+      if (netAOwedByB >= 0) {
+        netPairs.push({
+          key,
+          lenderCompanyId: p.idA,
+          lenderCompanyName: p.nameA,
+          borrowerCompanyId: p.idB,
+          borrowerCompanyName: p.nameB,
+          totalLent: p.aLentToB,
+          totalRepaid: p.bRepaidToA,
+          netOwed: Math.max(0, netAOwedByB),
+          pendingLoansCount: p.pendingCount,
+        });
+      } else {
+        netPairs.push({
+          key,
+          lenderCompanyId: p.idB,
+          lenderCompanyName: p.nameB,
+          borrowerCompanyId: p.idA,
+          borrowerCompanyName: p.nameA,
+          totalLent: p.bLentToA,
+          totalRepaid: p.aRepaidToB,
+          netOwed: Math.abs(netAOwedByB),
+          pendingLoansCount: p.pendingCount,
+        });
+      }
+    });
+
+    netPairs.sort((a, b) => b.netOwed - a.netOwed);
+
+    return { interUnitLoans: computedLoans, interUnitNetPairs: netPairs };
+  }, [bankTransfers]);
 
   // Real-time automatic bank & cash balance computation:
   // Saldo Inicial + Ingresos Activos - Egresos Autorizados Activos + Traspasos Entrantes - Traspasos Salientes
@@ -3636,7 +3829,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistToSupabase(dbDeleteNotification(id), 'Error al eliminar notificación en Supabase');
   };
 
-  // COMPANIES (S.A.) CRUD
+  // COMPANIES (UNIDADES DE NEGOCIO) CRUD
   const addCompany = (name: string, shortName?: string, rfc?: string): CODCompany => {
     const trimmed = name.trim();
     const newCo: CODCompany = {
@@ -3647,13 +3840,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isActive: true,
     };
     setCompanies((prev) => [...prev, newCo]);
-    persistToSupabase(dbUpsertCompany(newCo), 'Error al guardar S.A. en Supabase', () => {
+    persistToSupabase(dbUpsertCompany(newCo), 'Error al guardar Unidad de Negocio en Supabase', () => {
       setCompanies((prev) => prev.filter((c) => c.id !== newCo.id));
     });
     setLastSync({
       id: makeId('sync'),
       kind: 'catalogo',
-      title: `S.A. "${newCo.name}" agregada`,
+      title: `Unidad de Negocio "${newCo.name}" agregada`,
       detail: 'Columna añadida automáticamente al Resumen Consolidado',
       timestamp: Date.now(),
     });
@@ -3665,11 +3858,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!existing) return;
     const updated: CODCompany = { ...existing, ...data };
     setCompanies((prev) => prev.map((c) => (c.id === id ? updated : c)));
-    persistToSupabase(dbUpsertCompany(updated), 'Error al actualizar S.A. en Supabase');
+    persistToSupabase(dbUpsertCompany(updated), 'Error al actualizar Unidad de Negocio en Supabase');
     if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
       persistToSupabase(
         dbPropagateCompanyName(id, data.name.trim()),
-        'Error al propagar nombre de S.A. en Supabase'
+        'Error al propagar nombre de Unidad de Negocio en Supabase'
       );
     }
   };
@@ -3679,7 +3872,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!existing) return;
     const updated: CODCompany = { ...existing, isActive: existing.isActive === false };
     setCompanies((prev) => prev.map((c) => (c.id === id ? updated : c)));
-    persistToSupabase(dbUpsertCompany(updated), 'Error al cambiar estado de S.A. en Supabase');
+    persistToSupabase(dbUpsertCompany(updated), 'Error al cambiar estado de Unidad de Negocio en Supabase');
   };
 
   const deleteCompany = (id: string): boolean => {
@@ -3688,7 +3881,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: makeId('sync-err'),
         kind: 'catalogo',
         title: 'Acción restringida al Admin',
-        detail: 'Solo un usuario Admin puede eliminar Sociedades Anónimas (S.A.).',
+        detail: 'Solo un usuario Admin puede eliminar Unidades de Negocio.',
         isError: true,
         timestamp: Date.now(),
       });
@@ -3700,13 +3893,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.companies, next);
       return next;
     });
-    persistToSupabase(dbDeleteCompany(id), 'Error al eliminar S.A. en Supabase');
+    persistToSupabase(dbDeleteCompany(id), 'Error al eliminar Unidad de Negocio en Supabase');
     if (selectedCompanyFilter === id) setSelectedCompanyFilter('ALL');
     if (existing) {
       setLastSync({
         id: makeId('sync'),
         kind: 'catalogo',
-        title: `Empresa "${existing.name}" eliminada de Supabase`,
+        title: `Unidad de Negocio "${existing.name}" eliminada de Supabase`,
         detail: 'Borrado sincronizado con la base de datos y caché local',
         timestamp: Date.now(),
       });
@@ -4140,7 +4333,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // BANK TRANSFERS (TRASPASOS ENTRE CUENTAS PROPIAS) CRUD
+  // BANK TRANSFERS & INTER-UNIT LOANS (TRASPASOS Y CRUCES ENTRE UNIDADES DE NEGOCIO) CRUD
   const addBankTransfer = (input: AddCODBankTransferInput): CODBankTransfer | null => {
     const fromAcc = baseAccounts.find((a) => a.id === input.fromAccountId);
     const toAcc = baseAccounts.find((a) => a.id === input.toAccountId);
@@ -4149,6 +4342,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const fromCo = companies.find((c) => c.id === fromAcc.companyId);
     const toCo = companies.find((c) => c.id === toAcc.companyId);
+    const fromCoName = fromCo?.name || fromAcc.companyId;
+    const toCoName = toCo?.name || toAcc.companyId;
+    const transferKind: BankTransferKind = input.transferKind || 'traspaso';
+    const defaultConcept =
+      transferKind === 'prestamo_interunidad'
+        ? `Préstamo entre Unidades: ${fromCoName} → ${toCoName}`
+        : transferKind === 'devolucion_interunidad'
+        ? `Devolución de préstamo: ${fromCoName} → ${toCoName}`
+        : `Traspaso ${fromAcc.name} → ${toAcc.name}`;
     const now = Date.now();
     const record: CODBankTransfer = {
       id: makeId('trf'),
@@ -4156,13 +4358,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       fromAccountId: fromAcc.id,
       fromAccountName: fromAcc.name,
       fromCompanyId: fromAcc.companyId,
-      fromCompanyName: fromCo?.name || fromAcc.companyId,
+      fromCompanyName: fromCoName,
       toAccountId: toAcc.id,
       toAccountName: toAcc.name,
       toCompanyId: toAcc.companyId,
-      toCompanyName: toCo?.name || toAcc.companyId,
+      toCompanyName: toCoName,
       amount,
-      concept: input.concept.trim() || `Traspaso ${fromAcc.name} → ${toAcc.name}`,
+      transferKind,
+      linkedTransferId: input.linkedTransferId || undefined,
+      concept: input.concept.trim() || defaultConcept,
       reference: input.reference?.trim() || undefined,
       createdByUserId: currentUser?.id,
       createdByName: currentUser?.fullName || 'Usuario',
@@ -4177,7 +4381,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     persistToSupabase(
       dbUpsertBankTransfer(record),
-      'Error al guardar traspaso en Supabase',
+      'Error al guardar movimiento en Supabase',
       () => {
         setRawBankTransfers((prev) => {
           const next = prev.filter((t) => t.id !== record.id);
@@ -4186,11 +4390,17 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     );
+    const syncTitle =
+      transferKind === 'prestamo_interunidad'
+        ? 'Préstamo entre Unidades de Negocio registrado'
+        : transferKind === 'devolucion_interunidad'
+        ? 'Devolución entre Unidades de Negocio registrada'
+        : 'Traspaso entre cuentas registrado';
     setLastSync({
       id: makeId('sync'),
       kind: 'cuenta',
-      title: 'Traspaso entre cuentas registrado',
-      detail: `$${amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} de ${fromAcc.name} → ${toAcc.name} (Sin afectar Ingresos/Egresos)`,
+      title: syncTitle,
+      detail: `$${amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} de ${fromAcc.name} (${fromCoName}) → ${toAcc.name} (${toCoName})`,
       timestamp: now,
     });
     return record;
@@ -4764,7 +4974,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: `sync-${Date.now()}`,
         kind: 'catalogo',
         title: 'Base de datos limpiada completamente en Supabase',
-        detail: 'Todos los datos de muestra fueron eliminados. Da de alta tus Empresas S.A., Cuentas, Clientes y Proyectos reales.',
+        detail: 'Todos los datos de muestra fueron eliminados. Da de alta tus Unidades de Negocio, Cuentas, Clientes y Proyectos reales.',
         timestamp: Date.now(),
       });
       return { ok: true };
@@ -4801,6 +5011,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         projectAdjustments,
         contractAdjustments,
         bankTransfers,
+        interUnitLoans,
+        interUnitNetPairs,
         costCenters,
         accounts,
         concepts,

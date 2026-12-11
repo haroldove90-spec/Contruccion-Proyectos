@@ -262,7 +262,7 @@ export const CODIngresosView: React.FC = () => {
       setProjectId(created.id);
     } else if (quickAdd === 'account') {
       if (!resolvedCompanyId) {
-        setFeedback('Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear una cuenta.');
+        setFeedback('Primero da de alta al menos una Unidad de Negocio en Catálogos antes de crear una cuenta.');
         return;
       }
       const initBal = parseFloat(quickInitialBal);
@@ -333,7 +333,7 @@ export const CODIngresosView: React.FC = () => {
     const selectedAcc = accounts.find((a) => a.id === resolvedAccountId);
     if (!concept.trim() || numericSubtotal <= 0 || !resolvedCompanyId || !resolvedAccountId) return;
     if (!editingId && selectedAcc && selectedAcc.companyId !== resolvedCompanyId) {
-      setFeedback('La cuenta seleccionada no pertenece a la S.A. Facturadora. Elige una cuenta de la misma S.A.');
+      setFeedback('La cuenta seleccionada no pertenece a la Unidad de Negocio elegida. Elige una cuenta de la misma Unidad.');
       return;
     }
 
@@ -437,7 +437,7 @@ export const CODIngresosView: React.FC = () => {
       { header: 'Concepto', key: 'concept', width: 28 },
       { header: 'Cliente', key: 'clientName', width: 22 },
       { header: 'Proyecto', key: 'projectName', width: 22 },
-      { header: 'S.A. Facturadora', key: 'companyName', width: 20 },
+      { header: 'Unidad de Negocio', key: 'companyName', width: 20 },
       { header: 'Monto s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
       { header: 'IVA (16%)', key: 'iva', format: 'currency' as const, width: 14 },
       { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 16 },
@@ -477,7 +477,7 @@ export const CODIngresosView: React.FC = () => {
             Módulo de Ingresos
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Captura Monto s/IVA (+16%), c/IVA o Sin IVA (0% / Efectivo), selecciona Cliente, Proyecto, S.A. Facturadora y Cuenta de Depósito
+            Captura Monto s/IVA (+16%), c/IVA o Sin IVA (0% / Efectivo), selecciona Cliente, Proyecto, Unidad de Negocio y Cuenta de Depósito
           </p>
         </div>
 
@@ -696,7 +696,7 @@ export const CODIngresosView: React.FC = () => {
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>S.A. Facturadora *</span>
+              <span>Unidad de Negocio *</span>
             </label>
             <select
               required
@@ -704,7 +704,7 @@ export const CODIngresosView: React.FC = () => {
               onChange={(e) => handleCompanyChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {selectableCompanies.length === 0 && <option value="">-- Da de alta una S.A. en Catálogos --</option>}
+              {selectableCompanies.length === 0 && <option value="">-- Da de alta una Unidad de Negocio en Catálogos --</option>}
               {selectableCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -734,18 +734,18 @@ export const CODIngresosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
               {selectableAccounts.length === 0 && (
-                <option value="">-- Esta S.A. aún no tiene cuentas activas --</option>
+                <option value="">-- Esta Unidad de Negocio aún no tiene cuentas activas --</option>
               )}
               {selectableAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} {acc.accountNumber ? `(${acc.accountNumber})` : ''} · Saldo ${fmt(acc.currentBalance)}
-                  {acc.companyId !== companyId ? ` [Otra S.A.: ${acc.companyName}]` : ''}
+                  {acc.companyId !== companyId ? ` [Otra Unidad: ${acc.companyName}]` : ''}
                 </option>
               ))}
             </select>
             {selectableAccounts.length === 0 && companyId && (
               <p className="text-[10px] font-semibold text-amber-700 mt-1">
-                Solo se muestran cuentas de la S.A. elegida. Usa <span className="font-bold">+ Cuenta</span> para crear una.
+                Solo se muestran cuentas de la Unidad de Negocio elegida. Usa <span className="font-bold">+ Cuenta</span> para crear una.
               </p>
             )}
           </div>
@@ -900,7 +900,7 @@ export const CODIngresosView: React.FC = () => {
             </div>
           ) : selectableCompanies.length === 0 || selectableAccounts.length === 0 ? (
             <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
-              Da de alta al menos una Sociedad Anónima (Catálogos) y una Cuenta Bancaria para poder registrar ingresos.
+              Da de alta al menos una Unidad de Negocio (Catálogos) y una Cuenta Bancaria para poder registrar ingresos.
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
@@ -956,7 +956,7 @@ export const CODIngresosView: React.FC = () => {
           clients={clients}
           includeUnassignedProject
           unassignedProjectLabel="Sin proyecto específico"
-          placeholder="Buscar concepto, folio/factura, cliente, proyecto, S.A., banco..."
+          placeholder="Buscar concepto, folio/factura, cliente, proyecto, Unidad de Negocio, banco..."
           extraSlot={
             <select
               value={activeFilter}
@@ -977,7 +977,7 @@ export const CODIngresosView: React.FC = () => {
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto / Cliente / Proyecto</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[150px]">S.A. Facturadora</th>
+                <th className="py-3 px-3 text-left font-bold min-w-[150px]">Unidad de Negocio</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Monto s/IVA</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">IVA (16%)</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Total c/IVA</th>
@@ -1163,7 +1163,7 @@ export const CODIngresosView: React.FC = () => {
             { label: 'Folio / Factura / Nota / Ref.', value: viewingIncome.invoiceFolio || 'Sin folio externo' },
             { label: 'Fecha', value: viewingIncome.date },
             { label: 'Concepto', value: viewingIncome.concept },
-            { label: 'Empresa S.A. Facturadora', value: viewingIncome.companyName },
+            { label: 'Unidad de Negocio', value: viewingIncome.companyName },
             { label: 'Cliente', value: viewingIncome.clientName || 'Sin cliente' },
             { label: 'Proyecto / Obra', value: viewingIncome.projectName || 'Sin proyecto' },
             { label: 'Cuenta de Depósito', value: viewingIncome.accountName },

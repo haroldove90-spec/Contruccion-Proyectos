@@ -578,7 +578,7 @@ export const CODEgresosView: React.FC = () => {
       );
       if (matchedComp) {
         handleCompanyChange(matchedComp.id);
-        detectedParts.push(`S.A.: ${matchedComp.name}`);
+        detectedParts.push(`Unidad: ${matchedComp.name}`);
       }
     }
 
@@ -658,7 +658,7 @@ export const CODEgresosView: React.FC = () => {
       if (!resolvedCompanyId) {
         setFeedback({
           kind: 'pending',
-          text: 'Primero da de alta al menos una Empresa (S.A.) en Catálogos antes de crear una cuenta.',
+          text: 'Primero da de alta al menos una Unidad de Negocio en Catálogos antes de crear una cuenta.',
         });
         return;
       }
@@ -787,7 +787,7 @@ export const CODEgresosView: React.FC = () => {
     if (!editingId && selectedAcc && selectedAcc.companyId !== companyId) {
       setFeedback({
         kind: 'pending',
-        text: 'La cuenta de origen seleccionada no pertenece a la S.A. Pagadora. Selecciona una cuenta de la misma S.A.',
+        text: 'La cuenta de origen seleccionada no pertenece a la Unidad de Negocio pagadora. Selecciona una cuenta de la misma Unidad.',
       });
       return;
     }
@@ -994,7 +994,7 @@ export const CODEgresosView: React.FC = () => {
       { header: 'Contratista / Beneficiario', key: 'contractorName', width: 22 },
       { header: 'Obra', key: 'projectName', width: 20 },
       { header: 'Cliente', key: 'clientName', width: 20 },
-      { header: 'S.A. Pagadora', key: 'companyName', width: 18 },
+      { header: 'Unidad de Negocio', key: 'companyName', width: 20 },
       { header: 'Monto s/IVA (Neto)', key: 'subtotal', format: 'currency' as const, width: 15 },
       { header: 'IVA (16%)', key: 'iva', format: 'currency' as const, width: 13 },
       { header: 'Retención Aplicada', key: 'retentionAmount', format: 'currency' as const, width: 15 },
@@ -1140,7 +1140,7 @@ export const CODEgresosView: React.FC = () => {
               </button>
             )}
             <span className="text-[11px] font-mono font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg">
-              Vínculo: S.A. + Cuenta · Obra opcional (Gastos Indirectos)
+              Vínculo: Unidad de Negocio + Cuenta · Obra opcional (Gastos Indirectos)
             </span>
           </div>
         </div>
@@ -1531,7 +1531,7 @@ export const CODEgresosView: React.FC = () => {
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>2. S.A. Pagadora *</span>
+              <span>2. Unidad de Negocio *</span>
             </label>
             <select
               required
@@ -1539,7 +1539,7 @@ export const CODEgresosView: React.FC = () => {
               onChange={(e) => handleCompanyChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {selectableCompanies.length === 0 && <option value="">-- Da de alta una S.A. en Catálogos --</option>}
+              {selectableCompanies.length === 0 && <option value="">-- Da de alta una Unidad de Negocio en Catálogos --</option>}
               {selectableCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -1569,18 +1569,18 @@ export const CODEgresosView: React.FC = () => {
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
               {selectableAccounts.length === 0 && (
-                <option value="">-- Esta S.A. aún no tiene cuentas activas --</option>
+                <option value="">-- Esta Unidad de Negocio aún no tiene cuentas activas --</option>
               )}
               {selectableAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} {acc.accountNumber ? `(${acc.accountNumber})` : ''} · Saldo ${fmt(acc.currentBalance)}
-                  {acc.companyId !== companyId ? ` [Otra S.A.: ${acc.companyName}]` : ''}
+                  {acc.companyId !== companyId ? ` [Otra Unidad: ${acc.companyName}]` : ''}
                 </option>
               ))}
             </select>
             {selectableAccounts.length === 0 && companyId && (
               <p className="text-[10px] font-semibold text-amber-700 mt-1">
-                Solo se muestran cuentas de la S.A. elegida. Usa <span className="font-bold">+ Cuenta</span> para crear una.
+                Solo se muestran cuentas de la Unidad de Negocio elegida. Usa <span className="font-bold">+ Cuenta</span> para crear una.
               </p>
             )}
           </div>
@@ -1987,7 +1987,7 @@ export const CODEgresosView: React.FC = () => {
             </div>
           ) : !companyId || !accountId ? (
             <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
-              Para registrar un egreso debes tener al menos una S.A. y una Cuenta Bancaria activas.
+              Para registrar un egreso debes tener al menos una Unidad de Negocio y una Cuenta Bancaria activas.
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
@@ -2063,7 +2063,7 @@ export const CODEgresosView: React.FC = () => {
           clients={clients}
           includeUnassignedProject
           unassignedProjectLabel="Gasto General / Oficina (Indirectos)"
-          placeholder="Buscar concepto, folio/factura, proveedor, S.A., banco..."
+          placeholder="Buscar concepto, folio/factura, proveedor, Unidad de Negocio, banco..."
           extraSlot={
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -2142,7 +2142,7 @@ export const CODEgresosView: React.FC = () => {
                 <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto / Tipo</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[150px]">Obra / Cliente</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[130px]">S.A. Pagadora</th>
+                <th className="py-3 px-3 text-left font-bold min-w-[140px]">Unidad de Negocio</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Monto s/IVA</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">IVA (16%)</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Total c/IVA</th>
@@ -2438,7 +2438,7 @@ export const CODEgresosView: React.FC = () => {
             { label: 'Concepto / Proveedor', value: viewingExpense.concept },
             { label: 'Obra / Proyecto', value: viewingExpense.projectName },
             { label: 'Cliente Asociado', value: viewingExpense.clientName || 'Sin cliente' },
-            { label: 'Empresa S.A. Pagadora', value: viewingExpense.companyName },
+            { label: 'Unidad de Negocio', value: viewingExpense.companyName },
             { label: 'Cuenta de Origen', value: viewingExpense.accountName },
             { label: 'Estatus Autorización', value: viewingExpense.approvalStatus },
             { label: 'Solicitado por', value: viewingExpense.requestedByName || '—' },
