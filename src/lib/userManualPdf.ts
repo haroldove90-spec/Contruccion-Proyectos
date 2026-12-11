@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.2 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.3 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -1006,12 +1006,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M5',
-    'Control Bancario, Efectivo y Traspasos entre Cuentas',
-    'Conciliación automática de todas las cuentas bancarias y cajas de efectivo del grupo en una sola matriz.',
+    'Control Bancario, Efectivo y Aislamiento Estricto por S.A.',
+    'Conciliación automática de todas las cuentas bancarias y cajas de efectivo de cada Sociedad Anónima de forma 100% independiente.',
     [
-      'Cruce Bancario con Folio Mensual: Cada ingreso y egreso en el auxiliar bancario muestra su Folio (I/E{AA}{MM}-NNN) copiable en 1 clic y buscable para empatarlo contra tu estado de cuenta.',
-      'Traspasos entre Cuentas Propias: Mueve dinero de Banco a Banco o a Caja Chica (con Folio SPEI opcional) sin inflar Ingresos ni Egresos.',
-      'Fórmula en vivo: Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) + Traspasos Entrada - Traspasos Salida.',
+      'Aislamiento de Cuentas por S.A.: Cada cuenta pertenece a una sola S.A. Al capturar Ingresos, Egresos o Préstamos, el sistema muestra únicamente las cuentas de la S.A. elegida para evitar cruces por error.',
+      'Traspasos Seguros entre Cuentas: Al filtrar una S.A. arriba, solo permite traspasos internos de esa S.A. Desde "Consolidado Grupo", si eliges dos S.A. distintas muestra un aviso y exige confirmación explícita.',
+      'Cruce Bancario y Fórmula en vivo: Cada movimiento muestra su Folio (I/E{AA}{MM}-NNN) copiable en 1 clic. Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) ± Traspasos.',
     ],
     COLORS.navy,
     sec5
@@ -1252,7 +1252,8 @@ export function buildUserManualPDFDocument(): jsPDF {
       ['¿Cómo modifico un contrato de contratista y qué pasa con lo que ya le retuve?', 'En Proyectos > Contratistas y Saldos presiona "+ Adic./Ded." para sumar extras o restar deductivas. Eso actualiza el Contrato Vigente y el saldo por pagar, pero NUNCA modifica ni recalcula las retenciones que ya le aplicaste (o dejaste en 0%) en pagos anteriores.'],
       ['¿Puedo dejar un pago a contratista sin retención (0%) o con otro monto?', 'Sí. Al capturar el pago en Egresos, el sistema sugiere el % del contrato (ej. 5%), pero puedes pulsar "Dejar en 0% ($0)" o escribir otro % o monto fijo. Al descontar del banco sale el monto neto (Bruto menos Retención) y al cierre del contrato verás un aviso indicando la diferencia entre lo retenido real y el % teórico del contrato.'],
       ['¿Cómo cargo una compra que me mandaron por WhatsApp?', 'En Egresos pulsa "Pegar Texto WhatsApp", pega el mensaje y haz clic en "Extraer Datos del Mensaje". El sistema detecta monto, folio, obra, contratista y rubro; luego eliges la cuenta bancaria, adjuntas la foto del ticket si deseas y guardas.'],
-      ['¿Cómo muevo dinero de un banco a otro o a Caja Chica sin duplicar gastos?', 'En Control Bancario usa el botón "Traspaso entre Cuentas". Actualiza ambos saldos bancarios en tiempo real sin alterar tus totales de Ingresos ni Egresos en el Resumen.'],
+      ['¿Cada Sociedad Anónima (S.A.) maneja sus cuentas de forma independiente?', 'Sí. Al elegir una S.A. en Ingresos, Egresos o Préstamos (o en el selector superior), el sistema muestra únicamente las cuentas bancarias y cajas de esa S.A. Así puedes llevar varios giros (ej. Construcción y Muebles) sin riesgo de mezclar cuentas ni saldos.'],
+      ['¿Cómo muevo dinero de un banco a otro o a Caja Chica sin duplicar gastos?', 'En Control Bancario usa el botón "Traspaso entre Cuentas". Dentro de una S.A. solo muestra cuentas de esa S.A.; desde Consolidado Grupo, si eliges cuentas de dos S.A. distintas, te mostrará un aviso y pedirá confirmación antes de aplicarlo.'],
       ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
@@ -1282,7 +1283,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.2 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.3 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

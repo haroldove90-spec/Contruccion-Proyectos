@@ -136,37 +136,64 @@ export const CODPrestamosView: React.FC = () => {
   const [cardLast4, setCardLast4] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState('');
-  const [companyId, setCompanyId] = useState(activeCompanies[0]?.id || '');
+  const [companyId, setCompanyId] = useState(() => {
+    if (selectedCompanyFilter !== 'ALL' && activeCompanies.some((c) => c.id === selectedCompanyFilter)) {
+      return selectedCompanyFilter;
+    }
+    return activeCompanies[0]?.id || '';
+  });
   const [clientId, setClientId] = useState('');
   const [projectId, setProjectId] = useState('');
-  const [accountId, setAccountId] = useState(activeAccounts[0]?.id || '');
+  const [accountId, setAccountId] = useState(() => {
+    const initCo =
+      selectedCompanyFilter !== 'ALL' && activeCompanies.some((c) => c.id === selectedCompanyFilter)
+        ? selectedCompanyFilter
+        : activeCompanies[0]?.id || '';
+    return activeAccounts.find((a) => a.companyId === initCo)?.id || '';
+  });
   const [originalAmount, setOriginalAmount] = useState('');
   const [paidAmountInput, setPaidAmountInput] = useState('0');
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Sync form company with global top S.A. filter when not editing
+  useEffect(() => {
+    if (editingId) return;
+    if (
+      selectedCompanyFilter !== 'ALL' &&
+      activeCompanies.some((c) => c.id === selectedCompanyFilter)
+    ) {
+      setCompanyId(selectedCompanyFilter);
+    }
+  }, [selectedCompanyFilter, activeCompanies, editingId]);
+
   // Sync defaults & clear stale IDs when Supabase hydrates or catalogs change
   useEffect(() => {
     if (!editingId) {
       if (!companyId || !activeCompanies.some((c) => c.id === companyId)) {
-        setCompanyId(activeCompanies[0]?.id || '');
+        const preferred =
+          selectedCompanyFilter !== 'ALL' && activeCompanies.some((c) => c.id === selectedCompanyFilter)
+            ? selectedCompanyFilter
+            : activeCompanies[0]?.id || '';
+        setCompanyId(preferred);
       }
     } else if (companyId && !companies.some((c) => c.id === companyId)) {
       setCompanyId(activeCompanies[0]?.id || '');
     }
-  }, [activeCompanies, companies, companyId, editingId]);
+  }, [activeCompanies, companies, companyId, editingId, selectedCompanyFilter]);
 
   useEffect(() => {
+    const companyActiveAccounts = activeAccounts.filter((a) => a.companyId === companyId);
     if (!editingId) {
-      if (accountId && !activeAccounts.some((a) => a.id === accountId)) {
-        setAccountId(activeAccounts[0]?.id || '');
-      } else if (!accountId && activeAccounts[0]?.id) {
-        setAccountId(activeAccounts[0].id);
+      if (accountId && !companyActiveAccounts.some((a) => a.id === accountId)) {
+        setAccountId(companyActiveAccounts[0]?.id || '');
+      } else if (!accountId && companyActiveAccounts[0]?.id) {
+        setAccountId(companyActiveAccounts[0].id);
       }
     } else if (accountId && !accounts.some((a) => a.id === accountId)) {
       setAccountId('');
     }
-  }, [activeAccounts, accounts, accountId, editingId]);
+  }, [activeAccounts, accounts, accountId, companyId, editingId]);
 
   useEffect(() => {
     if (projectId) {
@@ -279,10 +306,14 @@ export const CODPrestamosView: React.FC = () => {
     setCardLast4('');
     setDate(new Date().toISOString().split('T')[0]);
     setDueDate('');
-    setCompanyId(activeCompanies[0]?.id || '');
+    const defaultCo =
+      selectedCompanyFilter !== 'ALL' && activeCompanies.some((c) => c.id === selectedCompanyFilter)
+        ? selectedCompanyFilter
+        : activeCompanies[0]?.id || '';
+    setCompanyId(defaultCo);
     setClientId('');
     setProjectId('');
-    setAccountId(activeAccounts[0]?.id || '');
+    setAccountId(activeAccounts.find((a) => a.companyId === defaultCo)?.id || '');
     setOriginalAmount('');
     setPaidAmountInput('0');
     setNotes('');
@@ -557,11 +588,13 @@ export const CODPrestamosView: React.FC = () => {
     return extra ? [extra, ...activeProjects] : activeProjects;
   }, [activeProjects, costCenters, projectId]);
 
+  // Strict S.A. isolation: only show accounts belonging to the selected S.A.
   const accountOptions = useMemo(() => {
-    if (!accountId || activeAccounts.some((a) => a.id === accountId)) return activeAccounts;
-    const extra = accounts.find((a) => a.id === accountId);
-    return extra ? [extra, ...activeAccounts] : activeAccounts;
-  }, [activeAccounts, accounts, accountId]);
+    const sameCoActive = activeAccounts.filter((a) => a.companyId === companyId);
+    if (!accountId || sameCoActive.some((a) => a.id === accountId)) return sameCoActive;
+    const extra = editingId ? accounts.find((a) => a.id === accountId) : undefined;
+    return extra ? [extra, ...sameCoActive] : sameCoActive;
+  }, [activeAccounts, accounts, accountId, companyId, editingId]);
 
   return (
     <div className="space-y-5">
@@ -926,11 +959,16 @@ export const CODPrestamosView: React.FC = () => {
               onChange={(e) => setAccountId(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
             >
-              <option value="">-- Sin cuenta vinculada --</option>
+              <option value="">
+                {accountOptions.length === 0
+                  ? '-- Esta S.A. aún no tiene cuentas activas --'
+                  : '-- Sin cuenta vinculada --'}
+              </option>
               {accountOptions.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
                   {a.isActive === false ? ' (Inactiva)' : ''}
+                  {a.companyId !== companyId ? ` [Otra S.A.: ${a.companyName}]` : ''}
                 </option>
               ))}
             </select>
@@ -1313,11 +1351,20 @@ export const CODPrestamosView: React.FC = () => {
                               onClick={() => {
                                 setPayingLoanId(payingLoanId === row.id ? null : row.id);
                                 setPaymentAmount(String(row.remainingAmount));
+                                const loanCompanyAccounts = activeAccounts.filter(
+                                  (a) => a.companyId === row.companyId
+                                );
                                 const defaultAcc =
-                                  row.accountId && activeAccounts.some((a) => a.id === row.accountId)
+                                  row.accountId && loanCompanyAccounts.some((a) => a.id === row.accountId)
                                     ? row.accountId
-                                    : activeAccounts[0]?.id || '';
-                                setPaymentDeductAccountId(isAdmin ? row.accountId || '' : defaultAcc);
+                                    : loanCompanyAccounts[0]?.id || '';
+                                setPaymentDeductAccountId(
+                                  isAdmin
+                                    ? loanCompanyAccounts.some((a) => a.id === row.accountId)
+                                      ? row.accountId || ''
+                                      : ''
+                                    : defaultAcc
+                                );
                               }}
                               className="px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold rounded-lg cursor-pointer"
                             >
@@ -1400,8 +1447,8 @@ export const CODPrestamosView: React.FC = () => {
                             <div>
                               <label className="block text-[10px] font-bold text-slate-700 mb-1">
                                 {isAdmin
-                                  ? 'Descontar de Cuenta Bancaria (Opcional)'
-                                  : 'Cuenta Bancaria de Retiro (Obligatoria · Requiere autorización Admin) *'}
+                                  ? `Descontar de Cuenta de ${row.companyName} (Opcional)`
+                                  : `Cuenta de ${row.companyName} (Obligatoria · Requiere autorización Admin) *`}
                               </label>
                               <select
                                 value={paymentDeductAccountId}
@@ -1411,13 +1458,15 @@ export const CODPrestamosView: React.FC = () => {
                                 {isAdmin ? (
                                   <option value="">-- Solo registrar abono sin descontar banco --</option>
                                 ) : (
-                                  <option value="">-- Selecciona cuenta bancaria --</option>
+                                  <option value="">-- Selecciona cuenta de {row.companyName} --</option>
                                 )}
-                                {activeAccounts.map((a) => (
-                                  <option key={a.id} value={a.id}>
-                                    {a.name} (Saldo ${fmt(a.currentBalance)})
-                                  </option>
-                                ))}
+                                {activeAccounts
+                                  .filter((a) => a.companyId === row.companyId)
+                                  .map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                      {a.name} (Saldo ${fmt(a.currentBalance)})
+                                    </option>
+                                  ))}
                               </select>
                             </div>
 

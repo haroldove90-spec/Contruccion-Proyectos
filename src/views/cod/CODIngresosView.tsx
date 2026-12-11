@@ -78,8 +78,19 @@ export const CODIngresosView: React.FC = () => {
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [clientId, setClientId] = useState('');
   const [projectId, setProjectId] = useState('');
-  const [companyId, setCompanyId] = useState(companies.find((c) => c.isActive !== false)?.id || '');
-  const [accountId, setAccountId] = useState(accounts.find((a) => a.isActive !== false)?.id || '');
+  const [companyId, setCompanyId] = useState(() => {
+    if (selectedCompanyFilter !== 'ALL' && companies.some((c) => c.id === selectedCompanyFilter && c.isActive !== false)) {
+      return selectedCompanyFilter;
+    }
+    return companies.find((c) => c.isActive !== false)?.id || '';
+  });
+  const [accountId, setAccountId] = useState(() => {
+    const initCo =
+      selectedCompanyFilter !== 'ALL' && companies.some((c) => c.id === selectedCompanyFilter && c.isActive !== false)
+        ? selectedCompanyFilter
+        : companies.find((c) => c.isActive !== false)?.id || '';
+    return accounts.find((a) => a.isActive !== false && a.companyId === initCo)?.id || '';
+  });
   const [subtotalInput, setSubtotalInput] = useState('');
   const [amountInputType, setAmountInputType] = useState<'sin_iva' | 'con_iva' | 'exento'>('sin_iva');
   const [invoiceFolio, setInvoiceFolio] = useState('');
@@ -126,9 +137,17 @@ export const CODIngresosView: React.FC = () => {
     () => companies.filter((c) => c.isActive !== false || c.id === companyId),
     [companies, companyId]
   );
+  // Strict S.A. isolation: only show accounts belonging to the selected S.A.
   const selectableAccounts = useMemo(
-    () => accounts.filter((a) => a.isActive !== false || a.id === accountId),
-    [accounts, accountId]
+    () =>
+      accounts.filter((a) => {
+        if (a.companyId === companyId) {
+          return a.isActive !== false || (Boolean(editingId) && a.id === accountId);
+        }
+        // Only preserve legacy mismatched account while editing that exact historical record
+        return Boolean(editingId) && a.id === accountId;
+      }),
+    [accounts, companyId, accountId, editingId]
   );
   const selectableClients = useMemo(
     () => clients.filter((c) => c.isActive !== false || c.id === clientId),
@@ -139,20 +158,41 @@ export const CODIngresosView: React.FC = () => {
     [costCenters, projectId]
   );
 
+  // Sync form company with global top S.A. filter when not editing
+  useEffect(() => {
+    if (editingId) return;
+    if (
+      selectedCompanyFilter !== 'ALL' &&
+      companies.some((c) => c.id === selectedCompanyFilter && c.isActive !== false)
+    ) {
+      setCompanyId(selectedCompanyFilter);
+    }
+  }, [selectedCompanyFilter, companies, editingId]);
+
   useEffect(() => {
     const active = companies.filter((c) => c.isActive !== false);
     const exists = companies.some((c) => c.id === companyId);
     if (!companyId || !exists || (!editingId && !active.some((c) => c.id === companyId))) {
-      setCompanyId(active[0]?.id || '');
+      const preferred =
+        selectedCompanyFilter !== 'ALL' && active.some((c) => c.id === selectedCompanyFilter)
+          ? selectedCompanyFilter
+          : active[0]?.id || '';
+      setCompanyId(preferred);
     }
-  }, [companyId, companies, editingId]);
+  }, [companyId, companies, editingId, selectedCompanyFilter]);
 
   useEffect(() => {
-    const active = accounts.filter((a) => a.isActive !== false);
-    const exists = accounts.some((a) => a.id === accountId);
-    if (!accountId || !exists || (!editingId && !active.some((a) => a.id === accountId))) {
-      const sameCo = active.find((a) => a.companyId === companyId);
-      setAccountId(sameCo?.id || active[0]?.id || '');
+    const companyActiveAccounts = accounts.filter(
+      (a) => a.isActive !== false && a.companyId === companyId
+    );
+    if (editingId) {
+      if (accountId && !accounts.some((a) => a.id === accountId)) {
+        setAccountId(companyActiveAccounts[0]?.id || '');
+      }
+      return;
+    }
+    if (!accountId || !companyActiveAccounts.some((a) => a.id === accountId)) {
+      setAccountId(companyActiveAccounts[0]?.id || '');
     }
   }, [accountId, accounts, companyId, editingId]);
 
@@ -201,9 +241,7 @@ export const CODIngresosView: React.FC = () => {
     const matchingAccount = accounts.find(
       (a) => a.companyId === newCompanyId && a.isActive !== false
     );
-    if (matchingAccount) {
-      setAccountId(matchingAccount.id);
-    }
+    setAccountId(matchingAccount?.id || '');
   };
 
   const handleProjectChange = (newProjId: string) => {
@@ -292,7 +330,12 @@ export const CODIngresosView: React.FC = () => {
     e.preventDefault();
     const resolvedCompanyId = companyId || selectableCompanies[0]?.id || '';
     const resolvedAccountId = accountId || selectableAccounts[0]?.id || '';
+    const selectedAcc = accounts.find((a) => a.id === resolvedAccountId);
     if (!concept.trim() || numericSubtotal <= 0 || !resolvedCompanyId || !resolvedAccountId) return;
+    if (!editingId && selectedAcc && selectedAcc.companyId !== resolvedCompanyId) {
+      setFeedback('La cuenta seleccionada no pertenece a la S.A. Facturadora. Elige una cuenta de la misma S.A.');
+      return;
+    }
 
     const isExempt = amountInputType === 'exento';
     const payload = {
@@ -690,13 +733,21 @@ export const CODIngresosView: React.FC = () => {
               onChange={(e) => setAccountId(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              {selectableAccounts.length === 0 && <option value="">-- Da de alta una cuenta bancaria --</option>}
+              {selectableAccounts.length === 0 && (
+                <option value="">-- Esta S.A. aún no tiene cuentas activas --</option>
+              )}
               {selectableAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} {acc.accountNumber ? `(${acc.accountNumber})` : ''} · Saldo ${fmt(acc.currentBalance)}
+                  {acc.companyId !== companyId ? ` [Otra S.A.: ${acc.companyName}]` : ''}
                 </option>
               ))}
             </select>
+            {selectableAccounts.length === 0 && companyId && (
+              <p className="text-[10px] font-semibold text-amber-700 mt-1">
+                Solo se muestran cuentas de la S.A. elegida. Usa <span className="font-bold">+ Cuenta</span> para crear una.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2">

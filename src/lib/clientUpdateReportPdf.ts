@@ -92,10 +92,10 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
 
   doc.setProperties({
-    title: 'Reporte de Actualizacion v3.2 y Guia Rapida - Proyectos Construcciones',
+    title: 'Reporte de Actualizacion v3.3 y Guia Rapida - Proyectos Construcciones',
     subject: 'Resumen de mejoras implementadas y guia sencilla paso a paso para el cliente',
     author: 'Proyectos Construcciones',
-    creator: 'Plataforma CDO v3.2',
+    creator: 'Plataforma CDO v3.3',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -129,7 +129,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(251, 191, 36);
-    doc.text('REPORTE DE ACTUALIZACION · VERSION 3.2', marginX + 29, 32.5);
+    doc.text('REPORTE DE ACTUALIZACION · VERSION 3.3', marginX + 29, 32.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
@@ -253,7 +253,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...COLORS.navyDeep);
-  doc.text('ACTUALIZACION OFICIAL v3.2', pageWidth - marginX - 75, 44, { align: 'center' });
+  doc.text('ACTUALIZACION OFICIAL v3.3', pageWidth - marginX - 75, 44, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(19.5);
@@ -264,7 +264,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFontSize(9.5);
   doc.setTextColor(226, 232, 240);
   const subtitleLines = doc.splitTextToSize(
-    'Resumen claro de todas las mejoras solicitadas en tu revision (incluyendo retenciones editables por pago a contratistas) y guia muy sencilla para usar cada funcion desde hoy.',
+    'Resumen claro de todas las mejoras solicitadas (incluyendo retenciones editables por pago y aislamiento estricto de cuentas por cada S.A.) con guia sencilla para usar cada funcion.',
     contentWidth
   );
   doc.text(subtitleLines, marginX, 122);
@@ -272,7 +272,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(251, 191, 36);
-  doc.text(`Emitido el ${today}   |   Sistema CDO v3.2   |   Manual PDF actualizado incluido`, marginX, 160);
+  doc.text(`Emitido el ${today}   |   Sistema CDO v3.3   |   Manual PDF actualizado incluido`, marginX, 160);
 
   y = 200;
 
@@ -335,6 +335,11 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
         'Retencion editable en cada pago a contratista (incluye dejar en 0%) + Real vs. Teorica al cierre',
         'Egresos (bloque Retencion de este pago) + Proyectos > Contratistas y Saldos + Catalogos > Edo. de Cuenta Global.',
       ],
+      [
+        '6',
+        'Aislamiento estricto de cuentas por cada S.A. (para manejar giros independientes sin mezclar bancos)',
+        'Selector superior de S.A. + Ingresos, Egresos, Prestamos y Control Bancario (Traspasos con aviso intercompania).',
+      ],
     ],
     margin: { top: 64, left: marginX, right: marginX, bottom: 52 },
     styles: {
@@ -366,7 +371,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'Al capturar un Egreso nuevo, apenas elijas la Obra y el Rubro, el sistema te mostrara un aviso inmediato con cuanto te queda disponible antes de guardar.',
     ],
     COLORS.amber,
-    'Guia Rapida v3.2 · Mejoras 1 a 5'
+    'Guia Rapida v3.3 · Mejoras 1 a 6'
   );
 
   // Bloque 2
@@ -381,7 +386,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'El sistema conserva tu Monto Base intacto y te muestra en vivo el Monto Vigente actualizado.',
     ],
     COLORS.blue,
-    'Guia Rapida v3.2 · Mejoras 1 a 5'
+    'Guia Rapida v3.3 · Mejoras 1 a 6'
   );
 
   // Bloque 3
@@ -396,7 +401,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'Se actualiza el Contrato Vigente y el Saldo Por Pagar respetando al centavo las retenciones reales que ya aplicaste antes.',
     ],
     COLORS.emerald,
-    'Guia Rapida v3.2 · Mejoras 1 a 5'
+    'Guia Rapida v3.3 · Mejoras 1 a 6'
   );
 
   // Bloque 4
@@ -411,10 +416,10 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'Al revisar tu estado de cuenta bancario, solo busca ese codigo en el buscador de Control Bancario, Ingresos, Egresos o Proyectos para ubicar el movimiento al instante.',
     ],
     COLORS.navy,
-    'Guia Rapida v3.2 · Mejoras 1 a 5'
+    'Guia Rapida v3.3 · Mejoras 1 a 6'
   );
 
-  // Bloque 5 (NUEVO v3.2)
+  // Bloque 5 (v3.2)
   drawFeatureBlock(
     'MEJORA 5',
     'Retencion Editable en Cada Pago a Contratista (Real vs. Teorica)',
@@ -426,7 +431,22 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'En Proyectos > Contratistas y Saldos veras siempre "Retenido Real" (suma exacta de lo que realmente le retuviste) comparado contra la "Retencion Teorica" del contrato. Si no coinciden, aparece una alerta amarilla indicando la diferencia exacta y cuantos pagos quedaron en 0% o manuales.',
     ],
     COLORS.rose,
-    'Guia Rapida v3.2 · Mejoras 1 a 5'
+    'Guia Rapida v3.3 · Mejoras 1 a 6'
+  );
+
+  // Bloque 6 (NUEVO v3.3)
+  drawFeatureBlock(
+    'MEJORA 6',
+    'Cuentas Independientes y Aislamiento Estricto por cada S.A.',
+    'Puedes manejar varias empresas o giros en la misma app (por ejemplo Construccion y Muebles) con total tranquilidad: cada S.A. opera con sus propias cuentas bancarias y cajas sin riesgo de cruzar cuentas por error.',
+    [
+      'En Catalogos > Empresas (S.A.) da de alta cada razon social que necesites, y en Control Bancario crea las cuentas bancarias o cajas asignandolas a su S.A.',
+      'Cuando captures un Ingreso, Egreso, Prestamo o Abono y elijas una S.A., el menu de Cuenta Bancaria mostrara UNICAMENTE las cuentas que pertenecen a esa S.A.',
+      'Si seleccionas una S.A. especifica en el filtro de la barra superior (ej. Muebles S.A.), los formularios nuevos arrancan ya en esa S.A. y Control Bancario solo permite traspasos internos dentro de esa misma S.A.',
+      'Si alguna vez necesitas hacer un traspaso entre dos S.A. distintas, cambia arriba a "Consolidado Grupo": el sistema te mostrara un aviso amarillo y te pedira confirmar con una casilla antes de aplicarlo.',
+    ],
+    COLORS.blue,
+    'Guia Rapida v3.3 · Mejoras 1 a 6'
   );
 
   // =========================================================================
@@ -449,11 +469,11 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.text('TU RUTINA DIARIA EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
 
   const quickTips = [
-    '1. Al iniciar una obra: llena su Presupuesto por Rubro una sola vez en Proyectos > Editar / Presupuesto.',
-    '2. Al pagar a un contratista: escribe el importe bruto, revisa o ajusta la retencion (o pon 0%) y guarda; del banco sale el neto.',
-    '3. Copia el Folio Mensual (ej. E2612-005) y pegalo en el concepto de tu transferencia bancaria (SPEI) para cruzar facil.',
-    '4. Si hay cambios en obra o contratistas: usa "+ Adicional / Deductiva" sin miedo, tus retenciones pasadas quedan intactas.',
-    '5. Al cerrar un contrato: revisa la columna Retenido Real vs. Teorico y el aviso amarillo si hubo pagos en 0% o manuales.',
+    '1. Elige arriba la S.A. con la que vas a trabajar (o Consolidado Grupo): cada S.A. mostrara solo sus propias cuentas.',
+    '2. Al iniciar una obra: llena su Presupuesto por Rubro una sola vez en Proyectos > Editar / Presupuesto.',
+    '3. Al pagar a un contratista: escribe el importe bruto, revisa o ajusta la retencion (o pon 0%) y guarda; del banco sale el neto.',
+    '4. Copia el Folio Mensual (ej. E2612-005) y pegalo en el concepto de tu transferencia bancaria (SPEI) para cruzar facil.',
+    '5. Si hay cambios en obra o contratistas: usa "+ Adicional / Deductiva" sin miedo, tus retenciones pasadas quedan intactas.',
   ];
 
   let ty = y + 42;
@@ -476,7 +496,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.navy);
-    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.2', marginX, pageHeight - 20);
+    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.3', marginX, pageHeight - 20);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
@@ -491,5 +511,5 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
 export function exportClientUpdateReportPDF(): void {
   const doc = buildClientUpdateReportPDFDocument();
-  doc.save('Reporte_Actualizacion_v3.2_Guia_Cliente.pdf');
+  doc.save('Reporte_Actualizacion_v3.3_Guia_Cliente.pdf');
 }

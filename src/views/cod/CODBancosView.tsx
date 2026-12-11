@@ -34,6 +34,7 @@ import {
   FileText,
   Paperclip,
   Copy,
+  AlertTriangle,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -95,6 +96,7 @@ export const CODBancosView: React.FC = () => {
   const [trDate, setTrDate] = useState(new Date().toISOString().split('T')[0]);
   const [trConcept, setTrConcept] = useState('');
   const [trReference, setTrReference] = useState('');
+  const [confirmCrossCompany, setConfirmCrossCompany] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
 
   // Detail, Receipt & Delete modals
@@ -123,27 +125,90 @@ export const CODBancosView: React.FC = () => {
     [accounts]
   );
 
+  // Strict S.A. isolation for transfers when an individual S.A. is selected in top bar
+  const transferAvailableAccounts = useMemo(() => {
+    if (selectedCompanyFilter === 'ALL') return activeAccountsList;
+    return activeAccountsList.filter((a) => a.companyId === selectedCompanyFilter);
+  }, [activeAccountsList, selectedCompanyFilter]);
+
+  const trFromAcc = useMemo(
+    () => transferAvailableAccounts.find((a) => a.id === trFromAccountId) || null,
+    [transferAvailableAccounts, trFromAccountId]
+  );
+  const trToAcc = useMemo(
+    () => transferAvailableAccounts.find((a) => a.id === trToAccountId) || null,
+    [transferAvailableAccounts, trToAccountId]
+  );
+  const isCrossCompanyTransfer = Boolean(
+    trFromAcc && trToAcc && trFromAcc.companyId !== trToAcc.companyId
+  );
+
+  // Sort destination accounts so same-S.A. accounts always appear first in Consolidado mode
+  const transferDestOptions = useMemo(() => {
+    if (!trFromAcc) return transferAvailableAccounts;
+    return [...transferAvailableAccounts].sort((a, b) => {
+      const aSame = a.companyId === trFromAcc.companyId ? 0 : 1;
+      const bSame = b.companyId === trFromAcc.companyId ? 0 : 1;
+      return aSame - bSame;
+    });
+  }, [transferAvailableAccounts, trFromAcc]);
+
+  const selectedFilterCompanyName = useMemo(
+    () =>
+      selectedCompanyFilter === 'ALL'
+        ? null
+        : companies.find((c) => c.id === selectedCompanyFilter)?.name || null,
+    [selectedCompanyFilter, companies]
+  );
+
+  // Sync new account default S.A. with global filter
   useEffect(() => {
+    if (
+      selectedCompanyFilter !== 'ALL' &&
+      activeCompanies.some((c) => c.id === selectedCompanyFilter)
+    ) {
+      setNewAccCompanyId(selectedCompanyFilter);
+      return;
+    }
     if (!newAccCompanyId || !activeCompanies.some((c) => c.id === newAccCompanyId)) {
       setNewAccCompanyId(activeCompanies[0]?.id || '');
     }
-  }, [newAccCompanyId, activeCompanies]);
+  }, [newAccCompanyId, activeCompanies, selectedCompanyFilter]);
 
   useEffect(() => {
-    if (!trFromAccountId || !activeAccountsList.some((a) => a.id === trFromAccountId)) {
-      setTrFromAccountId(activeAccountsList[0]?.id || '');
+    const validFrom = transferAvailableAccounts.some((a) => a.id === trFromAccountId)
+      ? trFromAccountId
+      : transferAvailableAccounts[0]?.id || '';
+    if (validFrom !== trFromAccountId) {
+      setTrFromAccountId(validFrom);
     }
-    if (!trToAccountId || !activeAccountsList.some((a) => a.id === trToAccountId)) {
-      const second = activeAccountsList.find((a) => a.id !== (trFromAccountId || activeAccountsList[0]?.id));
-      setTrToAccountId(second?.id || activeAccountsList[0]?.id || '');
+    const validTo = transferAvailableAccounts.some((a) => a.id === trToAccountId)
+      ? trToAccountId
+      : '';
+    if (!validTo || validTo === validFrom) {
+      const fromCo = transferAvailableAccounts.find((a) => a.id === validFrom)?.companyId;
+      const sameCompanySecond = transferAvailableAccounts.find(
+        (a) => a.id !== validFrom && (!fromCo || a.companyId === fromCo)
+      );
+      const anySecond = transferAvailableAccounts.find((a) => a.id !== validFrom);
+      const nextTo = sameCompanySecond?.id || anySecond?.id || validFrom;
+      if (nextTo !== trToAccountId) {
+        setTrToAccountId(nextTo);
+      }
     }
-  }, [trFromAccountId, trToAccountId, activeAccountsList]);
+  }, [trFromAccountId, trToAccountId, transferAvailableAccounts]);
 
   useEffect(() => {
-    if (selectedAccountId !== 'ALL' && !accounts.some((a) => a.id === selectedAccountId)) {
+    setConfirmCrossCompany(false);
+  }, [trFromAccountId, trToAccountId, showTransferForm]);
+
+  useEffect(() => {
+    if (selectedAccountId === 'ALL') return;
+    const acc = accounts.find((a) => a.id === selectedAccountId);
+    if (!acc || (selectedCompanyFilter !== 'ALL' && acc.companyId !== selectedCompanyFilter)) {
       setSelectedAccountId('ALL');
     }
-  }, [selectedAccountId, accounts]);
+  }, [selectedAccountId, accounts, selectedCompanyFilter]);
 
   // Inline edit account
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
@@ -508,6 +573,12 @@ export const CODBancosView: React.FC = () => {
       setTransferError('Ingresa un monto mayor a $0.00.');
       return;
     }
+    if (isCrossCompanyTransfer && !confirmCrossCompany) {
+      setTransferError(
+        'Confirma la casilla de autorización para realizar un traspaso entre dos Sociedades Anónimas distintas.'
+      );
+      return;
+    }
     const created = addBankTransfer({
       date: trDate,
       fromAccountId: trFromAccountId,
@@ -523,6 +594,7 @@ export const CODBancosView: React.FC = () => {
       setTrAmount('');
       setTrConcept('');
       setTrReference('');
+      setConfirmCrossCompany(false);
       setShowTransferForm(false);
     }
   };
@@ -581,9 +653,16 @@ export const CODBancosView: React.FC = () => {
                 Traspaso entre Cuentas Propias (Banco ↔ Banco / Caja Chica)
               </h2>
             </div>
-            <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">
-              No altera Ingresos ni Egresos del Resumen
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedFilterCompanyName && (
+                <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                  Aislamiento S.A.: solo cuentas de {selectedFilterCompanyName}
+                </span>
+              )}
+              <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                No altera Ingresos ni Egresos del Resumen
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -595,7 +674,10 @@ export const CODBancosView: React.FC = () => {
                 onChange={(e) => setTrFromAccountId(e.target.value)}
                 className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
               >
-                {activeAccountsList.map((a) => (
+                {transferAvailableAccounts.length === 0 && (
+                  <option value="">-- Sin cuentas activas en esta S.A. --</option>
+                )}
+                {transferAvailableAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name} ({a.companyName}) · Saldo ${fmt(a.currentBalance)}
                   </option>
@@ -611,9 +693,13 @@ export const CODBancosView: React.FC = () => {
                 onChange={(e) => setTrToAccountId(e.target.value)}
                 className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
               >
-                {activeAccountsList.map((a) => (
+                {transferDestOptions.length === 0 && (
+                  <option value="">-- Sin cuentas activas en esta S.A. --</option>
+                )}
+                {transferDestOptions.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name} ({a.companyName}) · Saldo ${fmt(a.currentBalance)}
+                    {trFromAcc && a.companyId !== trFromAcc.companyId ? ' ⚠ Otra S.A.' : ''}
                   </option>
                 ))}
               </select>
@@ -667,6 +753,32 @@ export const CODBancosView: React.FC = () => {
             </div>
           </div>
 
+          {isCrossCompanyTransfer && trFromAcc && trToAcc && (
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3.5 space-y-2 text-xs text-amber-950">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-black">
+                    Aviso: Traspaso entre dos Sociedades Anónimas distintas
+                  </div>
+                  <p className="text-[11px] text-amber-900 mt-0.5">
+                    Estás moviendo fondos de <span className="font-bold">{trFromAcc.companyName}</span> ({trFromAcc.name}) hacia{' '}
+                    <span className="font-bold">{trToAcc.companyName}</span> ({trToAcc.name}). Si deseas operar únicamente con las cuentas de una sola S.A., selecciónala en el filtro superior.
+                  </p>
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-[11px] font-bold text-amber-950 cursor-pointer select-none pl-6">
+                <input
+                  type="checkbox"
+                  checked={confirmCrossCompany}
+                  onChange={(e) => setConfirmCrossCompany(e.target.checked)}
+                  className="rounded border-amber-400 text-amber-700 cursor-pointer"
+                />
+                <span>Confirmo que este traspaso intercompañía entre dos S.A. distintas es intencional</span>
+              </label>
+            </div>
+          )}
+
           {transferError && (
             <div className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
               {transferError}
@@ -675,13 +787,15 @@ export const CODBancosView: React.FC = () => {
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-slate-500">
-              {activeAccountsList.length < 2
-                ? 'Necesitas al menos 2 cuentas activas para realizar un traspaso.'
+              {transferAvailableAccounts.length < 2
+                ? selectedFilterCompanyName
+                  ? `${selectedFilterCompanyName} necesita al menos 2 cuentas activas para hacer un traspaso interno.`
+                  : 'Necesitas al menos 2 cuentas activas para realizar un traspaso.'
                 : 'Se restará de la cuenta origen y se sumará a la cuenta destino al instante.'}
             </span>
             <button
               type="submit"
-              disabled={activeAccountsList.length < 2}
+              disabled={transferAvailableAccounts.length < 2 || (isCrossCompanyTransfer && !confirmCrossCompany)}
               className="px-5 py-2 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-40 text-white text-xs font-bold rounded-xl cursor-pointer"
             >
               Aplicar Traspaso entre Cuentas
