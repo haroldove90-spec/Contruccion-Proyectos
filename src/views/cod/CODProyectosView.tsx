@@ -9,6 +9,7 @@ import {
   EXPENSE_CATEGORY_LABELS,
   computeProjectEffectiveSummary,
   computeContractEffectiveSummary,
+  computeContractorRetentionLedger,
   getDisplayTrackingFolio,
   sanitizeCategoryBudgets,
 } from '../../context/CODContext';
@@ -310,40 +311,27 @@ export const CODProyectosView: React.FC = () => {
       const porCobrarCliente =
         contractValue > 0 ? Math.max(0, contractValue - totalIngresosReal) : 0;
 
-      // Compute total pending balance owed to contractors using effective contract amounts (Base + Adicionales - Deductivas) & retention
-      const byContractor = new Map<
-        string,
-        { contracted: number; retainedHeld: number; usesSubtotalOnly: boolean }
-      >();
+      // Compute pending balances & REAL accumulated retentions per contractor using per-movement retention records
+      const contractsByContractor = new Map<string, typeof projContracts>();
       projContracts
         .filter((pc) => pc.isActive !== false)
         .forEach((pc) => {
-          const prev = byContractor.get(pc.contractorId) || {
-            contracted: 0,
-            retainedHeld: 0,
-            usesSubtotalOnly: pc.includesIva === false,
-          };
-          const eff = computeContractEffectiveSummary(pc, contractAdjustments);
-          const retAmt =
-            !pc.retentionReleased && (pc.retentionPct || 0) > 0
-              ? (eff.effectiveAmount * (pc.retentionPct || 0)) / 100
-              : 0;
-          byContractor.set(pc.contractorId, {
-            contracted: prev.contracted + eff.effectiveAmount,
-            retainedHeld: prev.retainedHeld + retAmt,
-            usesSubtotalOnly: prev.usesSubtotalOnly && pc.includesIva === false,
-          });
+          const list = contractsByContractor.get(pc.contractorId) || [];
+          list.push(pc);
+          contractsByContractor.set(pc.contractorId, list);
         });
 
       let porPagarContratistas = 0;
       let totalRetenidoContratistas = 0;
-      byContractor.forEach((info, ctrId) => {
-        const paidAmt = authExpenses
-          .filter((e) => e.contractorId === ctrId)
-          .reduce((s, e) => s + (info.usesSubtotalOnly ? e.subtotal : e.total), 0);
-        const netExigible = Math.max(0, info.contracted - info.retainedHeld);
-        porPagarContratistas += Math.max(0, netExigible - paidAmt);
-        totalRetenidoContratistas += info.retainedHeld;
+      contractsByContractor.forEach((ctrContracts, ctrId) => {
+        const ctrPaidExpenses = authExpenses.filter((e) => e.contractorId === ctrId);
+        const summary = computeContractorRetentionLedger(
+          ctrContracts,
+          ctrPaidExpenses,
+          contractAdjustments
+        );
+        porPagarContratistas += summary.pendingBalance;
+        totalRetenidoContratistas += summary.actualRetainedHeld;
       });
 
       const totalMovsCount = projIncomes.length + projExpenses.length + projLoans.length;
@@ -771,41 +759,12 @@ export const CODProyectosView: React.FC = () => {
             expensesForCtr[0]?.contractorName ||
             'Contratista';
 
-          const totalBaseContracted = activeContractsForCtr.reduce(
-            (s, pc) => s + pc.contractedAmount,
-            0
+          const ledger = computeContractorRetentionLedger(
+            activeContractsForCtr,
+            paidExpensesForCtr,
+            contractAdjustments
           );
-          const totalContractAdicionales = activeContractsForCtr.reduce(
-            (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).adicionales,
-            0
-          );
-          const totalContractDeductivas = activeContractsForCtr.reduce(
-            (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).deductivas,
-            0
-          );
-          const totalContracted = activeContractsForCtr.reduce(
-            (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount,
-            0
-          );
-          const totalRetainedHeld = activeContractsForCtr.reduce((s, pc) => {
-            if (pc.retentionReleased || !(pc.retentionPct && pc.retentionPct > 0)) return s;
-            const effAmt = computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount;
-            return s + (effAmt * pc.retentionPct) / 100;
-          }, 0);
-          const usesSubtotalOnly =
-            activeContractsForCtr.length > 0 &&
-            activeContractsForCtr.every((pc) => pc.includesIva === false);
 
-          const totalPaid = paidExpensesForCtr.reduce(
-            (s, e) => s + (usesSubtotalOnly ? e.subtotal : e.total),
-            0
-          );
-          const netExigible = Math.max(0, totalContracted - totalRetainedHeld);
-          const pendingBalance = Math.max(0, netExigible - totalPaid);
-          const overpaidAmount =
-            totalContracted > 0 && totalPaid > netExigible ? totalPaid - netExigible : 0;
-          const progressPct =
-            netExigible > 0 ? Math.min(100, (totalPaid / netExigible) * 100) : 0;
           const primaryCategory =
             activeContractsForCtr[0]?.category ||
             paidExpensesForCtr[0]?.category ||
@@ -818,19 +777,32 @@ export const CODProyectosView: React.FC = () => {
             contact: catalogCtr?.contact,
             contracts: contractsForCtr,
             activeContractsCount: activeContractsForCtr.length,
-            totalBaseContracted,
-            totalContractAdicionales,
-            totalContractDeductivas,
-            totalContracted,
-            totalRetainedHeld,
-            netExigible,
-            usesSubtotalOnly,
-            totalPaid,
+            totalBaseContracted: ledger.totalBaseContracted,
+            totalContractAdicionales: ledger.totalContractAdicionales,
+            totalContractDeductivas: ledger.totalContractDeductivas,
+            totalContracted: ledger.totalContracted,
+            totalRetainedHeld: ledger.actualRetainedHeld,
+            actualRetainedTotal: ledger.actualRetainedTotal,
+            actualRetainedReleased: ledger.actualRetainedReleased,
+            theoreticalRetentionOnContract: ledger.theoreticalRetentionOnContract,
+            theoreticalRetentionOnAdvanced: ledger.theoreticalRetentionOnAdvanced,
+            retentionVariance: ledger.retentionVariance,
+            retentionVarianceOnContract: ledger.retentionVarianceOnContract,
+            hasRetentionVariance: ledger.hasRetentionVariance,
+            hasRetentionContracts: ledger.hasRetentionContracts,
+            weightedBaseRetentionPct: ledger.weightedBaseRetentionPct,
+            exemptPaymentsCount: ledger.exemptPaymentsCount,
+            manualOverrideCount: ledger.manualOverrideCount,
+            allRetentionsReleased: ledger.allRetentionsReleased,
+            netExigible: ledger.netExigible,
+            usesSubtotalOnly: ledger.usesSubtotalOnly,
+            totalPaid: ledger.totalPaidNet,
+            totalGrossAdvanced: ledger.totalGrossAdvanced,
             paidCount: paidExpensesForCtr.length,
             pendingApprovalCount,
-            pendingBalance,
-            overpaidAmount,
-            progressPct,
+            pendingBalance: ledger.pendingBalance,
+            overpaidAmount: ledger.overpaidAmount,
+            progressPct: ledger.progressPct,
             primaryCategory,
           };
         })
@@ -839,6 +811,19 @@ export const CODProyectosView: React.FC = () => {
 
     const totalContratadoObra = contractorLedger.reduce((s, c) => s + c.totalContracted, 0);
     const totalRetenidoObra = contractorLedger.reduce((s, c) => s + c.totalRetainedHeld, 0);
+    const totalRetenidoRealAcumulado = contractorLedger.reduce(
+      (s, c) => s + c.actualRetainedTotal,
+      0
+    );
+    const totalRetencionTeoricaObra = contractorLedger.reduce(
+      (s, c) => s + c.theoreticalRetentionOnContract,
+      0
+    );
+    const totalRetencionTeoricaAvanzada = contractorLedger.reduce(
+      (s, c) => s + c.theoreticalRetentionOnAdvanced,
+      0
+    );
+    const contractorsWithVariance = contractorLedger.filter((c) => c.hasRetentionVariance);
     const totalPagadoContratistas = contractorLedger.reduce((s, c) => s + c.totalPaid, 0);
     const porPagarContratistas = contractorLedger.reduce((s, c) => s + c.pendingBalance, 0);
 
@@ -1188,7 +1173,8 @@ export const CODProyectosView: React.FC = () => {
               { header: 'Autorización', key: 'approval', width: 13 },
               { header: 'Subtotal s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
               { header: 'IVA 16%', key: 'iva', format: 'currency' as const, width: 14 },
-              { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 15 },
+              { header: 'Retención', key: 'retention', format: 'currency' as const, width: 14 },
+              { header: 'Total Neto c/IVA', key: 'total', format: 'currency' as const, width: 15 },
               { header: 'Estado', key: 'status', width: 11 },
             ],
             rows: filteredExpenses.map((e) => ({
@@ -1202,6 +1188,7 @@ export const CODProyectosView: React.FC = () => {
               approval: e.approvalStatus,
               subtotal: e.subtotal,
               iva: e.iva,
+              retention: e.retentionAmount || 0,
               total: e.total,
               status: e.isActive !== false ? 'Activo' : 'Inactivo',
             })),
@@ -1209,30 +1196,37 @@ export const CODProyectosView: React.FC = () => {
               concept: 'TOTAL EGRESOS AUTORIZADOS',
               subtotal: filteredExpensesTotals.subtotal,
               iva: filteredExpensesTotals.iva,
+              retention: filteredExpenses
+                .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
+                .reduce((s, e) => s + (e.retentionAmount || 0), 0),
               total: filteredExpensesTotals.total,
             },
           },
           {
             sheetName: 'Contratistas y Saldos',
-            title: 'Saldos por Pagar a Contratistas (Base + Adicionales - Deductivas)',
+            title: 'Saldos por Pagar y Retenciones Reales vs. Teóricas por Contratista',
             columns: [
-              { header: 'Contratista / Beneficiario', key: 'contractor', width: 24 },
-              { header: 'Especialidad', key: 'specialty', width: 16 },
-              { header: 'Rubro Principal', key: 'category', width: 16 },
-              { header: 'Contrato Base', key: 'base', format: 'currency' as const, width: 15 },
-              { header: 'Adic. / Ded.', key: 'netAdj', format: 'currency' as const, width: 14 },
-              { header: 'Contrato Vigente', key: 'contracted', format: 'currency' as const, width: 16 },
-              { header: 'Pagado en Obra', key: 'paid', format: 'currency' as const, width: 15 },
-              { header: 'Saldo Exigible', key: 'pending', format: 'currency' as const, width: 15 },
-              { header: 'Avance %', key: 'progress', width: 11 },
+              { header: 'Contratista / Beneficiario', key: 'contractor', width: 22 },
+              { header: 'Rubro Principal', key: 'category', width: 15 },
+              { header: 'Contrato Base', key: 'base', format: 'currency' as const, width: 14 },
+              { header: 'Adic. / Ded.', key: 'netAdj', format: 'currency' as const, width: 13 },
+              { header: 'Contrato Vigente', key: 'contracted', format: 'currency' as const, width: 15 },
+              { header: 'Retenido Real', key: 'retainedReal', format: 'currency' as const, width: 14 },
+              { header: 'Ret. Teórica (% Base)', key: 'retainedTheo', format: 'currency' as const, width: 15 },
+              { header: 'Dif. Retención', key: 'retVar', format: 'currency' as const, width: 13 },
+              { header: 'Pagado Neto', key: 'paid', format: 'currency' as const, width: 14 },
+              { header: 'Saldo Exigible', key: 'pending', format: 'currency' as const, width: 14 },
+              { header: 'Avance %', key: 'progress', width: 10 },
             ],
             rows: contractorLedger.map((c) => ({
               contractor: c.contractorName,
-              specialty: c.specialty || '—',
               category: c.primaryCategory ? EXPENSE_CATEGORY_LABELS[c.primaryCategory] : '—',
               base: c.totalBaseContracted,
               netAdj: c.totalContractAdicionales - c.totalContractDeductivas,
               contracted: c.totalContracted,
+              retainedReal: c.actualRetainedTotal,
+              retainedTheo: c.theoreticalRetentionOnAdvanced,
+              retVar: c.retentionVariance,
               paid: c.totalPaid,
               pending: c.pendingBalance,
               progress: c.totalContracted > 0 ? `${c.progressPct.toFixed(1)}%` : 'Sin contrato',
@@ -1245,6 +1239,9 @@ export const CODProyectosView: React.FC = () => {
                 0
               ),
               contracted: totalContratadoObra,
+              retainedReal: totalRetenidoRealAcumulado,
+              retainedTheo: totalRetencionTeoricaAvanzada,
+              retVar: totalRetenidoRealAcumulado - totalRetencionTeoricaAvanzada,
               paid: totalPagadoContratistas,
               pending: porPagarContratistas,
             },
@@ -3166,7 +3163,20 @@ export const CODProyectosView: React.FC = () => {
                             ${fmt(exp.subtotal)}
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-black text-rose-700 bg-slate-50/70">
-                            ${fmt(exp.total)}
+                            <div>${fmt(exp.total)}</div>
+                            {(exp.retentionAmount || 0) > 0 ? (
+                              <div
+                                title={`Bruto: $${fmt(exp.total + (exp.retentionAmount || 0))} · Retención aplicada: $${fmt(exp.retentionAmount || 0)} (${exp.retentionPct || 0}%)`}
+                                className="text-[10px] font-semibold text-blue-700 mt-0.5"
+                              >
+                                Ret. {exp.retentionPct || 0}%: -${fmt(exp.retentionAmount || 0)}
+                                {exp.retentionOverridden ? ' · Manual' : ''}
+                              </div>
+                            ) : exp.retentionOverridden ? (
+                              <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                                Ret. exenta 0%
+                              </div>
+                            ) : null}
                           </td>
                           <td className="py-3 px-3 text-center whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
@@ -3363,10 +3373,13 @@ export const CODProyectosView: React.FC = () => {
                 <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200">
                   <div className="text-[11px] font-bold text-blue-900 uppercase flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Fondo Garantía Retenido</span>
+                    <span>Fondo Garantía Retenido (Real)</span>
                   </div>
                   <div className="mt-1 text-lg font-black text-blue-800 font-mono tabular-nums">
                     ${fmt(totalRetenidoObra)}
+                  </div>
+                  <div className="text-[10px] text-blue-900/80 mt-0.5">
+                    Teórica % base (contrato): <strong className="font-mono">${fmt(totalRetencionTeoricaObra)}</strong>
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-300">
@@ -3374,8 +3387,26 @@ export const CODProyectosView: React.FC = () => {
                   <div className="mt-1 text-lg font-black text-amber-800 font-mono tabular-nums">
                     ${fmt(porPagarContratistas)}
                   </div>
+                  <div className="text-[10px] text-amber-900/80 mt-0.5">
+                    Incluye solo pagos y retenciones reales aplicadas
+                  </div>
                 </div>
               </div>
+
+              {/* Retention Closing Variance Alert Banner */}
+              {contractorsWithVariance.length > 0 && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-black">
+                      Diferencia entre Retención Real y Retención Teórica (% base) en {contractorsWithVariance.length} contratista(s)
+                    </div>
+                    <p className="text-[11px] text-amber-900/90 mt-0.5">
+                      El monto efectivamente retenido en los pagos (<strong className="font-mono">${fmt(totalRetenidoRealAcumulado)}</strong>) difiere del cálculo teórico al porcentaje base sobre lo avanzado (<strong className="font-mono">${fmt(totalRetencionTeoricaAvanzada)}</strong>) porque existen pagos donde la retención se dejó en <strong>0%</strong> o se editó manualmente. Al liberar el fondo de garantía se respetará únicamente el monto <strong>realmente retenido</strong>.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {/* Register New Contractor Agreement / Budget for this Project */}
               <form
@@ -3578,8 +3609,8 @@ export const CODProyectosView: React.FC = () => {
                         <th className="py-3 px-3 text-left font-bold">Contratista / Beneficiario</th>
                         <th className="py-3 px-3 text-left font-bold">Rubro / Acuerdos</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Contratado</th>
-                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Retenido</th>
-                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Pagado</th>
+                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Retenido (Real vs. Teórico)</th>
+                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Pagado (Neto / Bruto)</th>
                         <th className="py-3 px-3 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
                           Saldo Exigible
                         </th>
@@ -3632,11 +3663,57 @@ export const CODProyectosView: React.FC = () => {
                               'Sin contrato'
                             )}
                           </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-blue-700">
-                            {row.totalRetainedHeld > 0 ? `$${fmt(row.totalRetainedHeld)}` : '—'}
+                          <td className="py-3 px-3 text-right font-mono tabular-nums">
+                            {row.hasRetentionContracts || row.actualRetainedTotal > 0 ? (
+                              <div className="space-y-0.5">
+                                <div className="font-bold text-blue-800">
+                                  Real: ${fmt(row.actualRetainedTotal)}
+                                  {row.allRetentionsReleased && row.actualRetainedTotal > 0 ? (
+                                    <span className="ml-1 text-[9px] font-sans font-bold text-emerald-700">
+                                      (Liberado)
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {row.theoreticalRetentionOnContract > 0 && (
+                                  <div
+                                    title={`Teórica sobre avance bruto ($${fmt(row.totalGrossAdvanced)}): $${fmt(row.theoreticalRetentionOnAdvanced)} · Teórica sobre contrato completo: $${fmt(row.theoreticalRetentionOnContract)}`}
+                                    className="text-[10px] text-slate-500"
+                                  >
+                                    Teórica {row.weightedBaseRetentionPct}%: $
+                                    {fmt(
+                                      row.paidCount > 0
+                                        ? row.theoreticalRetentionOnAdvanced
+                                        : row.theoreticalRetentionOnContract
+                                    )}
+                                  </div>
+                                )}
+                                {row.hasRetentionVariance && (
+                                  <div
+                                    title="El total retenido real no coincide con el % base del contrato debido a pagos exentos (0%) o editados manualmente."
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-sans text-[9px] font-bold"
+                                  >
+                                    <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                    <span>
+                                      Dif. {row.retentionVariance >= 0 ? '+' : '-'}$
+                                      {fmt(Math.abs(row.retentionVariance))}
+                                      {row.exemptPaymentsCount > 0
+                                        ? ` (${row.exemptPaymentsCount} en 0%)`
+                                        : ' (manual)'}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-emerald-700">
-                            ${fmt(row.totalPaid)}
+                            <div>${fmt(row.totalPaid)}</div>
+                            {row.actualRetainedTotal > 0 && (
+                              <div className="text-[10px] font-normal text-slate-500">
+                                Bruto: ${fmt(row.totalGrossAdvanced)}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-black bg-slate-50/70">
                             {row.totalContracted === 0 ? (
@@ -3744,7 +3821,24 @@ export const CODProyectosView: React.FC = () => {
                               .filter((a) => a.contractId === pc.id)
                               .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
                             const retPct = pc.retentionPct || 0;
-                            const retAmount = (eff.effectiveAmount * retPct) / 100;
+                            const sameCtrActiveContracts = projContracts.filter(
+                              (c) => c.contractorId === pc.contractorId && c.isActive !== false
+                            );
+                            const thisContractPaidExpenses = allProjExpenses.filter(
+                              (e) =>
+                                e.isActive !== false &&
+                                e.approvalStatus === 'autorizado' &&
+                                e.contractorId === pc.contractorId &&
+                                (e.linkedContractId
+                                  ? e.linkedContractId === pc.id
+                                  : sameCtrActiveContracts.length === 1)
+                            );
+                            const contractRetSummary = computeContractorRetentionLedger(
+                              [pc],
+                              thisContractPaidExpenses,
+                              contractAdjustments
+                            );
+                            const retAmount = contractRetSummary.theoreticalRetentionOnContract;
                             return (
                               <React.Fragment key={pc.id}>
                                 <tr
@@ -3861,11 +3955,26 @@ export const CODProyectosView: React.FC = () => {
                                         }
                                         className="w-16 px-2 py-1 border border-amber-400 rounded-lg text-xs text-center font-mono"
                                       />
-                                    ) : retPct > 0 ? (
+                                    ) : retPct > 0 || contractRetSummary.actualRetainedTotal > 0 ? (
                                       <div className="inline-flex flex-col items-center gap-1">
                                         <span className="font-mono font-bold text-blue-800">
-                                          {retPct}% (${fmt(retAmount)})
+                                          Real: ${fmt(contractRetSummary.actualRetainedTotal)}
                                         </span>
+                                        <span className="text-[10px] font-mono text-slate-500">
+                                          Base {retPct}% · Teórica: ${fmt(retAmount)}
+                                        </span>
+                                        {contractRetSummary.hasRetentionVariance && (
+                                          <span
+                                            title="Diferencia entre lo realmente retenido en pagos y el % base del contrato sobre lo avanzado"
+                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-bold"
+                                          >
+                                            <AlertTriangle className="w-2.5 h-2.5" />
+                                            <span>
+                                              Dif. {contractRetSummary.retentionVariance >= 0 ? '+' : '-'}$
+                                              {fmt(Math.abs(contractRetSummary.retentionVariance))}
+                                            </span>
+                                          </span>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() => toggleProjectContractRetentionReleased(pc.id)}
@@ -3876,8 +3985,8 @@ export const CODProyectosView: React.FC = () => {
                                           }`}
                                           title={
                                             pc.retentionReleased
-                                              ? 'Fondo ya liberado · clic para volver a retener'
-                                              : 'Clic para liberar el fondo de garantía al cierre de obra'
+                                              ? 'Fondo real ya liberado · clic para volver a retener'
+                                              : `Clic para liberar el fondo real retenido ($${fmt(contractRetSummary.actualRetainedTotal)}) al cierre de obra`
                                           }
                                         >
                                           {pc.retentionReleased ? (

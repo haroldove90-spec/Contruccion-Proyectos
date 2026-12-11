@@ -58,7 +58,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
           className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-lg transition-transform active:scale-95 cursor-pointer"
         >
           <FileText className="w-4 h-4" />
-          <span>Reporte Cambios v3.1 PDF</span>
+          <span>Reporte Cambios v3.2 PDF</span>
         </button>
 
         <button

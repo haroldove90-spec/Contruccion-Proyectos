@@ -92,10 +92,10 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
 
   doc.setProperties({
-    title: 'Reporte de Actualizacion v3.1 y Guia Rapida - Proyectos Construcciones',
+    title: 'Reporte de Actualizacion v3.2 y Guia Rapida - Proyectos Construcciones',
     subject: 'Resumen de mejoras implementadas y guia sencilla paso a paso para el cliente',
     author: 'Proyectos Construcciones',
-    creator: 'Plataforma CDO v3.1',
+    creator: 'Plataforma CDO v3.2',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -129,7 +129,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(251, 191, 36);
-    doc.text('REPORTE DE ACTUALIZACION · VERSION 3.1', marginX + 29, 32.5);
+    doc.text('REPORTE DE ACTUALIZACION · VERSION 3.2', marginX + 29, 32.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
@@ -253,7 +253,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...COLORS.navyDeep);
-  doc.text('ACTUALIZACION OFICIAL v3.1', pageWidth - marginX - 75, 44, { align: 'center' });
+  doc.text('ACTUALIZACION OFICIAL v3.2', pageWidth - marginX - 75, 44, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(19.5);
@@ -264,7 +264,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFontSize(9.5);
   doc.setTextColor(226, 232, 240);
   const subtitleLines = doc.splitTextToSize(
-    'Resumen claro de todas las mejoras solicitadas en tu revision y la correccion de guardado en la nube, con instrucciones muy sencillas para usar cada funcion desde hoy.',
+    'Resumen claro de todas las mejoras solicitadas en tu revision (incluyendo retenciones editables por pago a contratistas) y guia muy sencilla para usar cada funcion desde hoy.',
     contentWidth
   );
   doc.text(subtitleLines, marginX, 122);
@@ -272,7 +272,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(251, 191, 36);
-  doc.text(`Emitido el ${today}   |   Sistema CDO v3.1   |   Manual PDF actualizado incluido`, marginX, 160);
+  doc.text(`Emitido el ${today}   |   Sistema CDO v3.2   |   Manual PDF actualizado incluido`, marginX, 160);
 
   y = 200;
 
@@ -330,11 +330,16 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
         'Folio alfanumerico mensual para cruzar facil contra el estado de cuenta bancario',
         'Se genera solo al guardar Ingresos (I2612-001) y Egresos (E2612-001). Visible y copiable en 1 clic en toda la App.',
       ],
+      [
+        '5',
+        'Retencion editable en cada pago a contratista (incluye dejar en 0%) + Real vs. Teorica al cierre',
+        'Egresos (bloque Retencion de este pago) + Proyectos > Contratistas y Saldos + Catalogos > Edo. de Cuenta Global.',
+      ],
     ],
     margin: { top: 64, left: marginX, right: marginX, bottom: 52 },
     styles: {
-      fontSize: 8.3,
-      cellPadding: 6,
+      fontSize: 8.2,
+      cellPadding: 5.5,
       textColor: COLORS.slate900,
       lineColor: COLORS.border,
       lineWidth: 0.5,
@@ -347,9 +352,9 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       2: { cellWidth: 'auto' },
     },
   });
-  y = getFinalY(y + 180) + 18;
+  y = getFinalY(y + 200) + 18;
 
-  // Bloque 1 en pagina 1 si cabe, o pasa automatico a pagina 2
+  // Bloque 1
   drawFeatureBlock(
     'MEJORA 1',
     'Presupuesto por Rubro y Alertas Antes de Gastar de Mas',
@@ -361,12 +366,10 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'Al capturar un Egreso nuevo, apenas elijas la Obra y el Rubro, el sistema te mostrara un aviso inmediato con cuanto te queda disponible antes de guardar.',
     ],
     COLORS.amber,
-    'Guia Rapida v3.1 · Mejoras 1 a 4'
+    'Guia Rapida v3.2 · Mejoras 1 a 5'
   );
 
-  // =========================================================================
-  // PAGINA 2: MEJORAS 2, 3 Y 4 PASO A PASO
-  // =========================================================================
+  // Bloque 2
   drawFeatureBlock(
     'MEJORA 2',
     'Adicionales (+) y Deductivas (-) al Proyecto',
@@ -378,23 +381,25 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'El sistema conserva tu Monto Base intacto y te muestra en vivo el Monto Vigente actualizado.',
     ],
     COLORS.blue,
-    'Guia Rapida v3.1 · Mejoras 1 a 4'
+    'Guia Rapida v3.2 · Mejoras 1 a 5'
   );
 
+  // Bloque 3
   drawFeatureBlock(
     'MEJORA 3',
-    'Contratos de Contratistas Modificables',
-    'Si un contratista realiza un trabajo extra o se le aplica un descuento, puedes ajustar su contrato en segundos sin borrar el contrato inicial.',
+    'Contratos de Contratistas Modificables (Sin Alterar Pagos Pasados)',
+    'Si un contratista realiza un trabajo extra o se le aplica un descuento, puedes ajustar su contrato en segundos sin borrar el contrato inicial y SIN que se cambie lo que ya le retuviste en pagos anteriores.',
     [
       'Abre la obra en Proyectos y entra a la pestana "Contratistas y Saldos".',
       'Ubica al contratista y haz clic en el boton "+ Adic./Ded." de su contrato.',
       'Elige si es Adicional (+) o Deductiva (-), escribe la descripcion del trabajo extra o descuento, captura el monto y guarda.',
-      'Automaticamente se actualiza el Contrato Vigente, la Retencion (Fondo de Garantia) y el Saldo Por Pagar.',
+      'Se actualiza el Contrato Vigente y el Saldo Por Pagar respetando al centavo las retenciones reales que ya aplicaste antes.',
     ],
     COLORS.emerald,
-    'Guia Rapida v3.1 · Mejoras 1 a 4'
+    'Guia Rapida v3.2 · Mejoras 1 a 5'
   );
 
+  // Bloque 4
   drawFeatureBlock(
     'MEJORA 4',
     'Folio Mensual para Cruzar Movimientos con tu Banco',
@@ -406,18 +411,33 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       'Al revisar tu estado de cuenta bancario, solo busca ese codigo en el buscador de Control Bancario, Ingresos, Egresos o Proyectos para ubicar el movimiento al instante.',
     ],
     COLORS.navy,
-    'Guia Rapida v3.1 · Mejoras 1 a 4'
+    'Guia Rapida v3.2 · Mejoras 1 a 5'
+  );
+
+  // Bloque 5 (NUEVO v3.2)
+  drawFeatureBlock(
+    'MEJORA 5',
+    'Retencion Editable en Cada Pago a Contratista (Real vs. Teorica)',
+    'Igual que en tu Excel, ahora cada pago a un contratista sugiere automaticamente el % de retencion del contrato (ej. 5%), pero puedes cambiarlo a otro porcentaje, monto fijo en pesos o dejarlo en 0% ($0) cuando no quieras retenerle ese pago. Del banco sale solo el monto neto y tus pagos pasados nunca se sobrescriben.',
+    [
+      'Entra a Egresos, selecciona la Obra y el Contratista, y escribe el importe bruto de la estimacion (ej. $20,000).',
+      'Aparecera el recuadro "Retencion / Fondo de Garantia de este Pago" prellenado con el % del contrato (ej. 5% = -$1,000, y veras: Sale del Banco = $19,000).',
+      'Si en ese pago NO le quieres retener, haz clic en "Dejar en 0% ($0)" (o escribe otro % / monto manual). Si despues editas el pago o agregas Adicionales/Deductivas al contrato, lo que ya retuviste NO se borra ni se recalcula.',
+      'En Proyectos > Contratistas y Saldos veras siempre "Retenido Real" (suma exacta de lo que realmente le retuviste) comparado contra la "Retencion Teorica" del contrato. Si no coinciden, aparece una alerta amarilla indicando la diferencia exacta y cuantos pagos quedaron en 0% o manuales.',
+    ],
+    COLORS.rose,
+    'Guia Rapida v3.2 · Mejoras 1 a 5'
   );
 
   // =========================================================================
-  // CIERRE: GUIA RAPIDA DEL DIA A DIA (RESUMEN DE 4 REGLAS SIMPLES)
+  // CIERRE: GUIA RAPIDA DEL DIA A DIA (RESUMEN DE 5 REGLAS SIMPLES)
   // =========================================================================
-  ensureSpace(150, 'Resumen Rapido para el Dia a Dia');
+  ensureSpace(165, 'Resumen Rapido para el Dia a Dia');
 
   doc.setFillColor(...COLORS.slate50);
   doc.setDrawColor(...COLORS.border);
   doc.setLineWidth(0.8);
-  doc.roundedRect(marginX, y, contentWidth, 108, 7, 7, 'FD');
+  doc.roundedRect(marginX, y, contentWidth, 124, 7, 7, 'FD');
 
   doc.setFillColor(...COLORS.navy);
   doc.roundedRect(marginX, y, contentWidth, 26, 7, 7, 'F');
@@ -426,18 +446,19 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.4);
   doc.setTextColor(251, 191, 36);
-  doc.text('TU RUTINA DIARIA EN 4 PASOS SIMPLES', marginX + 14, y + 16.5);
+  doc.text('TU RUTINA DIARIA EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
 
   const quickTips = [
     '1. Al iniciar una obra: llena su Presupuesto por Rubro una sola vez en Proyectos > Editar / Presupuesto.',
-    '2. Al pagar un gasto: revisa el aviso de color del rubro, guarda el egreso y copia el Folio (ej. E2612-005) para pegarlo en tu banco.',
-    '3. Si hay cambios en obra o contratistas: usa "+ Adicional / Deductiva" en lugar de borrar o sobrescribir montos base.',
-    '4. Si necesitas mas detalle: presiona el boton azul "Manual PDF" en la barra superior para descargar el manual completo v3.1.',
+    '2. Al pagar a un contratista: escribe el importe bruto, revisa o ajusta la retencion (o pon 0%) y guarda; del banco sale el neto.',
+    '3. Copia el Folio Mensual (ej. E2612-005) y pegalo en el concepto de tu transferencia bancaria (SPEI) para cruzar facil.',
+    '4. Si hay cambios en obra o contratistas: usa "+ Adicional / Deductiva" sin miedo, tus retenciones pasadas quedan intactas.',
+    '5. Al cerrar un contrato: revisa la columna Retenido Real vs. Teorico y el aviso amarillo si hubo pagos en 0% o manuales.',
   ];
 
   let ty = y + 42;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.4);
+  doc.setFontSize(8.3);
   doc.setTextColor(...COLORS.slate900);
   quickTips.forEach((tip) => {
     doc.text(tip, marginX + 14, ty);
@@ -455,7 +476,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.navy);
-    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.1', marginX, pageHeight - 20);
+    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.2', marginX, pageHeight - 20);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
@@ -470,5 +491,5 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
 export function exportClientUpdateReportPDF(): void {
   const doc = buildClientUpdateReportPDFDocument();
-  doc.save('Reporte_Actualizacion_v3.1_Guia_Cliente.pdf');
+  doc.save('Reporte_Actualizacion_v3.2_Guia_Cliente.pdf');
 }

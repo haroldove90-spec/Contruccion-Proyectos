@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.1 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.2 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -637,7 +637,7 @@ export function buildUserManualPDFDocument(): jsPDF {
       ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
       ['Seguridad de Acceso', 'Autenticación por usuario/contraseña con cifrado criptográfico SHA-256, sesión persistente al recargar (F5) y gestión de usuarios por Admin.'],
       ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, créditos bancarios y abonos solicitados por Administración.'],
-      ['Control de Obra y Presupuestos', 'Presupuesto por Rubro con alertas preventivas, Adicionales (+) y Deductivas (-) de Proyecto y Contratos de Contratistas modificables.'],
+      ['Control de Obra y Presupuestos', 'Presupuesto por Rubro con alertas preventivas, Adicionales (+) y Deductivas (-) de Proyecto y Contratos con Retención editable por pago (Real vs. Teórica).'],
       ['Folios Bancarios y WhatsApp', 'Folio de Seguimiento Mensual (I/E+AAMM-NNN) con copiado en 1 clic para SPEI, Folio de Factura/Nota, WhatsApp OCR y comprobantes digitales.'],
       ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier por Proyecto y Estado de Cuenta Multi-Obra.'],
       ['Navegadores Compatibles', 'Google Chrome, Microsoft Edge, Apple Safari (iOS/macOS) y Mozilla Firefox en sus versiones actuales.'],
@@ -966,8 +966,8 @@ export function buildUserManualPDFDocument(): jsPDF {
     [
       'Presupuesto por Rubro y Semáforo: Define montos base por categoría (Materiales, Mano de Obra, Subcontratos, Maquinaria, Fletes, Indirectos) y compara Presupuesto Vigente vs. Gasto Real.',
       'Adicionales (+) y Deductivas (-) de Obra: En la pestaña "Presupuesto y Adicionales" suma o descuenta importes al Valor Venta Cliente o al Presupuesto Costo sin borrar los montos originales.',
-      'Contratos de Contratistas Modificables: Registra contratos con % de Retención y usa "+ Adic./Ded." en cada contrato para sumar trabajos extras o deductivas recalculando Contrato Vigente y Saldo Exigible.',
-      'Dossier de Proyecto: Exporta un Excel multi-hoja o un Dossier PDF exclusivo con presupuesto por rubro, adicionales/deductivas, folios mensuales y saldos de contratistas.',
+      'Contratos y Retenciones Reales vs. Teóricas: Registra contratos con % base de Retención y usa "+ Adic./Ded." para trabajos extras o deductivas sin alterar jamás lo retenido en pagos previos. Al cierre compara el Retenido Real contra el Teórico y alerta en ámbar cualquier diferencia por pagos exentos en 0% o editados.',
+      'Dossier de Proyecto: Exporta un Excel multi-hoja o un Dossier PDF exclusivo con presupuesto por rubro, adicionales/deductivas, folios mensuales y saldos/retenciones reales de contratistas.',
     ],
     COLORS.amber,
     sec5
@@ -988,13 +988,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M4',
-    'Módulo de Egresos (Alertas de Presupuesto, Folio Mensual y WhatsApp OCR)',
+    'Módulo de Egresos (Retenciones por Pago, Presupuesto, Folio y WhatsApp)',
     'Centraliza salidas de dinero para obras o gastos indirectos de oficina, ligadas a S.A. Pagadora y Cuenta Bancaria.',
     [
+      'Retención Editable por Pago a Contratistas (Opción 1): Al elegir Obra y Contratista, sugiere el % de retención del contrato (ej. 5%) pero puedes cambiarlo a otro %, monto fijo ($) o pulsar "Dejar en 0% ($0)". El sistema resta la retención a la estimación bruta para descontar del banco solo el neto pagado.',
       'Alerta Preventiva de Presupuesto por Rubro: Al elegir Obra y Rubro, un aviso en vivo indica cuánto queda disponible y alerta en amarillo (>=80%) o rojo (excede presupuesto) antes de guardar.',
       'Folio de Seguimiento Mensual (E{AA}{MM}-001): Botón "Copiar Folio Banco" inmediato al guardar y en tabla para pegar el folio exacto en el concepto de tu transferencia SPEI.',
       'Obra opcional (Gastos de Oficina) y WhatsApp OCR: Deja sin proyecto para gastos indirectos o usa "Pegar Texto WhatsApp" para extraer monto, folio, obra, contratista y rubro.',
-      'Cuadratura exacta: El pie de tabla suma únicamente Egresos Autorizados y Activos e indica aparte los Pendientes de autorización.',
     ],
     COLORS.blue,
     sec5
@@ -1046,7 +1046,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     'Catálogos, Clientes y Estado de Cuenta Multi-Obra',
     'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas, Cuentas Bancarias, Empresas S.A. y Conceptos.',
     [
-      'Estado de Cuenta Global por Contratista: Desde la pestaña Contratistas consulta cuánto se le debe a un contratista sumando todas sus obras y exporta a Excel/PDF.',
+      'Estado de Cuenta Global por Contratista: Desde la pestaña Contratistas consulta Contratado, Retenido Real vs. Teórico, Pagado Neto y Por Pagar sumando todas sus obras y exporta a Excel/PDF.',
       'Propagación automática y protección: Renombrar una S.A., Cliente, Obra o Cuenta actualiza los registros ligados y protege contra borrados accidentales.',
     ],
     COLORS.blue,
@@ -1099,9 +1099,9 @@ export function buildUserManualPDFDocument(): jsPDF {
         accent: COLORS.amber,
       },
       {
-        tag: 'Contratistas · Adendas',
-        title: 'Contratos Modificables (+ Adic./Ded.)',
-        body: 'En Proyectos > Contratistas y Saldos, cada contrato cuenta con el botón "+ Adic./Ded." para sumar trabajos extras o restar deductivas con historial de fecha y concepto. El sistema recalcula automáticamente Contrato Vigente, Retención y Saldo Exigible.',
+        tag: 'Contratistas · Retenciones Reales',
+        title: 'Contratos Modificables y Retención por Pago',
+        body: 'Cada contrato admite Adicionales (+) y Deductivas (-) sin tocar pagos anteriores. Al pagar en Egresos, la retención se sugiere automáticamente según el contrato pero puedes cambiarla o dejarla en 0%; al cierre se muestra Retenido Real vs. Teórico con alerta visual si hubo diferencia.',
         accent: COLORS.emerald,
       },
     ],
@@ -1249,7 +1249,8 @@ export function buildUserManualPDFDocument(): jsPDF {
     body: [
       ['¿Para qué sirve el Folio Mensual (ej. E2612-001 / I2612-001)?', 'Es un folio corto que se genera automáticamente cada mes (I = Ingreso, E = Egreso, AA = Año, MM = Mes, 001 = consecutivo mensual). Haz clic en él para copiarlo y pegarlo en el concepto de tu transferencia bancaria (SPEI) y así cruzar tu banco con el sistema en segundos.'],
       ['¿Cómo defino el presupuesto por rubro y registro adicionales o deductivas?', 'Abre un Proyecto, pulsa "Editar / Presupuesto" para asignar montos base por categoría, y usa la pestaña "Presupuesto y Adicionales" (o "+ Adicional / Deductiva") para sumar o restar importes al Valor Cliente o al Costo sin borrar el presupuesto original.'],
-      ['¿Cómo modifico un contrato de contratista si hubo trabajos extras o descuentos?', 'En Proyectos > Contratistas y Saldos presiona "+ Adic./Ded." en la fila del contrato. Captura el concepto, fecha y monto: el sistema recalcula al instante el Contrato Vigente, la retención y el Saldo Por Pagar.'],
+      ['¿Cómo modifico un contrato de contratista y qué pasa con lo que ya le retuve?', 'En Proyectos > Contratistas y Saldos presiona "+ Adic./Ded." para sumar extras o restar deductivas. Eso actualiza el Contrato Vigente y el saldo por pagar, pero NUNCA modifica ni recalcula las retenciones que ya le aplicaste (o dejaste en 0%) en pagos anteriores.'],
+      ['¿Puedo dejar un pago a contratista sin retención (0%) o con otro monto?', 'Sí. Al capturar el pago en Egresos, el sistema sugiere el % del contrato (ej. 5%), pero puedes pulsar "Dejar en 0% ($0)" o escribir otro % o monto fijo. Al descontar del banco sale el monto neto (Bruto menos Retención) y al cierre del contrato verás un aviso indicando la diferencia entre lo retenido real y el % teórico del contrato.'],
       ['¿Cómo cargo una compra que me mandaron por WhatsApp?', 'En Egresos pulsa "Pegar Texto WhatsApp", pega el mensaje y haz clic en "Extraer Datos del Mensaje". El sistema detecta monto, folio, obra, contratista y rubro; luego eliges la cuenta bancaria, adjuntas la foto del ticket si deseas y guardas.'],
       ['¿Cómo muevo dinero de un banco a otro o a Caja Chica sin duplicar gastos?', 'En Control Bancario usa el botón "Traspaso entre Cuentas". Actualiza ambos saldos bancarios en tiempo real sin alterar tus totales de Ingresos ni Egresos en el Resumen.'],
       ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
@@ -1281,7 +1282,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.1 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.2 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

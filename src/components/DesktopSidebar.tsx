@@ -266,7 +266,7 @@ export const DesktopSidebar: React.FC = () => {
       {!collapsed && (
         <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
           <span>CDO · {roleLabel}</span>
-          <span className="font-mono">v3.1</span>
+          <span className="font-mono">v3.2</span>
         </div>
       )}
     </aside>

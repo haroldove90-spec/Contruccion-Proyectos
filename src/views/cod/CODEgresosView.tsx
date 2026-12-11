@@ -7,6 +7,7 @@ import {
   EXPENSE_CATEGORY_LABELS,
   ExpenseApprovalStatus,
   getDisplayTrackingFolio,
+  computeExpenseNetAfterRetention,
 } from '../../context/CODContext';
 import {
   AdvancedFilterBar,
@@ -108,6 +109,7 @@ export const CODEgresosView: React.FC = () => {
     clients,
     contractors,
     costCenters,
+    projectContracts,
     projectAdjustments,
     accounts,
     concepts,
@@ -161,6 +163,14 @@ export const CODEgresosView: React.FC = () => {
   const [invoiceFolio, setInvoiceFolio] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
   const [receiptName, setReceiptName] = useState('');
+
+  // Per-movement Contractor Retention (Option 1: Gross - Retention = Net Bank Payment)
+  const [linkedContractId, setLinkedContractId] = useState('');
+  const [retentionMode, setRetentionMode] = useState<'pct' | 'amount'>('pct');
+  const [retentionPctInput, setRetentionPctInput] = useState('0');
+  const [retentionAmountInput, setRetentionAmountInput] = useState('0');
+  const [retentionOverridden, setRetentionOverridden] = useState(false);
+  const [retentionTouched, setRetentionTouched] = useState(false);
 
   // Conditional loan / credit fields
   const [loanInstitution, setLoanInstitution] = useState('');
@@ -283,28 +293,126 @@ export const CODEgresosView: React.FC = () => {
     }
   }, [contractorId, contractors]);
 
+  const matchingContracts = useMemo(() => {
+    if (!projectId || !contractorId || expenseKind !== 'gasto') return [];
+    return projectContracts.filter(
+      (pc) =>
+        pc.projectId === projectId &&
+        pc.contractorId === contractorId &&
+        pc.isActive !== false
+    );
+  }, [projectContracts, projectId, contractorId, expenseKind]);
+
+  const selectedContract = useMemo(() => {
+    if (matchingContracts.length === 0) return null;
+    if (linkedContractId) {
+      const exact = matchingContracts.find((c) => c.id === linkedContractId);
+      if (exact) return exact;
+    }
+    return (
+      matchingContracts.find((c) => (c.retentionPct || 0) > 0 && !c.retentionReleased) ||
+      matchingContracts[0]
+    );
+  }, [matchingContracts, linkedContractId]);
+
+  // Auto-prefill contract retention % ONLY when user has not manually modified or zeroed retention
+  useEffect(() => {
+    if (editingId || retentionTouched) return;
+    if (expenseKind !== 'gasto' || !contractorId) {
+      setLinkedContractId('');
+      setRetentionMode('pct');
+      setRetentionPctInput('0');
+      setRetentionAmountInput('0');
+      setRetentionOverridden(false);
+      return;
+    }
+    if (selectedContract) {
+      setLinkedContractId(selectedContract.id);
+      const suggestedPct = selectedContract.retentionReleased
+        ? 0
+        : selectedContract.retentionPct || 0;
+      setRetentionMode('pct');
+      setRetentionPctInput(String(suggestedPct));
+      setRetentionOverridden(false);
+    } else {
+      setLinkedContractId('');
+      setRetentionMode('pct');
+      setRetentionPctInput('0');
+      setRetentionAmountInput('0');
+      setRetentionOverridden(false);
+    }
+  }, [editingId, retentionTouched, expenseKind, contractorId, selectedContract]);
+
   const parsedAmount = useMemo(() => {
     const val = parseFloat(amountInput);
     return Number.isFinite(val) && val > 0 ? val : 0;
   }, [amountInput]);
 
-  const { subtotal, iva, total } = useMemo(() => {
+  const { grossSubtotal, grossIva, grossTotal } = useMemo(() => {
     const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
     if (amountInputType === 'exento') {
       const exactAmt = r2(parsedAmount);
-      return { subtotal: exactAmt, iva: 0, total: exactAmt };
+      return { grossSubtotal: exactAmt, grossIva: 0, grossTotal: exactAmt };
     }
     if (amountInputType === 'con_iva') {
       const exactTot = r2(parsedAmount);
       const calcSub = r2(exactTot / 1.16);
       const calcIva = r2(exactTot - calcSub);
-      return { subtotal: calcSub, iva: calcIva, total: exactTot };
+      return { grossSubtotal: calcSub, grossIva: calcIva, grossTotal: exactTot };
     }
     const calcSub = r2(parsedAmount);
     const calcIva = r2(calcSub * 0.16);
     const calcTot = r2(calcSub + calcIva);
-    return { subtotal: calcSub, iva: calcIva, total: calcTot };
+    return { grossSubtotal: calcSub, grossIva: calcIva, grossTotal: calcTot };
   }, [parsedAmount, amountInputType]);
+
+  const retentionBase = useMemo(
+    () => (selectedContract?.includesIva === false ? grossSubtotal : grossTotal),
+    [selectedContract, grossSubtotal, grossTotal]
+  );
+
+  const retentionEnabledForForm = expenseKind === 'gasto' && Boolean(contractorId);
+
+  const effectiveRetentionAmount = useMemo(() => {
+    if (!retentionEnabledForForm || grossTotal <= 0) return 0;
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (retentionMode === 'amount') {
+      const parsed = parseFloat(retentionAmountInput);
+      const clean = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      return r2(Math.min(grossTotal, clean));
+    }
+    const parsedPct = parseFloat(retentionPctInput);
+    const cleanPct = Number.isFinite(parsedPct) && parsedPct > 0 ? Math.min(100, parsedPct) : 0;
+    return r2(Math.min(grossTotal, (retentionBase * cleanPct) / 100));
+  }, [
+    retentionEnabledForForm,
+    grossTotal,
+    retentionMode,
+    retentionAmountInput,
+    retentionPctInput,
+    retentionBase,
+  ]);
+
+  const effectiveRetentionPct = useMemo(() => {
+    if (!retentionEnabledForForm) return 0;
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    if (retentionMode === 'pct') {
+      const parsedPct = parseFloat(retentionPctInput);
+      return Number.isFinite(parsedPct) && parsedPct > 0 ? r2(Math.min(100, parsedPct)) : 0;
+    }
+    if (retentionBase <= 0 || effectiveRetentionAmount <= 0) return 0;
+    return r2(Math.min(100, (effectiveRetentionAmount / retentionBase) * 100));
+  }, [retentionEnabledForForm, retentionMode, retentionPctInput, retentionBase, effectiveRetentionAmount]);
+
+  const { subtotal, iva, total } = useMemo(() => {
+    const res = computeExpenseNetAfterRetention(
+      grossSubtotal,
+      amountInputType === 'con_iva' || amountInputType === 'exento' ? grossTotal : undefined,
+      amountInputType === 'exento',
+      effectiveRetentionAmount
+    );
+    return { subtotal: res.subtotal, iva: res.iva, total: res.total };
+  }, [grossSubtotal, grossTotal, amountInputType, effectiveRetentionAmount]);
 
   // Live preventive budget check per Project + Category (Punto 1)
   const categoryBudgetCheck = useMemo(() => {
@@ -333,9 +441,9 @@ export const CODEgresosView: React.FC = () => {
           e.isActive !== false &&
           e.approvalStatus === 'autorizado'
       )
-      .reduce((s, e) => s + e.total, 0);
+      .reduce((s, e) => s + e.total + (e.retentionAmount || 0), 0);
 
-    const projected = spentSoFar + total;
+    const projected = spentSoFar + grossTotal;
     const remainingAfter = effectiveBudget - projected;
     const pctAfter = (projected / effectiveBudget) * 100;
     const status: 'ok' | 'warning' | 'exceeded' =
@@ -351,7 +459,7 @@ export const CODEgresosView: React.FC = () => {
       pctAfter,
       status,
     };
-  }, [projectId, category, costCenters, projectAdjustments, expenses, editingId, total]);
+  }, [projectId, category, costCenters, projectAdjustments, expenses, editingId, grossTotal]);
 
   const handleCompanyChange = (newCompanyId: string) => {
     setCompanyId(newCompanyId);
@@ -365,9 +473,21 @@ export const CODEgresosView: React.FC = () => {
 
   const handleProjectChange = (newProjId: string) => {
     setProjectId(newProjId);
+    if (!editingId) {
+      setLinkedContractId('');
+      setRetentionTouched(false);
+    }
     const proj = costCenters.find((p) => p.id === newProjId);
     if (proj?.clientId) setClientId(proj.clientId);
     if (proj?.companyId) handleCompanyChange(proj.companyId);
+  };
+
+  const handleContractorChange = (newContractorId: string) => {
+    setContractorId(newContractorId);
+    if (!editingId) {
+      setLinkedContractId('');
+      setRetentionTouched(false);
+    }
   };
 
   const handleLinkedLoanSelect = (loanId: string) => {
@@ -528,6 +648,12 @@ export const CODEgresosView: React.FC = () => {
     setAmountInput('');
     setCategory('');
     setContractorId('');
+    setLinkedContractId('');
+    setRetentionMode('pct');
+    setRetentionPctInput('0');
+    setRetentionAmountInput('0');
+    setRetentionOverridden(false);
+    setRetentionTouched(false);
     setWhatsappRawText('');
     setWhatsappDetectedNote(null);
     setLoanInstitution('');
@@ -540,6 +666,13 @@ export const CODEgresosView: React.FC = () => {
   };
 
   const handleStartEdit = (row: CODExpense) => {
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const savedRetAmt = r2(Math.max(0, row.retentionAmount || 0));
+    const savedRetPct = r2(Math.max(0, row.retentionPct || 0));
+    const restoredGrossTotal = r2(row.total + savedRetAmt);
+
+    // Lock retentionTouched FIRST so auto-prefill never overwrites the saved per-movement retention
+    setRetentionTouched(true);
     setEditingId(row.id);
     setCaptureMode(row.capturedVia);
     setExpenseKind(row.expenseKind || 'gasto');
@@ -549,11 +682,22 @@ export const CODEgresosView: React.FC = () => {
     setClientId(row.clientId || '');
     setCategory(row.category || '');
     setContractorId(row.contractorId || '');
+    setLinkedContractId(row.linkedContractId || '');
+    setRetentionOverridden(Boolean(row.retentionOverridden));
+    if (savedRetAmt > 0 && row.retentionOverridden) {
+      setRetentionMode('amount');
+      setRetentionAmountInput(String(savedRetAmt));
+      setRetentionPctInput(String(savedRetPct));
+    } else {
+      setRetentionMode('pct');
+      setRetentionPctInput(String(savedRetPct));
+      setRetentionAmountInput(String(savedRetAmt));
+    }
     setCompanyId(row.companyId);
     setAccountId(row.accountId);
-    // Preserve exact total (or Sin IVA 0%) so editing never introduces rounding drift
+    // Preserve exact gross total (or Sin IVA 0%) so editing never introduces rounding drift
     setAmountInputType(row.iva === 0 ? 'exento' : 'con_iva');
-    setAmountInput(String(row.total));
+    setAmountInput(String(restoredGrossTotal));
     setLinkedLoanId(row.linkedLoanId || '');
     setInvoiceFolio(row.invoiceFolio || '');
     setReceiptUrl(row.receiptUrl || '');
@@ -601,7 +745,7 @@ export const CODEgresosView: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!concept.trim() || !companyId || !accountId || subtotal <= 0) return;
+    if (!concept.trim() || !companyId || !accountId || grossSubtotal <= 0) return;
 
     const isExempt = amountInputType === 'exento';
     const payload = {
@@ -611,13 +755,19 @@ export const CODEgresosView: React.FC = () => {
       clientId: clientId || undefined,
       companyId,
       accountId,
-      subtotal,
-      exactTotal: amountInputType === 'con_iva' || isExempt ? total : undefined,
+      subtotal: grossSubtotal,
+      exactTotal: amountInputType === 'con_iva' || isExempt ? grossTotal : undefined,
       taxExempt: isExempt,
       capturedVia: captureMode,
       expenseKind,
       category: category || undefined,
       contractorId: contractorId || undefined,
+      linkedContractId: retentionEnabledForForm
+        ? selectedContract?.id || linkedContractId || undefined
+        : undefined,
+      retentionPct: retentionEnabledForForm ? effectiveRetentionPct : 0,
+      retentionAmount: retentionEnabledForForm ? effectiveRetentionAmount : 0,
+      retentionOverridden: retentionEnabledForForm ? retentionOverridden : false,
       invoiceFolio: invoiceFolio.trim() || undefined,
       receiptUrl: receiptUrl.trim() || undefined,
       receiptName: receiptName.trim() || undefined,
@@ -634,14 +784,21 @@ export const CODEgresosView: React.FC = () => {
     };
 
     const taxTag = isExempt ? 'Sin IVA (0%)' : 'c/IVA';
+    const retNote =
+      retentionEnabledForForm && effectiveRetentionAmount > 0
+        ? ` · Retención aplicada: $${fmt(effectiveRetentionAmount)} (${effectiveRetentionPct}%) sobre bruto $${fmt(grossTotal)}`
+        : retentionEnabledForForm && retentionOverridden && effectiveRetentionAmount === 0
+        ? ' · Retención dejada en 0% ($0.00)'
+        : '';
+
     if (editingId) {
       const wasRejectedNonAdmin = isResubmittingRejected;
       updateExpense(editingId, payload);
       setFeedback({
         kind: wasRejectedNonAdmin ? 'pending' : 'success',
         text: wasRejectedNonAdmin
-          ? `Egreso corregido y reenviado al Admin para autorización ($${fmt(total)} ${taxTag}).`
-          : `Egreso actualizado: Total $${fmt(total)} (${taxTag}) recalculado en tiempo real.`,
+          ? `Egreso corregido y reenviado al Admin para autorización (Neto $${fmt(total)} ${taxTag}${retNote}).`
+          : `Egreso actualizado: Neto Banco $${fmt(total)} (${taxTag}${retNote}) recalculado solo para este movimiento.`,
       });
       resetForm();
     } else {
@@ -651,7 +808,7 @@ export const CODEgresosView: React.FC = () => {
         setFeedback({
           kind: 'pending',
           folio,
-          text: `Solicitud ${folio} enviada al Admin: $${fmt(created.total)} (${taxTag}) desde ${created.accountName} (${created.projectName}). Se reflejará en bancos al ser autorizada.`,
+          text: `Solicitud ${folio} enviada al Admin: Neto $${fmt(created.total)} (${taxTag}${retNote}) desde ${created.accountName} (${created.projectName}). Se reflejará en bancos al ser autorizada.`,
         });
       } else {
         const loanExtra =
@@ -663,7 +820,7 @@ export const CODEgresosView: React.FC = () => {
         setFeedback({
           kind: 'success',
           folio,
-          text: `Egreso ${folio} (${created.capturedVia}) aplicado: -$${fmt(created.total)} (${taxTag}) descontado de ${created.accountName} · Destino: ${created.projectName} (${created.companyName})${loanExtra}`,
+          text: `Egreso ${folio} (${created.capturedVia}) aplicado: -$${fmt(created.total)} (${taxTag}) descontado de ${created.accountName} · Destino: ${created.projectName} (${created.companyName})${retNote}${loanExtra}`,
         });
       }
       resetForm();
@@ -793,9 +950,11 @@ export const CODEgresosView: React.FC = () => {
       { header: 'Obra', key: 'projectName', width: 20 },
       { header: 'Cliente', key: 'clientName', width: 20 },
       { header: 'S.A. Pagadora', key: 'companyName', width: 18 },
-      { header: 'Monto s/IVA', key: 'subtotal', format: 'currency' as const, width: 14 },
+      { header: 'Monto s/IVA (Neto)', key: 'subtotal', format: 'currency' as const, width: 15 },
       { header: 'IVA (16%)', key: 'iva', format: 'currency' as const, width: 13 },
-      { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 15 },
+      { header: 'Retención Aplicada', key: 'retentionAmount', format: 'currency' as const, width: 15 },
+      { header: 'Total Neto Banco', key: 'total', format: 'currency' as const, width: 15 },
+      { header: 'Importe Bruto', key: 'grossTotal', format: 'currency' as const, width: 15 },
       { header: 'Cuenta Origen', key: 'accountName', width: 16 },
       { header: 'Autorización', key: 'approvalStatus', align: 'center' as const, width: 13 },
       { header: 'Estado', key: 'estado', align: 'center' as const, width: 11 },
@@ -813,7 +972,9 @@ export const CODEgresosView: React.FC = () => {
       companyName: r.companyName,
       subtotal: r.subtotal,
       iva: r.iva,
+      retentionAmount: r.retentionAmount || 0,
       total: r.total,
+      grossTotal: r.total + (r.retentionAmount || 0),
       accountName: r.accountName,
       approvalStatus: r.approvalStatus,
       estado: r.isActive === false ? 'Inactivo' : 'Activo',
@@ -822,7 +983,13 @@ export const CODEgresosView: React.FC = () => {
       concept: `TOTALES AUTORIZADOS ACTIVOS (${totals.authorizedCount})`,
       subtotal: totals.subtotal,
       iva: totals.iva,
+      retentionAmount: filteredExpenses
+        .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
+        .reduce((s, e) => s + (e.retentionAmount || 0), 0),
       total: totals.total,
+      grossTotal: filteredExpenses
+        .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
+        .reduce((s, e) => s + e.total + (e.retentionAmount || 0), 0),
     },
     orientation: 'landscape' as const,
   });
@@ -1275,7 +1442,7 @@ export const CODEgresosView: React.FC = () => {
             </div>
             <select
               value={contractorId}
-              onChange={(e) => setContractorId(e.target.value)}
+              onChange={(e) => handleContractorChange(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
               <option value="">-- Pago directo / Sin contratista --</option>
@@ -1423,23 +1590,226 @@ export const CODEgresosView: React.FC = () => {
             <div className="bg-slate-900 text-white rounded-xl px-2.5 py-1.5 flex flex-col justify-center">
               <div className="flex items-center justify-between text-[10px] text-slate-300">
                 <span>
-                  {amountInputType === 'exento'
+                  {effectiveRetentionAmount > 0
+                    ? 'Bruto:'
+                    : amountInputType === 'exento'
                     ? 'IVA 0%:'
                     : amountInputType === 'con_iva'
                     ? 's/IVA:'
                     : 'IVA 16%:'}
                 </span>
                 <span className="font-mono tabular-nums">
-                  ${fmt(amountInputType === 'exento' ? 0 : amountInputType === 'con_iva' ? subtotal : iva)}
+                  $
+                  {fmt(
+                    effectiveRetentionAmount > 0
+                      ? grossTotal
+                      : amountInputType === 'exento'
+                      ? 0
+                      : amountInputType === 'con_iva'
+                      ? grossSubtotal
+                      : grossIva
+                  )}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-black text-amber-400 mt-0.5">
-                <span>Total:</span>
+                <span>{effectiveRetentionAmount > 0 ? 'Neto Banco:' : 'Total:'}</span>
                 <span className="font-mono tabular-nums">${fmt(total)}</span>
               </div>
             </div>
           </div>
         </div>
+
+        {/* Per-Movement Contractor Retention Panel (Option 1: Gross - Retention = Net Bank) */}
+        {retentionEnabledForForm && (
+          <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-black text-blue-950 uppercase tracking-wide">
+                  Retención / Fondo de Garantía de este Pago
+                </span>
+                {selectedContract ? (
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-[10px] font-bold text-blue-900">
+                    Contrato base: {selectedContract.retentionPct || 0}%
+                    {selectedContract.retentionReleased ? ' (Fondo liberado · 0% sugerido)' : ''}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-semibold text-slate-600">
+                    Sin contrato con retención en esta obra (editable manualmente)
+                  </span>
+                )}
+                {retentionOverridden && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900">
+                    {effectiveRetentionAmount === 0
+                      ? 'Exento manual (0%)'
+                      : 'Ajuste manual en este pago'}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetentionTouched(true);
+                    setRetentionMode('pct');
+                    setRetentionPctInput('0');
+                    setRetentionAmountInput('0');
+                    setRetentionOverridden(
+                      Boolean(
+                        selectedContract &&
+                          !selectedContract.retentionReleased &&
+                          (selectedContract.retentionPct || 0) > 0
+                      )
+                    );
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                    effectiveRetentionAmount === 0
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+                  }`}
+                >
+                  Dejar en 0% ($0)
+                </button>
+                {selectedContract &&
+                  !selectedContract.retentionReleased &&
+                  (selectedContract.retentionPct || 0) > 0 &&
+                  (retentionOverridden ||
+                    retentionMode === 'amount' ||
+                    effectiveRetentionPct !== (selectedContract.retentionPct || 0)) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRetentionTouched(true);
+                        setRetentionMode('pct');
+                        setRetentionPctInput(String(selectedContract.retentionPct || 0));
+                        setRetentionOverridden(false);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                    >
+                      Usar % contrato ({selectedContract.retentionPct}%)
+                    </button>
+                  )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
+              {matchingContracts.length > 1 && (
+                <div>
+                  <label className="block text-[11px] font-bold text-blue-950 mb-1">
+                    Contrato vinculado
+                  </label>
+                  <select
+                    value={selectedContract?.id || ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setLinkedContractId(nextId);
+                      const matched = matchingContracts.find((c) => c.id === nextId);
+                      if (matched && !retentionTouched) {
+                        setRetentionMode('pct');
+                        setRetentionPctInput(
+                          String(matched.retentionReleased ? 0 : matched.retentionPct || 0)
+                        );
+                        setRetentionOverridden(false);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-blue-300 rounded-lg cursor-pointer"
+                  >
+                    {matchingContracts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.description} ({c.retentionPct || 0}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold text-blue-950 mb-1">
+                  % Retención en este pago {retentionMode === 'pct' ? '(Activo)' : ''}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={
+                    retentionMode === 'pct'
+                      ? retentionPctInput
+                      : String(effectiveRetentionPct)
+                  }
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setRetentionTouched(true);
+                    setRetentionMode('pct');
+                    setRetentionPctInput(raw);
+                    const parsed = parseFloat(raw);
+                    const cleanPct = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+                    const contractDefault =
+                      selectedContract && !selectedContract.retentionReleased
+                        ? selectedContract.retentionPct || 0
+                        : 0;
+                    setRetentionOverridden(Math.abs(cleanPct - contractDefault) >= 0.01);
+                  }}
+                  placeholder="0"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-blue-300 rounded-lg focus:outline-hidden focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-blue-950 mb-1">
+                  Monto Retenido ($) {retentionMode === 'amount' ? '(Fijo manual)' : ''}
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={
+                    retentionMode === 'amount'
+                      ? retentionAmountInput
+                      : effectiveRetentionAmount > 0
+                      ? String(effectiveRetentionAmount)
+                      : '0'
+                  }
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setRetentionTouched(true);
+                    setRetentionMode('amount');
+                    setRetentionAmountInput(raw);
+                    setRetentionOverridden(true);
+                  }}
+                  placeholder="0.00"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-blue-300 rounded-lg focus:outline-hidden focus:border-blue-600"
+                />
+              </div>
+
+              <div
+                className={`${
+                  matchingContracts.length > 1 ? '' : 'sm:col-span-2'
+                } bg-white border border-blue-200 rounded-xl px-3 py-2 grid grid-cols-3 gap-2 text-[11px]`}
+              >
+                <div>
+                  <div className="text-[10px] text-slate-500 font-semibold">Bruto Estimación</div>
+                  <div className="font-mono font-bold text-slate-900">${fmt(grossTotal)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-blue-700 font-semibold">
+                    − Retención ({effectiveRetentionPct}%)
+                  </div>
+                  <div className="font-mono font-bold text-blue-800">
+                    -${fmt(effectiveRetentionAmount)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-rose-700 font-semibold">= Sale del Banco</div>
+                  <div className="font-mono font-black text-rose-700">${fmt(total)}</div>
+                </div>
+              </div>
+            </div>
+            <p className="text-[10px] text-blue-900/80">
+              Tu valor manual (incluyendo 0%) nunca se sobrescribe al editar el importe o al agregar adicionales/deductivas al contrato. Solo descuenta del banco el <strong>Neto a Pagar</strong> y acredita el <strong>Bruto</strong> al avance del contrato.
+            </p>
+          </div>
+        )}
 
         {/* Folio / Factura / Nota / Referencia + Digital Receipt Attachment */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-start">
@@ -1818,7 +2188,20 @@ export const CODEgresosView: React.FC = () => {
                       ${fmt(row.iva)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
-                      ${fmt(row.total)}
+                      <div>${fmt(row.total)}</div>
+                      {(row.retentionAmount || 0) > 0 ? (
+                        <div
+                          title={`Importe Bruto: $${fmt(row.total + (row.retentionAmount || 0))} · Retención aplicada en este pago: $${fmt(row.retentionAmount || 0)} (${row.retentionPct || 0}%)`}
+                          className="text-[10px] font-semibold text-blue-700 mt-0.5"
+                        >
+                          Ret. {row.retentionPct || 0}%: -${fmt(row.retentionAmount || 0)}
+                          {row.retentionOverridden ? ' · Manual' : ''}
+                        </div>
+                      ) : row.retentionOverridden ? (
+                        <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                          Ret. exenta 0%
+                        </div>
+                      ) : null}
                     </td>
                     <td className="py-3 px-3 font-semibold text-slate-800">{row.accountName}</td>
                     <td className="py-3 px-3 text-center whitespace-nowrap">
@@ -2007,9 +2390,28 @@ export const CODEgresosView: React.FC = () => {
             { label: 'Estatus Autorización', value: viewingExpense.approvalStatus },
             { label: 'Solicitado por', value: viewingExpense.requestedByName || '—' },
             { label: 'Revisado por', value: viewingExpense.reviewedByName || 'Pendiente' },
-            { label: 'Monto s/IVA', value: `$${fmt(viewingExpense.subtotal)}` },
+            { label: 'Monto s/IVA (Neto)', value: `$${fmt(viewingExpense.subtotal)}` },
             { label: 'IVA (16%)', value: `$${fmt(viewingExpense.iva)}` },
-            { label: 'Total c/IVA', value: `$${fmt(viewingExpense.total)}`, highlight: true },
+            ...((viewingExpense.retentionAmount || 0) > 0 || viewingExpense.retentionOverridden
+              ? [
+                  {
+                    label: 'Importe Bruto Estimación',
+                    value: `$${fmt(viewingExpense.total + (viewingExpense.retentionAmount || 0))}`,
+                  },
+                  {
+                    label: 'Retención Aplicada en este Pago',
+                    value:
+                      (viewingExpense.retentionAmount || 0) > 0
+                        ? `-$${fmt(viewingExpense.retentionAmount || 0)} (${viewingExpense.retentionPct || 0}%${viewingExpense.retentionOverridden ? ' · Manual' : ''})`
+                        : '$0.00 (Exenta manualmente · 0%)',
+                  },
+                ]
+              : []),
+            {
+              label: (viewingExpense.retentionAmount || 0) > 0 ? 'Total Neto Banco (c/IVA)' : 'Total c/IVA',
+              value: `$${fmt(viewingExpense.total)}`,
+              highlight: true,
+            },
           ]}
           notes={viewingExpense.rejectionReason ? `Motivo de rechazo: ${viewingExpense.rejectionReason}` : undefined}
           onEdit={

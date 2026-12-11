@@ -1,8 +1,8 @@
 -- ============================================================================
--- SUPABASE SQL SCHEMA v3.1 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
+-- SUPABASE SQL SCHEMA v3.2 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
 -- Módulos CDO: Resumen, Proyectos (Presupuesto por Rubro + Adicionales/Deductivas),
---              Contratistas (Contratos Modificables + Retenciones), Ingresos y Egresos
---              (Folio de Seguimiento Alfanumérico Mensual + Autorización),
+--              Contratistas (Contratos Modificables + Retención Real Editable por Movimiento),
+--              Ingresos y Egresos (Folio de Seguimiento Alfanumérico Mensual + Autorización),
 --              Control Bancario y Traspasos, Préstamos y Tarjetas, Notificaciones, Catálogos y Perfil
 -- Incluye: Permisos GRANT completos para anon/authenticated (corrige "permission denied").
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
@@ -135,6 +135,10 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   category TEXT,
   contractor_id TEXT,
   contractor_name TEXT,
+  linked_contract_id TEXT,
+  retention_pct NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (retention_pct >= 0 AND retention_pct <= 100),
+  retention_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (retention_amount >= 0),
+  retention_overridden BOOLEAN NOT NULL DEFAULT false,
   invoice_folio TEXT,
   receipt_url TEXT,
   receipt_name TEXT,
@@ -320,6 +324,10 @@ ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS invoice_folio TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_url TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_name TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS tracking_folio TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS linked_contract_id TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS retention_pct NUMERIC(5, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS retention_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS retention_overridden BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS invoice_folio TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_url TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_name TEXT;
@@ -351,6 +359,7 @@ CREATE INDEX IF NOT EXISTS idx_cdo_expenses_tracking_folio ON public.cdo_expense
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_status ON public.cdo_expenses(approval_status);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_category ON public.cdo_expenses(category);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_contractor ON public.cdo_expenses(contractor_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_expenses_linked_contract ON public.cdo_expenses(linked_contract_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_contracts_project ON public.cdo_project_contracts(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_contracts_contractor ON public.cdo_project_contracts(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_proj_adj_project ON public.cdo_project_adjustments(project_id);

@@ -8,8 +8,8 @@ import {
   CODCompany,
   CODConceptItem,
   EXPENSE_CATEGORY_LABELS,
-  computeContractEffectiveSummary,
   computeProjectEffectiveSummary,
+  computeContractorRetentionLedger,
 } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
@@ -280,14 +280,20 @@ export const CODCatalogosView: React.FC = () => {
     [concepts, activeFilter]
   );
 
-  // Global Multi-Obra summary per contractor (Feature C)
+  // Global Multi-Obra summary per contractor (Feature C + Real vs Theoretical Retentions v3.2)
   const contractorGlobalStats = useMemo(() => {
     const map = new Map<
       string,
       {
         projectsCount: number;
         totalContracted: number;
-        totalRetained: number;
+        totalRetained: number; // Real held (not yet released)
+        totalRetainedReal: number; // Total real retained across all authorized payments
+        totalRetainedTheoretical: number; // Theoretical retention on advanced work
+        totalRetentionVariance: number;
+        hasRetentionVariance: boolean;
+        exemptPaymentsCount: number;
+        manualOverrideCount: number;
         totalPaid: number;
         totalPendingExigible: number;
         byProject: {
@@ -295,7 +301,14 @@ export const CODCatalogosView: React.FC = () => {
           projectName: string;
           contractsCount: number;
           contracted: number;
-          retained: number;
+          retained: number; // Held real
+          retainedReal: number;
+          retainedTheoretical: number;
+          retentionVariance: number;
+          hasRetentionVariance: boolean;
+          weightedBaseRetentionPct: number;
+          exemptPaymentsCount: number;
+          manualOverrideCount: number;
           paid: number;
           pendingExigible: number;
           paymentsCount: number;
@@ -322,6 +335,13 @@ export const CODCatalogosView: React.FC = () => {
         contractsCount: number;
         contracted: number;
         retained: number;
+        retainedReal: number;
+        retainedTheoretical: number;
+        retentionVariance: number;
+        hasRetentionVariance: boolean;
+        weightedBaseRetentionPct: number;
+        exemptPaymentsCount: number;
+        manualOverrideCount: number;
         paid: number;
         pendingExigible: number;
         paymentsCount: number;
@@ -329,6 +349,10 @@ export const CODCatalogosView: React.FC = () => {
 
       let totalContracted = 0;
       let totalRetained = 0;
+      let totalRetainedReal = 0;
+      let totalRetainedTheoretical = 0;
+      let exemptPaymentsCount = 0;
+      let manualOverrideCount = 0;
       let totalPaid = 0;
       let totalPendingExigible = 0;
 
@@ -338,25 +362,17 @@ export const CODCatalogosView: React.FC = () => {
         const pExps = ctrExpenses.filter(
           (e) => (e.projectId || 'NONE') === pid && e.approvalStatus === 'autorizado'
         );
-        const contracted = pContracts.reduce(
-          (s, c) => s + computeContractEffectiveSummary(c, contractAdjustments).effectiveAmount,
-          0
-        );
-        const retained = pContracts.reduce((s, c) => {
-          if (c.retentionReleased) return s;
-          const effAmt = computeContractEffectiveSummary(c, contractAdjustments).effectiveAmount;
-          return s + (effAmt * (c.retentionPct || 0)) / 100;
-        }, 0);
-        const allWithoutIva =
-          pContracts.length > 0 && pContracts.every((c) => c.includesIva === false);
-        const paid = pExps.reduce((s, e) => s + (allWithoutIva ? e.subtotal : e.total), 0);
-        const exigibleCap = Math.max(0, contracted - retained);
-        const pendingExigible = contracted > 0 ? Math.max(0, exigibleCap - paid) : 0;
 
-        totalContracted += contracted;
-        totalRetained += retained;
-        totalPaid += paid;
-        totalPendingExigible += pendingExigible;
+        const ledger = computeContractorRetentionLedger(pContracts, pExps, contractAdjustments);
+
+        totalContracted += ledger.totalContracted;
+        totalRetained += ledger.actualRetainedHeld;
+        totalRetainedReal += ledger.actualRetainedTotal;
+        totalRetainedTheoretical += ledger.theoreticalRetentionOnAdvanced;
+        exemptPaymentsCount += ledger.exemptPaymentsCount;
+        manualOverrideCount += ledger.manualOverrideCount;
+        totalPaid += ledger.totalPaidNet;
+        totalPendingExigible += ledger.pendingBalance;
 
         byProject.push({
           projectId: pid,
@@ -365,20 +381,37 @@ export const CODCatalogosView: React.FC = () => {
               ? 'Gastos Generales / Oficina (Sin Proyecto)'
               : proj?.name || pExps[0]?.projectName || 'Proyecto',
           contractsCount: pContracts.length,
-          contracted,
-          retained,
-          paid,
-          pendingExigible,
+          contracted: ledger.totalContracted,
+          retained: ledger.actualRetainedHeld,
+          retainedReal: ledger.actualRetainedTotal,
+          retainedTheoretical: ledger.theoreticalRetentionOnAdvanced,
+          retentionVariance: ledger.retentionVariance,
+          hasRetentionVariance: ledger.hasRetentionVariance,
+          weightedBaseRetentionPct: ledger.weightedBaseRetentionPct,
+          exemptPaymentsCount: ledger.exemptPaymentsCount,
+          manualOverrideCount: ledger.manualOverrideCount,
+          paid: ledger.totalPaidNet,
+          pendingExigible: ledger.pendingBalance,
           paymentsCount: pExps.length,
         });
       });
 
       byProject.sort((a, b) => b.pendingExigible - a.pendingExigible || b.paid - a.paid);
 
+      const totalRetentionVariance = Math.round((totalRetainedReal - totalRetainedTheoretical) * 100) / 100;
+      const hasRetentionVariance =
+        byProject.some((r) => r.hasRetentionVariance) || Math.abs(totalRetentionVariance) >= 1;
+
       map.set(ctr.id, {
         projectsCount: byProject.length,
         totalContracted,
         totalRetained,
+        totalRetainedReal,
+        totalRetainedTheoretical,
+        totalRetentionVariance,
+        hasRetentionVariance,
+        exemptPaymentsCount,
+        manualOverrideCount,
         totalPaid,
         totalPendingExigible,
         byProject,
@@ -405,21 +438,25 @@ export const CODCatalogosView: React.FC = () => {
       filename: `CDO_EstadoCuenta_Contratista_${statementContractor.name.replace(/\s+/g, '_')}`,
       sheetName: 'Estado Contratista',
       title: `Estado de Cuenta Global · ${statementContractor.name}`,
-      subtitle: `${statementStats.projectsCount} obra(s) · Contratado $${fmt(statementStats.totalContracted)} · Retenido $${fmt(statementStats.totalRetained)} · Pagado $${fmt(statementStats.totalPaid)} · Por Pagar $${fmt(statementStats.totalPendingExigible)}`,
+      subtitle: `${statementStats.projectsCount} obra(s) · Contratado $${fmt(statementStats.totalContracted)} · Retenido Real $${fmt(statementStats.totalRetainedReal)} (Teórica $${fmt(statementStats.totalRetainedTheoretical)}) · Pagado $${fmt(statementStats.totalPaid)} · Por Pagar $${fmt(statementStats.totalPendingExigible)}`,
       orientation: 'landscape',
       columns: [
-        { header: 'Proyecto / Obra', key: 'projectName', width: 30 },
-        { header: 'Contratos', key: 'contractsCount', width: 12 },
-        { header: 'Contratado', key: 'contracted', format: 'currency', width: 16 },
-        { header: 'Fondo Retenido', key: 'retained', format: 'currency', width: 16 },
-        { header: 'Total Pagado', key: 'paid', format: 'currency', width: 16 },
-        { header: 'Por Pagar Exigible', key: 'pendingExigible', format: 'currency', width: 18 },
+        { header: 'Proyecto / Obra', key: 'projectName', width: 28 },
+        { header: 'Contratos', key: 'contractsCount', width: 10 },
+        { header: 'Contratado', key: 'contracted', format: 'currency', width: 15 },
+        { header: 'Retenido Real', key: 'retainedReal', format: 'currency', width: 15 },
+        { header: 'Ret. Teórica', key: 'retainedTheoretical', format: 'currency', width: 15 },
+        { header: 'Dif. Retención', key: 'retentionVariance', format: 'currency', width: 15 },
+        { header: 'Total Pagado', key: 'paid', format: 'currency', width: 15 },
+        { header: 'Por Pagar Exigible', key: 'pendingExigible', format: 'currency', width: 16 },
       ],
       rows: statementStats.byProject.map((row) => ({
         projectName: row.projectName,
         contractsCount: row.contractsCount,
         contracted: row.contracted,
-        retained: row.retained,
+        retainedReal: row.retainedReal,
+        retainedTheoretical: row.retainedTheoretical,
+        retentionVariance: row.retentionVariance,
         paid: row.paid,
         pendingExigible: row.pendingExigible,
       })),
@@ -427,7 +464,9 @@ export const CODCatalogosView: React.FC = () => {
         projectName: 'TOTAL GLOBAL CONTRATISTA',
         contractsCount: statementStats.byProject.reduce((s, r) => s + r.contractsCount, 0),
         contracted: statementStats.totalContracted,
-        retained: statementStats.totalRetained,
+        retainedReal: statementStats.totalRetainedReal,
+        retainedTheoretical: statementStats.totalRetainedTheoretical,
+        retentionVariance: statementStats.totalRetentionVariance,
         paid: statementStats.totalPaid,
         pendingExigible: statementStats.totalPendingExigible,
       },
@@ -1555,9 +1594,17 @@ export const CODCatalogosView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 font-semibold">
                           ${fmt(stats?.totalContracted || 0)}
-                          {(stats?.totalRetained || 0) > 0 && (
-                            <div className="text-[10px] text-amber-700 font-semibold">
-                              Ret. ${fmt(stats!.totalRetained)}
+                          {((stats?.totalRetainedReal || 0) > 0 || stats?.hasRetentionVariance) && (
+                            <div className="text-[10px] text-amber-700 font-semibold flex items-center justify-end gap-1 flex-wrap">
+                              <span>Ret. real ${fmt(stats!.totalRetainedReal)}</span>
+                              {stats?.hasRetentionVariance && (
+                                <span
+                                  className="px-1 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 font-sans font-bold text-[9px]"
+                                  title={`Retención real ($${fmt(stats.totalRetainedReal)}) difiere de la teórica ($${fmt(stats.totalRetainedTheoretical)}) por pagos exentos en 0% o editados manualmente.`}
+                                >
+                                  Dif.
+                                </span>
+                              )}
                             </div>
                           )}
                         </td>
@@ -2732,16 +2779,18 @@ export const CODCatalogosView: React.FC = () => {
                 </div>
                 <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                    Fondo Retenido
+                    Fondo Retenido (Real)
                   </div>
                   <div className="text-lg font-black font-mono text-amber-800 mt-0.5">
                     ${fmt(statementStats.totalRetained)}
                   </div>
-                  <div className="text-[10px] text-amber-700">Retenciones vigentes</div>
+                  <div className="text-[10px] text-amber-700">
+                    Acum. real ${fmt(statementStats.totalRetainedReal)} · Teórica ${fmt(statementStats.totalRetainedTheoretical)}
+                  </div>
                 </div>
                 <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-                    Total Pagado
+                    Total Pagado (Neto)
                   </div>
                   <div className="text-lg font-black font-mono text-emerald-800 mt-0.5">
                     ${fmt(statementStats.totalPaid)}
@@ -2762,6 +2811,37 @@ export const CODCatalogosView: React.FC = () => {
                 </div>
               </div>
 
+              {statementStats.hasRetentionVariance && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">
+                      Diferencia de retención al cierre:{' '}
+                      <span className="font-mono">
+                        {statementStats.totalRetentionVariance >= 0 ? '+' : '-'}$
+                        {fmt(Math.abs(statementStats.totalRetentionVariance))}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-900 mt-0.5">
+                      Lo efectivamente retenido (${fmt(statementStats.totalRetainedReal)}) no coincide con el cálculo teórico al % base del contrato (${fmt(statementStats.totalRetainedTheoretical)}) porque existen{' '}
+                      {statementStats.exemptPaymentsCount > 0
+                        ? `${statementStats.exemptPaymentsCount} pago(s) exento(s) en 0%`
+                        : ''}
+                      {statementStats.exemptPaymentsCount > 0 && statementStats.manualOverrideCount > 0
+                        ? ' y '
+                        : ''}
+                      {statementStats.manualOverrideCount > 0
+                        ? `${statementStats.manualOverrideCount} pago(s) con retención editada manualmente`
+                        : ''}
+                      {statementStats.exemptPaymentsCount === 0 && statementStats.manualOverrideCount === 0
+                        ? 'movimientos con retención distinta al % base'
+                        : ''}
+                      . Al cerrar el contrato solo se devuelve lo realmente retenido.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Table 1: Breakdown by Project */}
               <div>
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
@@ -2774,7 +2854,7 @@ export const CODCatalogosView: React.FC = () => {
                         <th className="py-2.5 px-3 text-left font-bold">Proyecto / Obra</th>
                         <th className="py-2.5 px-3 text-center font-bold">Contratos</th>
                         <th className="py-2.5 px-3 text-right font-bold">Contratado</th>
-                        <th className="py-2.5 px-3 text-right font-bold">Retenido</th>
+                        <th className="py-2.5 px-3 text-right font-bold">Retenido (Real vs. Teórico)</th>
                         <th className="py-2.5 px-3 text-right font-bold">Pagado</th>
                         <th className="py-2.5 px-3 text-right font-black text-[#0B2545]">Por Pagar</th>
                         <th className="py-2.5 px-3 text-center font-bold">Expediente</th>
@@ -2788,8 +2868,19 @@ export const CODCatalogosView: React.FC = () => {
                             {row.contractsCount}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono">${fmt(row.contracted)}</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-amber-700">
-                            ${fmt(row.retained)}
+                          <td className="py-2.5 px-3 text-right font-mono">
+                            <div className="font-bold text-amber-800">${fmt(row.retainedReal)}</div>
+                            {row.weightedBaseRetentionPct > 0 && (
+                              <div className="text-[10px] text-slate-500">
+                                Teór. ({row.weightedBaseRetentionPct.toFixed(1)}%): ${fmt(row.retainedTheoretical)}
+                              </div>
+                            )}
+                            {row.hasRetentionVariance && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-sans font-bold">
+                                Dif. {row.retentionVariance >= 0 ? '+' : '-'}$
+                                {fmt(Math.abs(row.retentionVariance))}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-emerald-700 font-bold">
                             ${fmt(row.paid)}
@@ -2846,7 +2937,7 @@ export const CODCatalogosView: React.FC = () => {
                         <th className="py-2 px-3 text-left font-bold">Concepto</th>
                         <th className="py-2 px-3 text-left font-bold">Rubro</th>
                         <th className="py-2 px-3 text-left font-bold">Cuenta</th>
-                        <th className="py-2 px-3 text-right font-bold">Total</th>
+                        <th className="py-2 px-3 text-right font-bold">Neto Banco / Ret.</th>
                         <th className="py-2 px-3 text-center font-bold">Estatus</th>
                       </tr>
                     </thead>
@@ -2865,7 +2956,17 @@ export const CODCatalogosView: React.FC = () => {
                           </td>
                           <td className="py-2 px-3 text-slate-600">{exp.accountName}</td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                            ${fmt(exp.total)}
+                            <div>${fmt(exp.total)}</div>
+                            {(exp.retentionAmount || 0) > 0 ? (
+                              <div className="text-[10px] font-semibold text-amber-700">
+                                Ret. {(exp.retentionPct || 0).toFixed(1)}%: -${fmt(exp.retentionAmount || 0)}
+                                {exp.retentionOverridden ? ' · Manual' : ''}
+                              </div>
+                            ) : exp.retentionOverridden ? (
+                              <div className="text-[10px] font-semibold text-slate-500">
+                                Ret. exenta 0%
+                              </div>
+                            ) : null}
                           </td>
                           <td className="py-2 px-3 text-center">
                             <span

@@ -115,7 +115,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
           <button
             type="button"
             onClick={() => exportUserManualToPDF()}
-            title="Descargar Manual de Usuario completo v3.1 en PDF"
+            title="Descargar Manual de Usuario completo v3.2 en PDF"
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-[#0B2545] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5 text-blue-700" />
@@ -125,11 +125,11 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
           <button
             type="button"
             onClick={() => exportClientUpdateReportPDF()}
-            title="Descargar Reporte de Cambios v3.1 y Guía Rápida para el Cliente (PDF)"
+            title="Descargar Reporte de Cambios v3.2 y Guía Rápida para el Cliente (PDF)"
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5 text-emerald-700" />
-            <span className="hidden sm:inline">Reporte v3.1 PDF</span>
+            <span className="hidden sm:inline">Reporte v3.2 PDF</span>
           </button>
 
           <button

@@ -293,6 +293,10 @@ export interface CODExpense {
   category?: ExpenseCategory;
   contractorId?: string;
   contractorName?: string;
+  linkedContractId?: string;
+  retentionPct?: number;
+  retentionAmount?: number;
+  retentionOverridden?: boolean;
   linkedLoanId?: string;
   approvalStatus: ExpenseApprovalStatus;
   requestedByUserId?: string;
@@ -451,6 +455,10 @@ export interface AddCODExpenseInput {
   expenseKind?: ExpenseKind;
   category?: ExpenseCategory;
   contractorId?: string;
+  linkedContractId?: string;
+  retentionPct?: number;
+  retentionAmount?: number;
+  retentionOverridden?: boolean;
   loanInstitution?: string;
   cardLast4?: string;
   dueDate?: string;
@@ -919,6 +927,269 @@ const computeTaxBreakdown = (
   const total = round2(subtotal + iva);
   return { subtotal, iva, total };
 };
+
+/**
+ * Option 1 Gross-to-Net calculation for contractor payments with per-movement retention:
+ * Preserves BOTH `subtotal + iva === total` (for bank & Resumen reconciliation)
+ * AND `total + retentionAmount === grossTotal` / `subtotal + retentionAmount === grossSubtotal`.
+ */
+export function computeExpenseNetAfterRetention(
+  subtotalInput: number,
+  exactTotal?: number,
+  taxExempt?: boolean,
+  retentionAmountInput?: number
+) {
+  const gross = computeTaxBreakdown(subtotalInput, exactTotal, taxExempt);
+  const retentionAmount = round2(
+    Math.min(gross.total, Math.max(0, Number(retentionAmountInput) || 0))
+  );
+  if (retentionAmount <= 0) {
+    return {
+      grossSubtotal: gross.subtotal,
+      grossIva: gross.iva,
+      grossTotal: gross.total,
+      retentionAmount: 0,
+      subtotal: gross.subtotal,
+      iva: gross.iva,
+      total: gross.total,
+    };
+  }
+  if (gross.iva === 0) {
+    const netTotal = round2(Math.max(0, gross.total - retentionAmount));
+    return {
+      grossSubtotal: gross.subtotal,
+      grossIva: 0,
+      grossTotal: gross.total,
+      retentionAmount,
+      subtotal: netTotal,
+      iva: 0,
+      total: netTotal,
+    };
+  }
+  if (retentionAmount <= gross.subtotal) {
+    const netSubtotal = round2(gross.subtotal - retentionAmount);
+    const netIva = gross.iva;
+    const netTotal = round2(netSubtotal + netIva);
+    return {
+      grossSubtotal: gross.subtotal,
+      grossIva: gross.iva,
+      grossTotal: gross.total,
+      retentionAmount,
+      subtotal: netSubtotal,
+      iva: netIva,
+      total: netTotal,
+    };
+  }
+  const netTotal = round2(Math.max(0, gross.total - retentionAmount));
+  const netSubtotal = round2(netTotal / 1.16);
+  const netIva = round2(netTotal - netSubtotal);
+  return {
+    grossSubtotal: gross.subtotal,
+    grossIva: gross.iva,
+    grossTotal: gross.total,
+    retentionAmount,
+    subtotal: netSubtotal,
+    iva: netIva,
+    total: netTotal,
+  };
+}
+
+export interface ContractorRetentionLedgerSummary {
+  totalBaseContracted: number;
+  totalContractAdicionales: number;
+  totalContractDeductivas: number;
+  totalContracted: number;
+  usesSubtotalOnly: boolean;
+  hasRetentionContracts: boolean;
+  weightedBaseRetentionPct: number;
+  actualRetainedTotal: number;
+  actualRetainedHeld: number;
+  actualRetainedReleased: number;
+  theoreticalRetentionOnContract: number;
+  theoreticalRetentionOnAdvanced: number;
+  retentionVariance: number;
+  retentionVarianceOnContract: number;
+  hasRetentionVariance: boolean;
+  exemptPaymentsCount: number;
+  manualOverrideCount: number;
+  totalPaidNet: number;
+  totalGrossAdvanced: number;
+  netExigible: number;
+  pendingBalance: number;
+  overpaidAmount: number;
+  progressPct: number;
+  allRetentionsReleased: boolean;
+}
+
+/**
+ * Computes real per-movement retention totals vs. theoretical contract-base retention.
+ * Modifying contract additions/deductions NEVER alters past per-movement retention amounts.
+ */
+export function computeContractorRetentionLedger(
+  activeContracts: CODProjectContract[],
+  paidExpenses: CODExpense[],
+  contractAdjustments: CODContractAdjustment[]
+): ContractorRetentionLedgerSummary {
+  const totalBaseContracted = round2(
+    activeContracts.reduce((s, pc) => s + pc.contractedAmount, 0)
+  );
+  const totalContractAdicionales = round2(
+    activeContracts.reduce(
+      (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).adicionales,
+      0
+    )
+  );
+  const totalContractDeductivas = round2(
+    activeContracts.reduce(
+      (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).deductivas,
+      0
+    )
+  );
+  const totalContracted = round2(
+    activeContracts.reduce(
+      (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount,
+      0
+    )
+  );
+
+  const usesSubtotalOnly =
+    activeContracts.length > 0 &&
+    activeContracts.every((pc) => pc.includesIva === false);
+
+  const retentionContracts = activeContracts.filter(
+    (pc) => (pc.retentionPct || 0) > 0
+  );
+  const hasRetentionContracts = retentionContracts.length > 0;
+  const allRetentionsReleased =
+    hasRetentionContracts && retentionContracts.every((pc) => Boolean(pc.retentionReleased));
+
+  const theoreticalRetentionOnContract = round2(
+    activeContracts.reduce((s, pc) => {
+      const pct = pc.retentionPct || 0;
+      if (pct <= 0) return s;
+      const effAmt = computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount;
+      return s + (effAmt * pct) / 100;
+    }, 0)
+  );
+
+  const weightedBaseRetentionPct =
+    totalContracted > 0
+      ? round2((theoreticalRetentionOnContract / totalContracted) * 100)
+      : retentionContracts[0]?.retentionPct || 0;
+
+  const totalPaidNet = round2(
+    paidExpenses.reduce((s, e) => s + (usesSubtotalOnly ? e.subtotal : e.total), 0)
+  );
+
+  let actualRetainedTotal = 0;
+  let actualRetainedHeld = 0;
+  let actualRetainedReleased = 0;
+  let theoreticalRetentionOnAdvanced = 0;
+  let exemptPaymentsCount = 0;
+  let manualOverrideCount = 0;
+
+  const contractById = new Map(activeContracts.map((c) => [c.id, c]));
+
+  paidExpenses.forEach((e) => {
+    const retAmt = round2(Math.max(0, e.retentionAmount || 0));
+    actualRetainedTotal = round2(actualRetainedTotal + retAmt);
+
+    const matchedContract =
+      (e.linkedContractId ? contractById.get(e.linkedContractId) : undefined) ||
+      (activeContracts.length === 1 ? activeContracts[0] : undefined);
+
+    const isReleased = matchedContract
+      ? Boolean(matchedContract.retentionReleased)
+      : allRetentionsReleased;
+
+    if (isReleased) {
+      actualRetainedReleased = round2(actualRetainedReleased + retAmt);
+    } else {
+      actualRetainedHeld = round2(actualRetainedHeld + retAmt);
+    }
+
+    const expectedPct = matchedContract
+      ? matchedContract.retentionPct || 0
+      : weightedBaseRetentionPct;
+
+    const expNet = usesSubtotalOnly ? e.subtotal : e.total;
+    const expGross = round2(expNet + retAmt);
+
+    if (expectedPct > 0) {
+      // Do not penalize release payout if contract fund was already released and payment has 0%
+      if (!(isReleased && retAmt === 0 && e.retentionOverridden !== true)) {
+        theoreticalRetentionOnAdvanced = round2(
+          theoreticalRetentionOnAdvanced + (expGross * expectedPct) / 100
+        );
+      }
+      if (retAmt <= 0 && !isReleased) {
+        exemptPaymentsCount += 1;
+      }
+    }
+
+    if (e.retentionOverridden) {
+      manualOverrideCount += 1;
+    }
+  });
+
+  // Cap theoretical on advanced at theoretical on full contract so closing never exceeds contract base
+  if (
+    theoreticalRetentionOnContract > 0 &&
+    theoreticalRetentionOnAdvanced > theoreticalRetentionOnContract
+  ) {
+    theoreticalRetentionOnAdvanced = theoreticalRetentionOnContract;
+  }
+
+  const totalGrossAdvanced = round2(totalPaidNet + actualRetainedTotal);
+  const retentionVariance = round2(actualRetainedTotal - theoreticalRetentionOnAdvanced);
+  const retentionVarianceOnContract = round2(
+    actualRetainedTotal - theoreticalRetentionOnContract
+  );
+  const hasRetentionVariance =
+    hasRetentionContracts &&
+    paidExpenses.length > 0 &&
+    (Math.abs(retentionVariance) >= 0.01 ||
+      exemptPaymentsCount > 0 ||
+      manualOverrideCount > 0);
+
+  const netExigible = round2(Math.max(0, totalContracted - actualRetainedHeld));
+  const pendingBalance = round2(Math.max(0, netExigible - totalPaidNet));
+  const overpaidAmount =
+    totalContracted > 0 && totalPaidNet > netExigible
+      ? round2(totalPaidNet - netExigible)
+      : 0;
+  const progressPct =
+    totalContracted > 0
+      ? Math.min(100, (totalGrossAdvanced / totalContracted) * 100)
+      : 0;
+
+  return {
+    totalBaseContracted,
+    totalContractAdicionales,
+    totalContractDeductivas,
+    totalContracted,
+    usesSubtotalOnly,
+    hasRetentionContracts,
+    weightedBaseRetentionPct,
+    actualRetainedTotal,
+    actualRetainedHeld,
+    actualRetainedReleased,
+    theoreticalRetentionOnContract,
+    theoreticalRetentionOnAdvanced,
+    retentionVariance,
+    retentionVarianceOnContract,
+    hasRetentionVariance,
+    exemptPaymentsCount,
+    manualOverrideCount,
+    totalPaidNet,
+    totalGrossAdvanced,
+    netExigible,
+    pendingBalance,
+    overpaidAmount,
+    progressPct,
+    allRetentionsReleased,
+  };
+}
 
 export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeModule, setActiveModuleState] = useState<string>(() => readInitialCdoModule());
@@ -2000,10 +2271,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? contractors.find((ct) => ct.id === input.contractorId)
       : undefined;
 
-    const { subtotal, iva, total } = computeTaxBreakdown(
+    const { subtotal, iva, total, retentionAmount } = computeExpenseNetAfterRetention(
       input.subtotal,
       input.exactTotal,
-      input.taxExempt
+      input.taxExempt,
+      input.retentionAmount
+    );
+    const cleanRetentionPct = round2(
+      Math.min(100, Math.max(0, Number(input.retentionPct) || 0))
     );
     const nextMov =
       rawExpenses.length > 0 ? Math.max(...rawExpenses.map((e) => e.movNumber)) + 1 : 1;
@@ -2096,6 +2371,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       category: input.category || undefined,
       contractorId: contractor?.id,
       contractorName: contractor?.name,
+      linkedContractId: input.linkedContractId || undefined,
+      retentionPct: cleanRetentionPct,
+      retentionAmount,
+      retentionOverridden: Boolean(input.retentionOverridden),
       linkedLoanId,
       approvalStatus,
       requestedByUserId: currentUser?.id,
@@ -2409,11 +2688,16 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? contractors.find((ct) => ct.id === input.contractorId)
       : undefined;
 
-    const { subtotal, iva, total } = computeTaxBreakdown(
+    const { subtotal, iva, total, retentionAmount } = computeExpenseNetAfterRetention(
       input.subtotal,
       input.exactTotal,
-      input.taxExempt
+      input.taxExempt,
+      input.retentionAmount !== undefined ? input.retentionAmount : existing.retentionAmount
     );
+    const cleanRetentionPct =
+      input.retentionPct !== undefined
+        ? round2(Math.min(100, Math.max(0, Number(input.retentionPct) || 0)))
+        : existing.retentionPct ?? 0;
     // Preserve classification on edit so linked Préstamos / Créditos never become orphaned or missing
     const nextKind: ExpenseKind = existing.expenseKind || 'gasto';
     const nextLinkedLoanId =
@@ -2447,6 +2731,16 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       category: input.category || undefined,
       contractorId: contractor?.id,
       contractorName: contractor?.name,
+      linkedContractId:
+        input.linkedContractId !== undefined
+          ? input.linkedContractId || undefined
+          : existing.linkedContractId,
+      retentionPct: cleanRetentionPct,
+      retentionAmount,
+      retentionOverridden:
+        input.retentionOverridden !== undefined
+          ? Boolean(input.retentionOverridden)
+          : existing.retentionOverridden,
       linkedLoanId: nextLinkedLoanId,
       invoiceFolio:
         input.invoiceFolio !== undefined
