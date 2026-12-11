@@ -1,10 +1,12 @@
 -- ============================================================================
--- SUPABASE SQL SCHEMA — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
--- Módulos CDO: Resumen, Proyectos, Contratistas/Retenciones, Ingresos, Egresos (con Autorización),
+-- SUPABASE SQL SCHEMA v3.1 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
+-- Módulos CDO: Resumen, Proyectos (Presupuesto por Rubro + Adicionales/Deductivas),
+--              Contratistas (Contratos Modificables + Retenciones), Ingresos y Egresos
+--              (Folio de Seguimiento Alfanumérico Mensual + Autorización),
 --              Control Bancario y Traspasos, Préstamos y Tarjetas, Notificaciones, Catálogos y Perfil
--- Incluye: soporte Activo/Inactivo (is_active) en todas las tablas.
+-- Incluye: Permisos GRANT completos para anon/authenticated (corrige "permission denied").
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
--- Es idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
+-- Es 100% idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
 -- ============================================================================
 
 -- 0. USUARIOS Y ROLES (Admin y Administración)
@@ -41,7 +43,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_clients (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. PROYECTOS / OBRAS (CENTROS DE COSTOS)
+-- 3. PROYECTOS / OBRAS (CENTROS DE COSTOS + PRESUPUESTO POR RUBRO)
 CREATE TABLE IF NOT EXISTS public.cdo_projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_projects (
   company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
   contract_value NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (contract_value >= 0),
   estimated_cost_budget NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (estimated_cost_budget >= 0),
+  category_budgets JSONB NOT NULL DEFAULT '{}'::jsonb,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -75,10 +78,11 @@ CREATE TABLE IF NOT EXISTS public.cdo_concepts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 6. REGISTRO CENTRALIZADO DE INGRESOS
+-- 6. REGISTRO CENTRALIZADO DE INGRESOS (CON FOLIO DE SEGUIMIENTO MENSUAL)
 CREATE TABLE IF NOT EXISTS public.cdo_incomes (
   id TEXT PRIMARY KEY,
   mov_number INTEGER NOT NULL,
+  tracking_folio TEXT,
   concept TEXT NOT NULL,
   date TEXT NOT NULL,
   company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
@@ -100,10 +104,11 @@ CREATE TABLE IF NOT EXISTS public.cdo_incomes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 7. REGISTRO CENTRALIZADO DE EGRESOS (CON AUTORIZACIÓN Y SINCRONIZACIÓN A PRÉSTAMOS)
+-- 7. REGISTRO CENTRALIZADO DE EGRESOS (CON FOLIO MENSUAL, AUTORIZACIÓN Y PRÉSTAMOS)
 CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   id TEXT PRIMARY KEY,
   mov_number INTEGER NOT NULL,
+  tracking_folio TEXT,
   concept TEXT NOT NULL,
   date TEXT NOT NULL,
   project_id TEXT REFERENCES public.cdo_projects(id) ON DELETE SET NULL,
@@ -149,8 +154,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_contractors (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 7C. CONTRATOS Y PRESUPUESTOS POR CONTRATISTA EN CADA OBRA (Trazabilidad de Saldos Por Pagar)
--- Nota: retention_pct queda preparado en 0% para fase posterior (Retenciones / Fondo de garantía)
+-- 7C. CONTRATOS Y PRESUPUESTOS POR CONTRATISTA EN CADA OBRA
 CREATE TABLE IF NOT EXISTS public.cdo_project_contracts (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES public.cdo_projects(id) ON DELETE CASCADE,
@@ -171,7 +175,6 @@ CREATE TABLE IF NOT EXISTS public.cdo_project_contracts (
 );
 
 -- 7D. TRASPASOS ENTRE CUENTAS PROPIAS (Banco <-> Banco / Banco -> Efectivo Caja Chica)
--- Mueve liquidez entre cuentas sin inflar Ingresos ni Egresos en el Resumen Consolidado
 CREATE TABLE IF NOT EXISTS public.cdo_bank_transfers (
   id TEXT PRIMARY KEY,
   date TEXT NOT NULL,
@@ -188,6 +191,39 @@ CREATE TABLE IF NOT EXISTS public.cdo_bank_transfers (
   concept TEXT NOT NULL,
   created_by_user_id TEXT,
   created_by_name TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  timestamp_ms BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 7E. ADICIONALES Y DEDUCTIVAS AL PRESUPUESTO DE PROYECTO (OBRA)
+CREATE TABLE IF NOT EXISTS public.cdo_project_adjustments (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES public.cdo_projects(id) ON DELETE CASCADE,
+  project_name TEXT,
+  scope TEXT NOT NULL CHECK (scope IN ('venta_cliente', 'costo_obra')),
+  category TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('adicional', 'deductiva')),
+  date TEXT NOT NULL,
+  concept TEXT NOT NULL,
+  amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+  notes TEXT,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  timestamp_ms BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 7F. ADICIONALES Y DEDUCTIVAS A CONTRATOS DE CONTRATISTAS
+CREATE TABLE IF NOT EXISTS public.cdo_contract_adjustments (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL REFERENCES public.cdo_project_contracts(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES public.cdo_projects(id) ON DELETE CASCADE,
+  contractor_id TEXT NOT NULL REFERENCES public.cdo_contractors(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('adicional', 'deductiva')),
+  date TEXT NOT NULL,
+  concept TEXT NOT NULL,
+  amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+  notes TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   timestamp_ms BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -232,6 +268,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_notifications (
   message TEXT NOT NULL,
   expense_id TEXT,
   loan_id TEXT,
+  tracking_folio TEXT,
   amount NUMERIC(14, 2),
   account_name TEXT,
   company_name TEXT,
@@ -248,7 +285,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_notifications (
 );
 
 -- ============================================================================
--- MIGRACIÓN IDEMPOTENTE (Agrega columna is_active a tablas existentes)
+-- MIGRACIÓN IDEMPOTENTE (Agrega columnas nuevas a tablas existentes sin borrar datos)
 -- ============================================================================
 ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_companies ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
@@ -277,18 +314,24 @@ ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS contractor_name TEXT;
 ALTER TABLE public.cdo_contractors ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS contract_value NUMERIC(14, 2) NOT NULL DEFAULT 0;
 ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS estimated_cost_budget NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS category_budgets JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS tracking_folio TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS invoice_folio TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_url TEXT;
 ALTER TABLE public.cdo_incomes ADD COLUMN IF NOT EXISTS receipt_name TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS tracking_folio TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS invoice_folio TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_url TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS receipt_name TEXT;
+ALTER TABLE public.cdo_notifications ADD COLUMN IF NOT EXISTS tracking_folio TEXT;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS includes_iva BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_pct NUMERIC(5, 2) NOT NULL DEFAULT 0;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_released BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS retention_released_at_ms BIGINT;
 ALTER TABLE public.cdo_project_contracts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_bank_transfers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_project_adjustments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.cdo_contract_adjustments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 
 -- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA
@@ -298,16 +341,22 @@ CREATE INDEX IF NOT EXISTS idx_cdo_incomes_company ON public.cdo_incomes(company
 CREATE INDEX IF NOT EXISTS idx_cdo_incomes_account ON public.cdo_incomes(account_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_incomes_date ON public.cdo_incomes(date);
 CREATE INDEX IF NOT EXISTS idx_cdo_incomes_folio ON public.cdo_incomes(invoice_folio);
+CREATE INDEX IF NOT EXISTS idx_cdo_incomes_tracking_folio ON public.cdo_incomes(tracking_folio);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_company ON public.cdo_expenses(company_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_account ON public.cdo_expenses(account_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_project ON public.cdo_expenses(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_date ON public.cdo_expenses(date);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_folio ON public.cdo_expenses(invoice_folio);
+CREATE INDEX IF NOT EXISTS idx_cdo_expenses_tracking_folio ON public.cdo_expenses(tracking_folio);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_status ON public.cdo_expenses(approval_status);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_category ON public.cdo_expenses(category);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_contractor ON public.cdo_expenses(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_contracts_project ON public.cdo_project_contracts(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_contracts_contractor ON public.cdo_project_contracts(contractor_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_proj_adj_project ON public.cdo_project_adjustments(project_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_proj_adj_scope ON public.cdo_project_adjustments(scope);
+CREATE INDEX IF NOT EXISTS idx_cdo_contract_adj_contract ON public.cdo_contract_adjustments(contract_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_contract_adj_project ON public.cdo_contract_adjustments(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_loans_project ON public.cdo_loans_credits(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_loans_client ON public.cdo_loans_credits(client_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_notifications_role ON public.cdo_notifications(target_role);
@@ -399,7 +448,17 @@ LEFT JOIN (
 WHERE c.is_active = true;
 
 -- ============================================================================
--- ROW LEVEL SECURITY (RLS)
+-- PERMISOS GRANT EXPLÍCITOS PARA ROLES anon Y authenticated
+-- (CORRIGE DEFINITIVAMENTE EL ERROR "permission denied for table cdo_expenses")
+-- ============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated;
+
+-- ============================================================================
+-- ROW LEVEL SECURITY (RLS) Y POLÍTICAS EN LAS 15 TABLAS
 -- ============================================================================
 ALTER TABLE public.cdo_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_companies ENABLE ROW LEVEL SECURITY;
@@ -412,6 +471,8 @@ ALTER TABLE public.cdo_expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_contractors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_project_contracts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_bank_transfers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cdo_project_adjustments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cdo_contract_adjustments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_loans_credits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_notifications ENABLE ROW LEVEL SECURITY;
 
@@ -448,6 +509,12 @@ CREATE POLICY "cdo_project_contracts_all" ON public.cdo_project_contracts FOR AL
 DROP POLICY IF EXISTS "cdo_bank_transfers_all" ON public.cdo_bank_transfers;
 CREATE POLICY "cdo_bank_transfers_all" ON public.cdo_bank_transfers FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "cdo_project_adjustments_all" ON public.cdo_project_adjustments;
+CREATE POLICY "cdo_project_adjustments_all" ON public.cdo_project_adjustments FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "cdo_contract_adjustments_all" ON public.cdo_contract_adjustments;
+CREATE POLICY "cdo_contract_adjustments_all" ON public.cdo_contract_adjustments FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
 DROP POLICY IF EXISTS "cdo_loans_credits_all" ON public.cdo_loans_credits;
 CREATE POLICY "cdo_loans_credits_all" ON public.cdo_loans_credits FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
@@ -464,7 +531,7 @@ INSERT INTO public.cdo_users (id, full_name, username, password_hash, role, posi
 ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
--- ACTIVACIÓN DE SUPABASE REALTIME EN LAS 13 TABLAS (IDEMPOTENTE)
+-- ACTIVACIÓN DE SUPABASE REALTIME EN LAS 15 TABLAS (IDEMPOTENTE)
 -- Permite sincronización instantánea entre múltiples usuarios y dispositivos
 -- ============================================================================
 DO $$
@@ -483,6 +550,8 @@ BEGIN
     'cdo_contractors',
     'cdo_project_contracts',
     'cdo_bank_transfers',
+    'cdo_project_adjustments',
+    'cdo_contract_adjustments',
     'cdo_loans_credits',
     'cdo_notifications'
   ] LOOP
@@ -503,6 +572,8 @@ END $$;
 -- Descomenta las siguientes líneas si deseas vaciar todo de inmediato desde SQL:
 -- ============================================================================
 -- DELETE FROM public.cdo_notifications;
+-- DELETE FROM public.cdo_contract_adjustments;
+-- DELETE FROM public.cdo_project_adjustments;
 -- DELETE FROM public.cdo_bank_transfers;
 -- DELETE FROM public.cdo_project_contracts;
 -- DELETE FROM public.cdo_loans_credits;

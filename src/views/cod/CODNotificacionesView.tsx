@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useCOD, CDONotification } from '../../context/CODContext';
+import { useCOD, CDONotification, getDisplayTrackingFolio } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
@@ -18,6 +18,8 @@ import {
   Trash2,
   FileSpreadsheet,
   FileText,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -40,6 +42,7 @@ export const CODNotificacionesView: React.FC = () => {
   const {
     currentUser,
     notifications,
+    expenses,
     unreadNotificationsCount,
     approveExpense,
     rejectExpense,
@@ -78,6 +81,26 @@ export const CODNotificacionesView: React.FC = () => {
   const [rejectionReason, setRejectionReason] = useState('');
   const [viewingNotif, setViewingNotif] = useState<CDONotification | null>(null);
   const [deletingNotif, setDeletingNotif] = useState<CDONotification | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const resolveNotifTrackingFolio = (n: CDONotification): string | undefined => {
+    if (n.trackingFolio && n.trackingFolio.trim()) return n.trackingFolio.trim().toUpperCase();
+    if (n.expenseId) {
+      const exp = expenses.find((e) => e.id === n.expenseId);
+      if (exp) return getDisplayTrackingFolio('E', exp);
+    }
+    return undefined;
+  };
+
+  const handleCopyFolio = (folio: string, id: string) => {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(folio).catch(() => {});
+    }
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 1800);
+  };
 
   const isAdmin = currentUser?.role === 'admin';
 
@@ -126,10 +149,11 @@ export const CODNotificacionesView: React.FC = () => {
     subtitle: `${visibleNotifications.length} notificación(es) en bandeja`,
     orientation: 'landscape' as const,
     columns: [
+      { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
       { header: 'Fecha / Hora', key: 'date', width: 18 },
       { header: 'Estatus', key: 'status', width: 14 },
-      { header: 'Título', key: 'title', width: 30 },
-      { header: 'Mensaje', key: 'message', width: 42 },
+      { header: 'Título', key: 'title', width: 28 },
+      { header: 'Mensaje', key: 'message', width: 40 },
       { header: 'Importe', key: 'amount', format: 'currency' as const, width: 15 },
       { header: 'Cuenta Origen', key: 'account', width: 20 },
       { header: 'S.A.', key: 'company', width: 18 },
@@ -138,6 +162,7 @@ export const CODNotificacionesView: React.FC = () => {
       { header: 'Motivo Rechazo', key: 'reason', width: 24 },
     ],
     rows: visibleNotifications.map((n) => ({
+      trackingFolio: resolveNotifTrackingFolio(n) || '—',
       date: fmtDate(n.timestamp),
       status: notifStatusLabel(n.actionStatus),
       title: n.title,
@@ -230,6 +255,7 @@ export const CODNotificacionesView: React.FC = () => {
           const isUnread = isTarget && !n.readByUserIds.includes(currentUser.id);
           const isPending = n.actionStatus === 'pendiente';
           const canApproveReject = isAdmin && isTarget && isPending;
+          const notifFolio = resolveNotifTrackingFolio(n);
 
           return (
             <div
@@ -269,6 +295,32 @@ export const CODNotificacionesView: React.FC = () => {
                         <XCircle className="w-3 h-3" />
                         Rechazado
                       </span>
+                    )}
+
+                    {notifFolio && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCopyFolio(notifFolio, n.id);
+                        }}
+                        title="Copiar Folio de Seguimiento para referencia SPEI del banco"
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold cursor-pointer ${
+                          copiedId === n.id
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-[#0B2545] hover:bg-slate-800 text-amber-300 border-[#0B2545]'
+                        }`}
+                      >
+                        <span>Folio: {notifFolio}</span>
+                        {copiedId === n.id ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
                     )}
 
                     <span className="text-[11px] font-mono text-slate-400">
@@ -449,6 +501,15 @@ export const CODNotificacionesView: React.FC = () => {
           isActive={true}
           extraBadge={notifStatusLabel(viewingNotif.actionStatus)}
           fields={[
+            ...(resolveNotifTrackingFolio(viewingNotif)
+              ? [
+                  {
+                    label: 'Folio Seguimiento (Banco)',
+                    value: resolveNotifTrackingFolio(viewingNotif)!,
+                    highlight: true,
+                  },
+                ]
+              : []),
             { label: 'Fecha y Hora', value: fmtDate(viewingNotif.timestamp) },
             { label: 'Estatus', value: notifStatusLabel(viewingNotif.actionStatus) },
             {

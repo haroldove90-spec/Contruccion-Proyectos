@@ -4,6 +4,7 @@ import {
   CODAccountComputed,
   CODBankTransfer,
   EXPENSE_CATEGORY_LABELS,
+  getDisplayTrackingFolio,
 } from '../../context/CODContext';
 import {
   AdvancedFilterBar,
@@ -32,6 +33,7 @@ import {
   FileSpreadsheet,
   FileText,
   Paperclip,
+  Copy,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -59,6 +61,17 @@ export const CODBancosView: React.FC = () => {
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
+
+  const [copiedFolioKey, setCopiedFolioKey] = useState<string | null>(null);
+  const handleCopyFolio = (folio: string, key: string) => {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(folio).catch(() => {});
+    }
+    setCopiedFolioKey(key);
+    window.setTimeout(() => {
+      setCopiedFolioKey((prev) => (prev === key ? null : prev));
+    }, 1800);
+  };
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
@@ -188,6 +201,7 @@ export const CODBancosView: React.FC = () => {
       projectId?: string;
       clientId?: string;
       extra: string;
+      trackingFolio?: string;
       folio?: string;
       amount: number;
       altAmount?: number;
@@ -199,42 +213,47 @@ export const CODBancosView: React.FC = () => {
 
     const incRows: LedgerRow[] = incomes
       .filter((i) => i.isActive !== false)
-      .map((i) => ({
-        id: i.id,
-        date: i.date,
-        kind: 'ingreso',
-        concept: i.concept,
-        companyId: i.companyId,
-        companyName: i.companyName,
-        accountId: i.accountId,
-        accountName: i.accountName,
-        projectId: i.projectId,
-        clientId: i.clientId,
-        extra: [
-          `#${i.movNumber}`,
-          i.invoiceFolio ? `Folio: ${i.invoiceFolio}` : null,
-          i.projectName
-            ? `Obra: ${i.projectName}`
-            : i.clientName
-            ? `Cliente: ${i.clientName}`
-            : 'Cobro directo',
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        folio: i.invoiceFolio,
-        amount: i.total,
-        altAmount: i.subtotal,
-        timestamp: i.timestamp,
-        receiptUrl: i.receiptUrl,
-        receiptName: i.receiptName,
-      }));
+      .map((i) => {
+        const tf = getDisplayTrackingFolio('I', i);
+        return {
+          id: i.id,
+          date: i.date,
+          kind: 'ingreso',
+          concept: i.concept,
+          companyId: i.companyId,
+          companyName: i.companyName,
+          accountId: i.accountId,
+          accountName: i.accountName,
+          projectId: i.projectId,
+          clientId: i.clientId,
+          extra: [
+            tf,
+            i.invoiceFolio ? `Fact: ${i.invoiceFolio}` : null,
+            i.projectName
+              ? `Obra: ${i.projectName}`
+              : i.clientName
+              ? `Cliente: ${i.clientName}`
+              : 'Cobro directo',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          trackingFolio: tf,
+          folio: i.invoiceFolio,
+          amount: i.total,
+          altAmount: i.subtotal,
+          timestamp: i.timestamp,
+          receiptUrl: i.receiptUrl,
+          receiptName: i.receiptName,
+        };
+      });
 
     const expRows: LedgerRow[] = expenses
       .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
       .map((e) => {
+        const tf = getDisplayTrackingFolio('E', e);
         const extraParts = [
-          `#${e.movNumber}`,
-          e.invoiceFolio ? `Folio: ${e.invoiceFolio}` : null,
+          tf,
+          e.invoiceFolio ? `Fact: ${e.invoiceFolio}` : null,
           e.projectId ? `Obra: ${e.projectName}` : 'Gasto General / Oficina',
           e.category ? EXPENSE_CATEGORY_LABELS[e.category] : null,
           e.contractorName ? `Benef.: ${e.contractorName}` : null,
@@ -252,6 +271,7 @@ export const CODBancosView: React.FC = () => {
           projectId: e.projectId,
           clientId: e.clientId,
           extra: extraParts.join(' · '),
+          trackingFolio: tf,
           folio: e.invoiceFolio,
           amount: e.total,
           altAmount: e.subtotal,
@@ -351,7 +371,7 @@ export const CODBancosView: React.FC = () => {
             clientId: m.clientId,
             amount: m.amount,
             altAmount: m.altAmount,
-            searchableText: `${m.concept} ${m.accountName} ${m.companyName} ${m.extra}`,
+            searchableText: `${m.trackingFolio || ''} ${m.folio || ''} ${m.concept} ${m.accountName} ${m.companyName} ${m.extra}`,
           },
           ledgerFilter
         );
@@ -420,16 +440,18 @@ export const CODBancosView: React.FC = () => {
     title: 'Movimientos Sincronizados de Bancos y Efectivo',
     subtitle: `${ledgerMovements.length} movimientos`,
     columns: [
+      { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Tipo', key: 'tipo', width: 16 },
-      { header: 'Folio / Ref.', key: 'folio', width: 16 },
-      { header: 'Concepto', key: 'concept', width: 30 },
-      { header: 'Cuenta', key: 'accountName', width: 22 },
+      { header: 'Factura / Ref.', key: 'folio', width: 16 },
+      { header: 'Concepto', key: 'concept', width: 28 },
+      { header: 'Cuenta', key: 'accountName', width: 20 },
       { header: 'S.A.', key: 'companyName', width: 18 },
-      { header: 'Referencia / Rubro / Beneficiario', key: 'extra', width: 28 },
+      { header: 'Referencia / Rubro / Beneficiario', key: 'extra', width: 26 },
       { header: 'Monto', key: 'amount', format: 'currency' as const, width: 16 },
     ],
     rows: ledgerMovements.map((m) => ({
+      trackingFolio: m.trackingFolio || '—',
       date: m.date,
       tipo:
         m.kind === 'ingreso'
@@ -1197,10 +1219,31 @@ export const CODBancosView: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
+                      {mov.trackingFolio && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyFolio(mov.trackingFolio!, `${mov.kind}-${mov.id}`)}
+                          title="Copiar Folio de Seguimiento para cruce bancario SPEI"
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold cursor-pointer ${
+                            copiedFolioKey === `${mov.kind}-${mov.id}`
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : mov.kind === 'ingreso'
+                              ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+                              : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200'
+                          }`}
+                        >
+                          <span>{mov.trackingFolio}</span>
+                          {copiedFolioKey === `${mov.kind}-${mov.id}` ? (
+                            <Check className="w-2.5 h-2.5" />
+                          ) : (
+                            <Copy className="w-2.5 h-2.5 opacity-60" />
+                          )}
+                        </button>
+                      )}
                       <span className="text-xs font-bold text-slate-900 truncate">{mov.concept}</span>
                       {(mov.folio || mov.transferRecord?.reference) && (
                         <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold">
-                          Folio: {mov.folio || mov.transferRecord?.reference}
+                          Ref: {mov.folio || mov.transferRecord?.reference}
                         </span>
                       )}
                       {isTransfer && (
@@ -1263,6 +1306,9 @@ export const CODBancosView: React.FC = () => {
                         subtitle: mov.concept,
                         filename: `CDO_Movimiento_${mov.date}`,
                         fields: [
+                          ...(mov.trackingFolio
+                            ? [{ label: 'Folio Seguimiento (Banco)', value: mov.trackingFolio, highlight: true }]
+                            : []),
                           {
                             label: 'Tipo',
                             value:
@@ -1276,7 +1322,7 @@ export const CODBancosView: React.FC = () => {
                           },
                           { label: 'Fecha', value: mov.date },
                           {
-                            label: 'Folio / Factura / Ref.',
+                            label: 'Factura / Ref. Externa',
                             value: mov.folio || mov.transferRecord?.reference || 'Sin folio externo',
                           },
                           { label: 'Concepto', value: mov.concept },

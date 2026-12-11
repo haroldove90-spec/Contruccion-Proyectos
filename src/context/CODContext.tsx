@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import {
   fetchAllCDOFromSupabase,
   fetchCDOUsersFromSupabase,
+  getLastSupabaseSyncError,
   subscribeToCDORealtime,
   dbUpsertCompany,
   dbDeleteCompany,
@@ -21,6 +22,10 @@ import {
   dbDeleteContractor,
   dbUpsertProjectContract,
   dbDeleteProjectContract,
+  dbUpsertProjectAdjustment,
+  dbDeleteProjectAdjustment,
+  dbUpsertContractAdjustment,
+  dbDeleteContractAdjustment,
   dbUpsertBankTransfer,
   dbDeleteBankTransfer,
   dbUpsertLoanCredit,
@@ -75,6 +80,7 @@ export interface CODCostCenter {
   companyId?: string;
   contractValue?: number;
   estimatedCostBudget?: number;
+  categoryBudgets?: Partial<Record<ExpenseCategory, number>>;
   isActive?: boolean;
 }
 
@@ -107,6 +113,7 @@ export interface CODConceptItem {
 export interface CODIncome {
   id: string;
   movNumber: number;
+  trackingFolio?: string;
   concept: string;
   date: string;
   companyId: string;
@@ -215,9 +222,59 @@ export interface AddCODBankTransferInput {
   reference?: string;
 }
 
+export interface CODProjectAdjustment {
+  id: string;
+  projectId: string;
+  projectName?: string;
+  scope: 'venta_cliente' | 'costo_obra';
+  category?: ExpenseCategory;
+  kind: 'adicional' | 'deductiva';
+  date: string;
+  concept: string;
+  amount: number;
+  notes?: string;
+  isActive?: boolean;
+  timestamp: number;
+}
+
+export interface AddCODProjectAdjustmentInput {
+  projectId: string;
+  scope: 'venta_cliente' | 'costo_obra';
+  category?: ExpenseCategory;
+  kind: 'adicional' | 'deductiva';
+  date: string;
+  concept: string;
+  amount: number;
+  notes?: string;
+}
+
+export interface CODContractAdjustment {
+  id: string;
+  contractId: string;
+  projectId: string;
+  contractorId: string;
+  kind: 'adicional' | 'deductiva';
+  date: string;
+  concept: string;
+  amount: number;
+  notes?: string;
+  isActive?: boolean;
+  timestamp: number;
+}
+
+export interface AddCODContractAdjustmentInput {
+  contractId: string;
+  kind: 'adicional' | 'deductiva';
+  date: string;
+  concept: string;
+  amount: number;
+  notes?: string;
+}
+
 export interface CODExpense {
   id: string;
   movNumber: number;
+  trackingFolio?: string;
   concept: string;
   date: string;
   projectId?: string;
@@ -287,6 +344,7 @@ export interface CDONotification {
   message: string;
   expenseId?: string;
   loanId?: string;
+  trackingFolio?: string;
   amount?: number;
   accountName?: string;
   companyName?: string;
@@ -462,6 +520,8 @@ interface CODContextType {
   clients: CODClient[];
   contractors: CODContractor[];
   projectContracts: CODProjectContract[];
+  projectAdjustments: CODProjectAdjustment[];
+  contractAdjustments: CODContractAdjustment[];
   bankTransfers: CODBankTransfer[];
   costCenters: CODCostCenter[];
   accounts: CODAccountComputed[];
@@ -541,11 +601,18 @@ interface CODContextType {
     companyId?: string,
     clientId?: string,
     contractValue?: number,
-    estimatedCostBudget?: number
+    estimatedCostBudget?: number,
+    categoryBudgets?: Partial<Record<ExpenseCategory, number>>
   ) => CODCostCenter;
   updateCostCenter: (id: string, data: Partial<Omit<CODCostCenter, 'id'>>) => void;
   toggleCostCenterActive: (id: string) => void;
   deleteCostCenter: (id: string) => void;
+
+  // Project Budget Adjustments (Adicionales / Deductivas de Obra) CRUD
+  addProjectAdjustment: (input: AddCODProjectAdjustmentInput) => CODProjectAdjustment;
+  updateProjectAdjustment: (id: string, data: Partial<Omit<CODProjectAdjustment, 'id'>>) => void;
+  toggleProjectAdjustmentActive: (id: string) => void;
+  deleteProjectAdjustment: (id: string) => void;
 
   // Accounts (Banks & Cash) CRUD
   addAccount: (input: AddCODAccountInput) => CODAccount;
@@ -578,6 +645,12 @@ interface CODContextType {
   toggleProjectContractRetentionReleased: (id: string) => void;
   deleteProjectContract: (id: string) => void;
 
+  // Contractor Contract Adjustments (Adicionales / Deductivas de Contrato) CRUD
+  addContractAdjustment: (input: AddCODContractAdjustmentInput) => CODContractAdjustment | null;
+  updateContractAdjustment: (id: string, data: Partial<Omit<CODContractAdjustment, 'id'>>) => void;
+  toggleContractAdjustmentActive: (id: string) => void;
+  deleteContractAdjustment: (id: string) => void;
+
   // Client Data Reset / Start from Zero (Supabase + Browser Cache)
   clearMovementsToZero: () => Promise<{ ok: true } | { ok: false; error: string }>;
   clearAllToZero: () => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -593,6 +666,8 @@ const STORAGE_KEYS = {
   clients: 'pc_cdo_v3_clients',
   contractors: 'pc_cdo_v3_contractors',
   projectContracts: 'pc_cdo_v3_project_contracts',
+  projectAdjustments: 'pc_cdo_v3_project_adjustments',
+  contractAdjustments: 'pc_cdo_v3_contract_adjustments',
   bankTransfers: 'pc_cdo_v3_bank_transfers',
   costCenters: 'pc_cdo_v3_obras',
   accounts: 'pc_cdo_v3_accounts',
@@ -678,6 +753,151 @@ const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 const makeId = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+function extractYearMonthParts(dateStr?: string): { yy: string; mm: string; ymKey: string } {
+  const clean = (dateStr || '').trim();
+  const match = clean.match(/^(\d{4})-(\d{2})/);
+  if (match) {
+    return { yy: match[1].slice(2), mm: match[2], ymKey: `${match[1]}-${match[2]}` };
+  }
+  const now = new Date();
+  const y = String(now.getFullYear());
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return { yy: y.slice(2), mm: m, ymKey: `${y}-${m}` };
+}
+
+/**
+ * Generates an alphanumeric tracking folio that resets automatically every month.
+ * Format: E{YY}{MM}-{NNN} for Egresos (e.g. E2612-001) or I{YY}{MM}-{NNN} for Ingresos (e.g. I2612-001).
+ * 9 characters total so it fits inside Mexican bank SPEI concepts and references cleanly.
+ */
+export function generateMonthlyTrackingFolio(
+  prefix: 'I' | 'E',
+  dateStr: string,
+  existingItems: Array<{ date: string; trackingFolio?: string; movNumber: number }>
+): string {
+  const { yy, mm, ymKey } = extractYearMonthParts(dateStr);
+  const tokenPrefix = `${prefix}${yy}${mm}-`;
+  let maxSeq = 0;
+
+  existingItems.forEach((item) => {
+    const tf = (item.trackingFolio || '').trim().toUpperCase();
+    if (tf.startsWith(tokenPrefix)) {
+      const seq = Number.parseInt(tf.slice(tokenPrefix.length), 10);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+      return;
+    }
+    const itemYm = extractYearMonthParts(item.date).ymKey;
+    if (itemYm === ymKey && !tf) {
+      maxSeq += 1;
+    }
+  });
+
+  return `${tokenPrefix}${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+export function getDisplayTrackingFolio(
+  prefix: 'I' | 'E',
+  item: { date?: string; trackingFolio?: string; movNumber: number }
+): string {
+  if (item.trackingFolio && item.trackingFolio.trim()) {
+    return item.trackingFolio.trim().toUpperCase();
+  }
+  const { yy, mm } = extractYearMonthParts(item.date);
+  return `${prefix}${yy}${mm}-${String(Math.max(1, item.movNumber || 1)).padStart(3, '0')}`;
+}
+
+export function sanitizeCategoryBudgets(
+  input?: Partial<Record<ExpenseCategory, number>>
+): Partial<Record<ExpenseCategory, number>> {
+  if (!input) return {};
+  const clean: Partial<Record<ExpenseCategory, number>> = {};
+  Object.entries(input).forEach(([k, v]) => {
+    const num = Number(v);
+    if (Number.isFinite(num) && num > 0) {
+      clean[k as ExpenseCategory] = round2(num);
+    }
+  });
+  return clean;
+}
+
+export function computeContractEffectiveSummary(
+  contract: CODProjectContract,
+  contractAdjustments: CODContractAdjustment[]
+) {
+  const adjs = contractAdjustments.filter(
+    (a) => a.contractId === contract.id && a.isActive !== false
+  );
+  const adicionales = round2(
+    adjs.filter((a) => a.kind === 'adicional').reduce((s, a) => s + a.amount, 0)
+  );
+  const deductivas = round2(
+    adjs.filter((a) => a.kind === 'deductiva').reduce((s, a) => s + a.amount, 0)
+  );
+  const netAdjustments = round2(adicionales - deductivas);
+  const effectiveAmount = round2(Math.max(0, contract.contractedAmount + netAdjustments));
+  return {
+    baseAmount: contract.contractedAmount,
+    adicionales,
+    deductivas,
+    netAdjustments,
+    effectiveAmount,
+    adjustmentsCount: adjs.length,
+  };
+}
+
+export function computeProjectEffectiveSummary(
+  project: CODCostCenter,
+  projectAdjustments: CODProjectAdjustment[]
+) {
+  const activeAdjs = projectAdjustments.filter(
+    (a) => a.projectId === project.id && a.isActive !== false
+  );
+  const ventaAdic = round2(
+    activeAdjs
+      .filter((a) => a.scope === 'venta_cliente' && a.kind === 'adicional')
+      .reduce((s, a) => s + a.amount, 0)
+  );
+  const ventaDed = round2(
+    activeAdjs
+      .filter((a) => a.scope === 'venta_cliente' && a.kind === 'deductiva')
+      .reduce((s, a) => s + a.amount, 0)
+  );
+  const costoAdic = round2(
+    activeAdjs
+      .filter((a) => a.scope === 'costo_obra' && a.kind === 'adicional')
+      .reduce((s, a) => s + a.amount, 0)
+  );
+  const costoDed = round2(
+    activeAdjs
+      .filter((a) => a.scope === 'costo_obra' && a.kind === 'deductiva')
+      .reduce((s, a) => s + a.amount, 0)
+  );
+  const baseContractValue = project.contractValue || 0;
+  const effectiveContractValue = round2(Math.max(0, baseContractValue + ventaAdic - ventaDed));
+
+  const sumCategoryBudgets = round2(
+    Object.values(project.categoryBudgets || {}).reduce((s, v) => s + (Number(v) || 0), 0)
+  );
+  const baseCostBudget =
+    (project.estimatedCostBudget || 0) > 0 ? project.estimatedCostBudget || 0 : sumCategoryBudgets;
+  const effectiveCostBudget = round2(Math.max(0, baseCostBudget + costoAdic - costoDed));
+
+  return {
+    baseContractValue,
+    ventaAdic,
+    ventaDed,
+    ventaNet: round2(ventaAdic - ventaDed),
+    effectiveContractValue,
+    baseCostBudget,
+    costoAdic,
+    costoDed,
+    costoNet: round2(costoAdic - costoDed),
+    effectiveCostBudget,
+    sumCategoryBudgets,
+    adjustmentsCount: activeAdjs.length,
+  };
+}
 
 const computeTaxBreakdown = (
   subtotalInput: number,
@@ -802,6 +1022,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [rawProjectContracts, setRawProjectContracts] = useState<CODProjectContract[]>(() =>
     loadCODStored(STORAGE_KEYS.projectContracts, [])
   );
+  const [rawProjectAdjustments, setRawProjectAdjustments] = useState<CODProjectAdjustment[]>(() =>
+    loadCODStored(STORAGE_KEYS.projectAdjustments, [])
+  );
+  const [rawContractAdjustments, setRawContractAdjustments] = useState<CODContractAdjustment[]>(() =>
+    loadCODStored(STORAGE_KEYS.contractAdjustments, [])
+  );
   const [rawBankTransfers, setRawBankTransfers] = useState<CODBankTransfer[]>(() =>
     loadCODStored(STORAGE_KEYS.bankTransfers, [])
   );
@@ -881,6 +1107,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (remote.contractsLoaded) {
       setRawProjectContracts(remote.projectContracts);
     }
+    if (remote.projectAdjustmentsLoaded) {
+      setRawProjectAdjustments(remote.projectAdjustments);
+    }
+    if (remote.contractAdjustmentsLoaded) {
+      setRawContractAdjustments(remote.contractAdjustments);
+    }
     if (remote.transfersLoaded) {
       setRawBankTransfers(remote.bankTransfers);
     }
@@ -901,11 +1133,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const remote = await fetchAllCDOFromSupabase();
         if (!remote) {
           if (!silent) {
+            const errDetail = getLastSupabaseSyncError();
             setLastSync({
               id: makeId('sync-err'),
               kind: 'catalogo',
               title: 'No se pudo sincronizar con Supabase',
-              detail: 'Verifica tu conexión a internet e intenta de nuevo.',
+              detail:
+                errDetail || 'Verifica tu conexión a internet o los permisos GRANT en Supabase e intenta de nuevo.',
               isError: true,
               timestamp: Date.now(),
             });
@@ -1070,6 +1304,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.projectContracts, JSON.stringify(rawProjectContracts));
   }, [rawProjectContracts]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.projectAdjustments, JSON.stringify(rawProjectAdjustments));
+  }, [rawProjectAdjustments]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.contractAdjustments, JSON.stringify(rawContractAdjustments));
+  }, [rawContractAdjustments]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.bankTransfers, JSON.stringify(rawBankTransfers));
@@ -1417,6 +1659,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [rawProjectContracts, costCenters, contractors]);
 
+  const projectAdjustments = useMemo<CODProjectAdjustment[]>(() => {
+    return rawProjectAdjustments.map((adj) => {
+      const proj = costCenters.find((p) => p.id === adj.projectId);
+      return {
+        ...adj,
+        projectName: proj?.name || adj.projectName,
+      };
+    });
+  }, [rawProjectAdjustments, costCenters]);
+
+  const contractAdjustments = useMemo<CODContractAdjustment[]>(() => {
+    return rawContractAdjustments;
+  }, [rawContractAdjustments]);
+
   const loansCredits = useMemo<CDOLoanCredit[]>(() => {
     return rawLoans.map((loan) => {
       const comp = companies.find((c) => c.id === loan.companyId);
@@ -1563,10 +1819,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     const nextMov =
       rawIncomes.length > 0 ? Math.max(...rawIncomes.map((i) => i.movNumber)) + 1 : 1;
+    const trackingFolio = generateMonthlyTrackingFolio('I', input.date, rawIncomes);
 
     const record: CODIncome = {
       id: makeId('inc'),
       movNumber: nextMov,
+      trackingFolio,
       concept: input.concept.trim(),
       date: input.date,
       companyId: company?.id || input.companyId,
@@ -1602,10 +1860,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLastSync({
       id: makeId('sync'),
       kind: 'ingreso',
-      title: `Ingreso #${nextMov} registrado y sincronizado`,
+      title: `Ingreso ${trackingFolio} registrado y sincronizado`,
       detail: `+$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
         iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
-      } en ${record.accountName} (${record.companyName})`,
+      } en ${record.accountName} (${record.companyName}) · Folio banco: ${trackingFolio}`,
       timestamp: Date.now(),
     });
 
@@ -1749,6 +2007,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     const nextMov =
       rawExpenses.length > 0 ? Math.max(...rawExpenses.map((e) => e.movNumber)) + 1 : 1;
+    const trackingFolio = generateMonthlyTrackingFolio('E', input.date, rawExpenses);
 
     const now = Date.now();
     const isAdmin = currentUser?.role === 'admin';
@@ -1783,7 +2042,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         remainingAmount: total,
         sourceExpenseId: expenseId,
         status: isAdmin ? 'activo' : 'pendiente_autorizacion',
-        notes: `Sincronizado desde Egreso #${nextMov}`,
+        notes: `Sincronizado desde Egreso ${trackingFolio}`,
         requestedByUserId: currentUser?.id,
         requestedByName: currentUser?.fullName,
         isActive: true,
@@ -1818,6 +2077,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const record: CODExpense = {
       id: expenseId,
       movNumber: nextMov,
+      trackingFolio,
       concept: input.concept.trim(),
       date: input.date,
       projectId: project?.id || '',
@@ -1880,7 +2140,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'solicitud_prestamo'
             : 'solicitud_egreso',
         targetRole: 'admin',
-        title: `Solicitud de Autorización · ${kindLabel} ($${total.toLocaleString('es-MX', {
+        title: `Solicitud ${trackingFolio} · ${kindLabel} ($${total.toLocaleString('es-MX', {
           minimumFractionDigits: 2,
         })})`,
         message: `${currentUser?.fullName || 'Administración'} solicita retirar $${total.toLocaleString(
@@ -1888,9 +2148,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           { minimumFractionDigits: 2 }
         )} de la cuenta ${record.accountName} (${record.companyName}) · Proyecto: ${
           record.projectName
-        }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}. Concepto: ${record.concept}`,
+        }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}. Concepto: ${record.concept} · Folio seguimiento banco: ${trackingFolio}`,
         expenseId: record.id,
         loanId: linkedLoanId,
+        trackingFolio,
         amount: total,
         accountName: record.accountName,
         companyName: record.companyName,
@@ -1909,10 +2170,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLastSync({
         id: makeId('sync'),
         kind: 'notificacion',
-        title: `Solicitud #${nextMov} enviada al Admin`,
+        title: `Solicitud ${trackingFolio} enviada al Admin`,
         detail: `Pendiente de autorizar salida de $${total.toLocaleString('es-MX', {
           minimumFractionDigits: 2,
-        })} en ${record.accountName}`,
+        })} en ${record.accountName} · Folio banco: ${trackingFolio}`,
         timestamp: now,
       });
     } else {
@@ -1921,13 +2182,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         kind: expenseKind === 'prestamo' || expenseKind === 'credito_bancario' ? 'prestamo' : 'egreso',
         title:
           expenseKind === 'prestamo'
-            ? `Egreso #${nextMov} y Préstamo sincronizados`
+            ? `Egreso ${trackingFolio} y Préstamo sincronizados`
             : expenseKind === 'credito_bancario'
-            ? `Egreso #${nextMov} y Crédito Bancario sincronizados`
-            : `Egreso #${nextMov} (${input.capturedVia}) sincronizado`,
+            ? `Egreso ${trackingFolio} y Crédito Bancario sincronizados`
+            : `Egreso ${trackingFolio} (${input.capturedVia}) sincronizado`,
         detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
           iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
-        } de ${record.accountName} · ${record.projectName} (${record.companyName})`,
+        } de ${record.accountName} · ${record.projectName} · Folio banco: ${trackingFolio}`,
         timestamp: now,
       });
     }
@@ -1993,17 +2254,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return n;
     });
 
+    const expFolio = getDisplayTrackingFolio('E', target);
     const replyNotif: CDONotification = {
       id: `notif-res-${now}`,
       type: 'egreso_autorizado',
       targetRole: 'administracion',
-      title: `Egreso #${target.movNumber} Autorizado`,
+      title: `Egreso ${expFolio} Autorizado`,
       message: `${currentUser.fullName} autorizó la salida de $${target.total.toLocaleString(
         'es-MX',
         { minimumFractionDigits: 2 }
-      )} de ${target.accountName} (${target.concept}). Aplicado a bancos y módulos.`,
+      )} de ${target.accountName} (${target.concept}) · Folio banco: ${expFolio}. Aplicado a bancos y módulos.`,
       expenseId: target.id,
       loanId: target.linkedLoanId,
+      trackingFolio: expFolio,
       amount: target.total,
       accountName: target.accountName,
       companyName: target.companyName,
@@ -2083,17 +2346,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return n;
     });
 
+    const expFolio = getDisplayTrackingFolio('E', target);
     const replyNotif: CDONotification = {
       id: `notif-rej-${now}`,
       type: 'egreso_rechazado',
       targetRole: 'administracion',
-      title: `Egreso #${target.movNumber} Rechazado`,
-      message: `${currentUser.fullName} rechazó el movimiento de $${target.total.toLocaleString(
+      title: `Egreso ${expFolio} Rechazado`,
+      message: `${currentUser.fullName} rechazó el movimiento ${expFolio} de $${target.total.toLocaleString(
         'es-MX',
         { minimumFractionDigits: 2 }
       )} en ${target.accountName}. Motivo: ${cleanReason}`,
       expenseId: target.id,
       loanId: target.linkedLoanId,
+      trackingFolio: expFolio,
       amount: target.total,
       accountName: target.accountName,
       companyName: target.companyName,
@@ -2298,6 +2563,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (isResubmitting) {
+      const resFolio = getDisplayTrackingFolio('E', updated);
       const notif: CDONotification = {
         id: makeId('notif'),
         type:
@@ -2305,15 +2571,16 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'solicitud_prestamo'
             : 'solicitud_egreso',
         targetRole: 'admin',
-        title: `Solicitud Corregida y Reenviada · Egreso #${updated.movNumber} ($${total.toLocaleString('es-MX', {
+        title: `Solicitud Corregida ${resFolio} ($${total.toLocaleString('es-MX', {
           minimumFractionDigits: 2,
         })})`,
-        message: `${currentUser?.fullName || 'Administración'} corrigió y reenvió la solicitud de $${total.toLocaleString(
+        message: `${currentUser?.fullName || 'Administración'} corrigió y reenvió la solicitud ${resFolio} de $${total.toLocaleString(
           'es-MX',
           { minimumFractionDigits: 2 }
         )} en ${updated.accountName} (${updated.companyName}) · Obra: ${updated.projectName}. Concepto: ${updated.concept}`,
         expenseId: updated.id,
         loanId: updated.linkedLoanId,
+        trackingFolio: resFolio,
         amount: total,
         accountName: updated.accountName,
         companyName: updated.companyName,
@@ -2332,7 +2599,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLastSync({
         id: makeId('sync'),
         kind: 'notificacion',
-        title: `Egreso #${updated.movNumber} corregido y reenviado al Admin`,
+        title: `Egreso ${resFolio} corregido y reenviado al Admin`,
         detail: `Nueva solicitud enviada por $${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
           iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
         } en ${updated.accountName}`,
@@ -3223,7 +3490,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     companyId?: string,
     clientId?: string,
     contractValue?: number,
-    estimatedCostBudget?: number
+    estimatedCostBudget?: number,
+    categoryBudgets?: Partial<Record<ExpenseCategory, number>>
   ): CODCostCenter => {
     const cli = clientId ? clients.find((c) => c.id === clientId) : undefined;
     const cleanCompanyId = companyId?.trim() || undefined;
@@ -3231,10 +3499,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       contractValue !== undefined && Number.isFinite(contractValue)
         ? round2(Math.max(0, contractValue))
         : 0;
+    const cleanCatBudgets = sanitizeCategoryBudgets(categoryBudgets);
+    const catSum = round2(Object.values(cleanCatBudgets).reduce((s, v) => s + (v || 0), 0));
     const safeCostBudget =
-      estimatedCostBudget !== undefined && Number.isFinite(estimatedCostBudget)
+      estimatedCostBudget !== undefined && Number.isFinite(estimatedCostBudget) && estimatedCostBudget > 0
         ? round2(Math.max(0, estimatedCostBudget))
-        : 0;
+        : catSum;
     const newObra: CODCostCenter = {
       id: makeId('obra'),
       name: name.trim(),
@@ -3243,6 +3513,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clientName: cli?.name,
       contractValue: safeContractVal,
       estimatedCostBudget: safeCostBudget,
+      categoryBudgets: cleanCatBudgets,
       isActive: true,
     };
     setRawCostCenters((prev) => {
@@ -3274,6 +3545,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       data.clientId !== undefined
         ? clients.find((c) => c.id === data.clientId)
         : undefined;
+    const nextCategoryBudgets =
+      data.categoryBudgets !== undefined
+        ? sanitizeCategoryBudgets(data.categoryBudgets)
+        : existing.categoryBudgets || {};
     const updated: CODCostCenter = {
       ...existing,
       ...data,
@@ -3288,6 +3563,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         data.estimatedCostBudget !== undefined
           ? round2(Math.max(0, data.estimatedCostBudget))
           : existing.estimatedCostBudget,
+      categoryBudgets: nextCategoryBudgets,
     };
     setRawCostCenters((prev) => {
       const next = prev.map((o) => (o.id === id ? updated : o));
@@ -3322,10 +3598,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.costCenters, next);
       return next;
     });
-    // Mirror Supabase ON DELETE CASCADE locally so no orphan contractor agreements remain in state/cache
+    // Mirror Supabase ON DELETE CASCADE locally
     setRawProjectContracts((prev) => {
       const next = prev.filter((pc) => pc.projectId !== id);
       writeCacheSync(STORAGE_KEYS.projectContracts, next);
+      return next;
+    });
+    setRawProjectAdjustments((prev) => {
+      const next = prev.filter((a) => a.projectId !== id);
+      writeCacheSync(STORAGE_KEYS.projectAdjustments, next);
+      return next;
+    });
+    setRawContractAdjustments((prev) => {
+      const next = prev.filter((a) => a.projectId !== id);
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
       return next;
     });
     persistToSupabase(dbDeleteProject(id), 'Error al eliminar proyecto en Supabase');
@@ -3335,6 +3621,119 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         kind: 'catalogo',
         title: `Proyecto "${existing.name}" eliminado de Supabase`,
         detail: 'Borrado sincronizado con la base de datos y caché local',
+        timestamp: Date.now(),
+      });
+    }
+  };
+
+  // PROJECT ADJUSTMENTS (ADICIONALES / DEDUCTIVAS DE OBRA) CRUD
+  const addProjectAdjustment = (input: AddCODProjectAdjustmentInput): CODProjectAdjustment => {
+    const proj = costCenters.find((p) => p.id === input.projectId);
+    const now = Date.now();
+    const record: CODProjectAdjustment = {
+      id: makeId('padj'),
+      projectId: input.projectId,
+      projectName: proj?.name,
+      scope: input.scope,
+      category: input.scope === 'costo_obra' ? input.category || undefined : undefined,
+      kind: input.kind,
+      date: input.date,
+      concept: input.concept.trim(),
+      amount: round2(Math.max(0, input.amount)),
+      notes: input.notes?.trim() || undefined,
+      isActive: true,
+      timestamp: now,
+    };
+    setRawProjectAdjustments((prev) => {
+      const next = [record, ...prev];
+      writeCacheSync(STORAGE_KEYS.projectAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertProjectAdjustment(record),
+      'Error al guardar adicional/deductiva de obra en Supabase',
+      () => {
+        setRawProjectAdjustments((prev) => {
+          const next = prev.filter((a) => a.id !== record.id);
+          writeCacheSync(STORAGE_KEYS.projectAdjustments, next);
+          return next;
+        });
+      }
+    );
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'catalogo',
+      title: `${record.kind === 'adicional' ? 'Adicional (+)' : 'Deductiva (-)'} registrado en ${proj?.name || 'obra'}`,
+      detail: `${record.concept} · ${record.kind === 'adicional' ? '+' : '-'}$${record.amount.toLocaleString('es-MX', {
+        minimumFractionDigits: 2,
+      })}`,
+      timestamp: now,
+    });
+    return record;
+  };
+
+  const updateProjectAdjustment = (id: string, data: Partial<Omit<CODProjectAdjustment, 'id'>>) => {
+    const existing = rawProjectAdjustments.find((a) => a.id === id);
+    if (!existing) return;
+    const nextScope = data.scope ?? existing.scope;
+    const updated: CODProjectAdjustment = {
+      ...existing,
+      ...data,
+      scope: nextScope,
+      category:
+        nextScope === 'costo_obra'
+          ? data.category !== undefined
+            ? data.category || undefined
+            : existing.category
+          : undefined,
+      concept: data.concept !== undefined ? data.concept.trim() : existing.concept,
+      amount:
+        data.amount !== undefined ? round2(Math.max(0, data.amount)) : existing.amount,
+      notes: data.notes !== undefined ? data.notes.trim() || undefined : existing.notes,
+    };
+    setRawProjectAdjustments((prev) => {
+      const next = prev.map((a) => (a.id === id ? updated : a));
+      writeCacheSync(STORAGE_KEYS.projectAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertProjectAdjustment(updated),
+      'Error al actualizar adicional/deductiva de obra en Supabase'
+    );
+  };
+
+  const toggleProjectAdjustmentActive = (id: string) => {
+    const existing = rawProjectAdjustments.find((a) => a.id === id);
+    if (!existing) return;
+    const updated: CODProjectAdjustment = { ...existing, isActive: existing.isActive === false };
+    setRawProjectAdjustments((prev) => {
+      const next = prev.map((a) => (a.id === id ? updated : a));
+      writeCacheSync(STORAGE_KEYS.projectAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertProjectAdjustment(updated),
+      'Error al cambiar estado del ajuste de obra en Supabase'
+    );
+  };
+
+  const deleteProjectAdjustment = (id: string) => {
+    const existing = rawProjectAdjustments.find((a) => a.id === id);
+    setRawProjectAdjustments((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      writeCacheSync(STORAGE_KEYS.projectAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbDeleteProjectAdjustment(id),
+      'Error al eliminar adicional/deductiva de obra en Supabase'
+    );
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'catalogo',
+        title: 'Ajuste de presupuesto eliminado',
+        detail: `"${existing.concept}" borrado de Supabase`,
         timestamp: Date.now(),
       });
     }
@@ -3692,6 +4091,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.projectContracts, next);
       return next;
     });
+    setRawContractAdjustments((prev) => {
+      const next = prev.filter((a) => a.contractorId !== id);
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+      return next;
+    });
     persistToSupabase(dbDeleteContractor(id), 'Error al eliminar contratista en Supabase');
     if (existing) {
       setLastSync({
@@ -3841,6 +4245,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.projectContracts, next);
       return next;
     });
+    setRawContractAdjustments((prev) => {
+      const next = prev.filter((a) => a.contractId !== id);
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+      return next;
+    });
     persistToSupabase(
       dbDeleteProjectContract(id),
       'Error al eliminar contrato de obra en Supabase'
@@ -3851,6 +4260,116 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         kind: 'catalogo',
         title: `Contrato con "${existing.contractorName}" eliminado`,
         detail: 'Borrado sincronizado con Supabase y caché local',
+        timestamp: Date.now(),
+      });
+    }
+  };
+
+  // CONTRACT ADJUSTMENTS (ADICIONALES / DEDUCTIVAS A CONTRATOS DE CONTRATISTAS) CRUD
+  const addContractAdjustment = (
+    input: AddCODContractAdjustmentInput
+  ): CODContractAdjustment | null => {
+    const contract = rawProjectContracts.find((c) => c.id === input.contractId);
+    if (!contract) return null;
+    const now = Date.now();
+    const record: CODContractAdjustment = {
+      id: makeId('cadj'),
+      contractId: contract.id,
+      projectId: contract.projectId,
+      contractorId: contract.contractorId,
+      kind: input.kind,
+      date: input.date,
+      concept: input.concept.trim(),
+      amount: round2(Math.max(0, input.amount)),
+      notes: input.notes?.trim() || undefined,
+      isActive: true,
+      timestamp: now,
+    };
+    setRawContractAdjustments((prev) => {
+      const next = [record, ...prev];
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertContractAdjustment(record),
+      'Error al guardar adicional/deductiva de contrato en Supabase',
+      () => {
+        setRawContractAdjustments((prev) => {
+          const next = prev.filter((a) => a.id !== record.id);
+          writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+          return next;
+        });
+      }
+    );
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'catalogo',
+      title: `${record.kind === 'adicional' ? 'Adicional (+)' : 'Deductiva (-)'} aplicado a ${contract.contractorName}`,
+      detail: `${record.concept} · ${record.kind === 'adicional' ? '+' : '-'}$${record.amount.toLocaleString('es-MX', {
+        minimumFractionDigits: 2,
+      })}`,
+      timestamp: now,
+    });
+    return record;
+  };
+
+  const updateContractAdjustment = (
+    id: string,
+    data: Partial<Omit<CODContractAdjustment, 'id'>>
+  ) => {
+    const existing = rawContractAdjustments.find((a) => a.id === id);
+    if (!existing) return;
+    const updated: CODContractAdjustment = {
+      ...existing,
+      ...data,
+      concept: data.concept !== undefined ? data.concept.trim() : existing.concept,
+      amount:
+        data.amount !== undefined ? round2(Math.max(0, data.amount)) : existing.amount,
+      notes: data.notes !== undefined ? data.notes.trim() || undefined : existing.notes,
+    };
+    setRawContractAdjustments((prev) => {
+      const next = prev.map((a) => (a.id === id ? updated : a));
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertContractAdjustment(updated),
+      'Error al actualizar adicional/deductiva de contrato en Supabase'
+    );
+  };
+
+  const toggleContractAdjustmentActive = (id: string) => {
+    const existing = rawContractAdjustments.find((a) => a.id === id);
+    if (!existing) return;
+    const updated: CODContractAdjustment = { ...existing, isActive: existing.isActive === false };
+    setRawContractAdjustments((prev) => {
+      const next = prev.map((a) => (a.id === id ? updated : a));
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbUpsertContractAdjustment(updated),
+      'Error al cambiar estado del ajuste de contrato en Supabase'
+    );
+  };
+
+  const deleteContractAdjustment = (id: string) => {
+    const existing = rawContractAdjustments.find((a) => a.id === id);
+    setRawContractAdjustments((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, next);
+      return next;
+    });
+    persistToSupabase(
+      dbDeleteContractAdjustment(id),
+      'Error al eliminar adicional/deductiva de contrato en Supabase'
+    );
+    if (existing) {
+      setLastSync({
+        id: makeId('sync'),
+        kind: 'catalogo',
+        title: 'Ajuste de contrato eliminado',
+        detail: `"${existing.concept}" borrado de Supabase`,
         timestamp: Date.now(),
       });
     }
@@ -3867,6 +4386,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRawExpenses([]);
       setRawLoans([]);
       setRawProjectContracts([]);
+      setRawProjectAdjustments([]);
+      setRawContractAdjustments([]);
       setRawBankTransfers([]);
       setNotifications([]);
       setBaseAccounts((prev) => {
@@ -3878,6 +4399,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.expenses, []);
       writeCacheSync(STORAGE_KEYS.loans, []);
       writeCacheSync(STORAGE_KEYS.projectContracts, []);
+      writeCacheSync(STORAGE_KEYS.projectAdjustments, []);
+      writeCacheSync(STORAGE_KEYS.contractAdjustments, []);
       writeCacheSync(STORAGE_KEYS.bankTransfers, []);
       writeCacheSync(STORAGE_KEYS.notifications, []);
       setLastSync({
@@ -3912,6 +4435,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setClients([]);
       setContractors([]);
       setRawProjectContracts([]);
+      setRawProjectAdjustments([]);
+      setRawContractAdjustments([]);
       setRawBankTransfers([]);
       setRawCostCenters([]);
       setBaseAccounts([]);
@@ -3927,6 +4452,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           STORAGE_KEYS.clients,
           STORAGE_KEYS.contractors,
           STORAGE_KEYS.projectContracts,
+          STORAGE_KEYS.projectAdjustments,
+          STORAGE_KEYS.contractAdjustments,
           STORAGE_KEYS.bankTransfers,
           STORAGE_KEYS.costCenters,
           STORAGE_KEYS.accounts,
@@ -3977,6 +4504,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clients,
         contractors,
         projectContracts,
+        projectAdjustments,
+        contractAdjustments,
         bankTransfers,
         costCenters,
         accounts,
@@ -4037,6 +4566,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateCostCenter,
         toggleCostCenterActive,
         deleteCostCenter,
+        addProjectAdjustment,
+        updateProjectAdjustment,
+        toggleProjectAdjustmentActive,
+        deleteProjectAdjustment,
         addAccount,
         updateAccount,
         updateAccountInitialBalance,
@@ -4058,6 +4591,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleProjectContractActive,
         toggleProjectContractRetentionReleased,
         deleteProjectContract,
+        addContractAdjustment,
+        updateContractAdjustment,
+        toggleContractAdjustmentActive,
+        deleteContractAdjustment,
         clearMovementsToZero,
         clearAllToZero,
       }}

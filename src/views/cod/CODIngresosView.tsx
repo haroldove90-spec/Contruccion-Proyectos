@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useCOD, CODIncome } from '../../context/CODContext';
+import { useCOD, CODIncome, getDisplayTrackingFolio } from '../../context/CODContext';
 import {
   AdvancedFilterBar,
   AdvancedFilterState,
@@ -32,6 +32,8 @@ import {
   Lock,
   ArrowLeft,
   Paperclip,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -86,6 +88,8 @@ export const CODIngresosView: React.FC = () => {
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [lastCreatedFolio, setLastCreatedFolio] = useState<string | null>(null);
+  const [copiedFolio, setCopiedFolio] = useState<string | null>(null);
   const [viewingIncome, setViewingIncome] = useState<CODIncome | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<{
     url: string;
@@ -93,6 +97,18 @@ export const CODIngresosView: React.FC = () => {
     title: string;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CODIncome | null>(null);
+
+  const handleCopyFolio = (folio: string) => {
+    try {
+      void navigator.clipboard?.writeText(folio);
+    } catch {
+      // ignore
+    }
+    setCopiedFolio(folio);
+    window.setTimeout(() => {
+      setCopiedFolio((prev) => (prev === folio ? null : prev));
+    }, 2000);
+  };
 
   const returnProject = useMemo(
     () => (returnToProjectId ? costCenters.find((p) => p.id === returnToProjectId) || null : null),
@@ -297,12 +313,15 @@ export const CODIngresosView: React.FC = () => {
     const taxTag = isExempt ? 'Sin IVA (0%)' : 'c/IVA';
     if (editingId) {
       updateIncome(editingId, payload);
+      setLastCreatedFolio(null);
       setFeedback(`Ingreso actualizado con recálculo automático: Total $${fmt(calculatedTotal)} (${taxTag}).`);
       resetForm();
     } else {
       const created = addIncome(payload);
+      const folio = getDisplayTrackingFolio('I', created);
+      setLastCreatedFolio(folio);
       setFeedback(
-        `Movimiento #${created.movNumber} guardado: +$${fmt(created.total)} (${taxTag}) depositado en ${created.accountName} (${created.companyName}).`
+        `Ingreso ${folio} guardado: +$${fmt(created.total)} (${taxTag}) depositado en ${created.accountName} (${created.companyName}).`
       );
       resetForm();
     }
@@ -316,7 +335,9 @@ export const CODIngresosView: React.FC = () => {
       const isAct = item.isActive !== false;
       if (activeFilter === 'active' && !isAct) return false;
       if (activeFilter === 'inactive' && isAct) return false;
+      const trackFolio = getDisplayTrackingFolio('I', item);
       const searchableText = [
+        trackFolio,
         `#${item.movNumber}`,
         String(item.movNumber),
         item.invoiceFolio || '',
@@ -367,7 +388,7 @@ export const CODIngresosView: React.FC = () => {
       { label: 'Total c/IVA', value: `$${fmt(totals.total)}` },
     ],
     columns: [
-      { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
+      { header: 'Folio Seg.', key: 'trackingFolio', align: 'center' as const, width: 14 },
       { header: 'Folio / Factura', key: 'invoiceFolio', width: 16 },
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Concepto', key: 'concept', width: 28 },
@@ -381,7 +402,7 @@ export const CODIngresosView: React.FC = () => {
       { header: 'Estado', key: 'estado', align: 'center' as const, width: 12 },
     ],
     rows: filteredIncomes.map((r) => ({
-      movNumber: r.movNumber,
+      trackingFolio: getDisplayTrackingFolio('I', r),
       invoiceFolio: r.invoiceFolio || '—',
       date: r.date,
       concept: r.concept,
@@ -395,7 +416,7 @@ export const CODIngresosView: React.FC = () => {
       estado: r.isActive === false ? 'Inactivo' : 'Activo',
     })),
     summaryRow: {
-      movNumber: '',
+      trackingFolio: '',
       concept: `TOTALES ACTIVOS (${totals.activeCount})`,
       subtotal: totals.subtotal,
       iva: totals.iva,
@@ -795,6 +816,26 @@ export const CODIngresosView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>{feedback}</span>
+              {lastCreatedFolio && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyFolio(lastCreatedFolio)}
+                  title="Copia este folio para ponerlo en la referencia o concepto de tu banco"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 font-mono text-[11px] font-black rounded-lg cursor-pointer"
+                >
+                  {copiedFolio === lastCreatedFolio ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>¡Copiado {lastCreatedFolio}!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar Folio Banco: {lastCreatedFolio}</span>
+                    </>
+                  )}
+                </button>
+              )}
               {returnProject && (
                 <button
                   type="button"
@@ -882,7 +923,7 @@ export const CODIngresosView: React.FC = () => {
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-[#0B2545] text-white">
-                <th className="py-3 px-3 text-center font-bold w-16">No. Mov</th>
+                <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto / Cliente / Proyecto</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[150px]">S.A. Facturadora</th>
@@ -896,6 +937,7 @@ export const CODIngresosView: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {filteredIncomes.map((row) => {
                 const isAct = row.isActive !== false;
+                const trackFolio = getDisplayTrackingFolio('I', row);
                 return (
                   <tr
                     key={row.id}
@@ -903,8 +945,21 @@ export const CODIngresosView: React.FC = () => {
                       isAct ? 'hover:bg-slate-50/80' : 'bg-slate-50/90 opacity-60'
                     }`}
                   >
-                    <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
-                      {row.movNumber}
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyFolio(trackFolio)}
+                        title="Copiar folio de seguimiento para cruce bancario"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-mono text-[11px] font-black text-emerald-900 cursor-pointer"
+                      >
+                        <span>{trackFolio}</span>
+                        {copiedFolio === trackFolio ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-emerald-700/70" />
+                        )}
+                      </button>
+                      <div className="text-[9px] font-mono text-slate-400 mt-0.5">Mov #{row.movNumber}</div>
                     </td>
                     <td className="py-3 px-3 font-semibold text-slate-900">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -1043,12 +1098,17 @@ export const CODIngresosView: React.FC = () => {
         <RecordDetailModal
           isOpen={true}
           onClose={() => setViewingIncome(null)}
-          title={`Ingreso #${viewingIncome.movNumber}`}
+          title={`Ingreso ${getDisplayTrackingFolio('I', viewingIncome)}`}
           subtitle={viewingIncome.concept}
-          filename={`CDO_Ingreso_${viewingIncome.movNumber}`}
+          filename={`CDO_Ingreso_${getDisplayTrackingFolio('I', viewingIncome)}`}
           isActive={viewingIncome.isActive !== false}
           fields={[
-            { label: 'No. Movimiento', value: `#${viewingIncome.movNumber}` },
+            {
+              label: 'Folio de Seguimiento (Cruce Banco)',
+              value: getDisplayTrackingFolio('I', viewingIncome),
+              highlight: true,
+            },
+            { label: 'No. Movimiento Interno', value: `#${viewingIncome.movNumber}` },
             { label: 'Folio / Factura / Nota / Ref.', value: viewingIncome.invoiceFolio || 'Sin folio externo' },
             { label: 'Fecha', value: viewingIncome.date },
             { label: 'Concepto', value: viewingIncome.concept },

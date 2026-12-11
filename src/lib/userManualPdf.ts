@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.0 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.1 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -496,8 +496,8 @@ export function buildUserManualPDFDocument(): jsPDF {
     { num: '02', title: 'Acceso, Sesión y Sincronización', desc: 'Inicio de sesión seguro, persistencia al recargar (F5), interfaz y sincronización en vivo.' },
     { num: '03', title: 'Roles y Flujo de Autorización', desc: 'Permisos exactos de Admin vs Administración y candados de control interno.' },
     { num: '04', title: 'Arranque desde Cero', desc: 'Borrado permanente de datos de muestra y secuencia correcta de captura real.' },
-    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Resumen, Proyectos, Contratistas/Retenciones, Ingresos, Egresos, Bancos/Traspasos y Préstamos.' },
-    { num: '06', title: 'Folios, WhatsApp y Comprobantes', desc: 'Uso de No. Mov y Folio de Factura/Nota, captura desde WhatsApp OCR y adjuntos digitales.' },
+    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Resumen, Proyectos (Presupuesto/Adicionales), Contratistas, Ingresos, Egresos, Bancos y Préstamos.' },
+    { num: '06', title: 'Folios Mensuales, Presupuestos y WhatsApp', desc: 'Folio alfanumérico para cruce bancario, alertas por rubro, adicionales/deductivas y WhatsApp OCR.' },
     { num: '07', title: 'Acciones Estándar e Historial', desc: 'Ver, Editar, Desactivar vs Borrar, protección de catálogos y reportes Excel/PDF.' },
     { num: '08', title: 'Rutina Diaria y FAQ', desc: 'Checklists diarios recomendados para Administración y Dirección + preguntas frecuentes.' },
   ];
@@ -633,12 +633,12 @@ export function buildUserManualPDFDocument(): jsPDF {
     body: [
       ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil).'],
       ['Estructura Organizacional', 'Soporte ilimitado para Empresas (S.A.), Clientes, Proyectos/Obras, Contratistas, Cuentas Bancarias/Efectivo y Conceptos.'],
-      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 13 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
+      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 15 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
       ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
       ['Seguridad de Acceso', 'Autenticación por usuario/contraseña con cifrado criptográfico SHA-256, sesión persistente al recargar (F5) y gestión de usuarios por Admin.'],
       ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, créditos bancarios y abonos solicitados por Administración.'],
-      ['Control de Obra y Tesorería', 'Traspasos entre cuentas propias, Gastos Generales/Oficina, Saldos Por Pagar y Retenciones/Fondo de Garantía por contratista.'],
-      ['Folios, WhatsApp y Adjuntos', 'Folio consecutivo automático (No. Mov), campo dedicado Folio/Factura/Nota/Ref., extractor WhatsApp OCR y comprobantes digitales (Foto/PDF/Enlace).'],
+      ['Control de Obra y Presupuestos', 'Presupuesto por Rubro con alertas preventivas, Adicionales (+) y Deductivas (-) de Proyecto y Contratos de Contratistas modificables.'],
+      ['Folios Bancarios y WhatsApp', 'Folio de Seguimiento Mensual (I/E+AAMM-NNN) con copiado en 1 clic para SPEI, Folio de Factura/Nota, WhatsApp OCR y comprobantes digitales.'],
       ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier por Proyecto y Estado de Cuenta Multi-Obra.'],
       ['Navegadores Compatibles', 'Google Chrome, Microsoft Edge, Apple Safari (iOS/macOS) y Mozilla Firefox en sus versiones actuales.'],
     ],
@@ -961,13 +961,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M2',
-    'Proyectos (Expediente Individual por Obra)',
-    'Control integral de rentabilidad, cobros, gastos por rubro y trazabilidad de contratistas para cada obra.',
+    'Proyectos (Expediente Individual, Presupuesto por Rubro y Adicionales)',
+    'Control integral de rentabilidad, cobros, presupuesto por categoría, adicionales/deductivas y contratos de contratistas por obra.',
     [
-      'Valor Contrato y Presupuesto: Controla cuánto falta por cobrar al cliente (Por Cobrar Cliente) y qué porcentaje del presupuesto de costo llevas ejercido.',
-      'Filtros por Rubro y Contratista: Desglosa egresos de la obra por Mano de Obra, Materiales, Subcontratos, Maquinaria, Fletes, Indirectos o beneficiario.',
-      'Contratistas, Por Pagar y Retenciones: Registra contratos con % de Fondo de Garantía, consulta el saldo neto exigible y libera fondos en 1 clic.',
-      'Dossier de Proyecto: Exporta un Excel multi-hoja o un Dossier PDF exclusivo de esa obra incluyendo folios y saldos de contratistas.',
+      'Presupuesto por Rubro y Semáforo: Define montos base por categoría (Materiales, Mano de Obra, Subcontratos, Maquinaria, Fletes, Indirectos) y compara Presupuesto Vigente vs. Gasto Real.',
+      'Adicionales (+) y Deductivas (-) de Obra: En la pestaña "Presupuesto y Adicionales" suma o descuenta importes al Valor Venta Cliente o al Presupuesto Costo sin borrar los montos originales.',
+      'Contratos de Contratistas Modificables: Registra contratos con % de Retención y usa "+ Adic./Ded." en cada contrato para sumar trabajos extras o deductivas recalculando Contrato Vigente y Saldo Exigible.',
+      'Dossier de Proyecto: Exporta un Excel multi-hoja o un Dossier PDF exclusivo con presupuesto por rubro, adicionales/deductivas, folios mensuales y saldos de contratistas.',
     ],
     COLORS.amber,
     sec5
@@ -975,12 +975,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M3',
-    'Módulo de Ingresos (Cobros)',
+    'Módulo de Ingresos (Cobros y Folio Mensual)',
     'Captura anticipos, estimaciones, finiquitos y cobros en efectivo o factura con abono bancario inmediato.',
     [
       '3 modos fiscales exactos: Captura en "s/IVA" (+16%), "c/IVA" (desglose inverso) o "0% Efec." (pagos en efectivo sin IVA).',
-      'Folio y Comprobante Digital: Captura el Folio/No. Factura/Nota/Ref. y adjunta la foto, PDF o enlace de respaldo visible en todas las vistas.',
-      'Autorrelleno inteligente: Al elegir un Proyecto, se vinculan automáticamente Cliente y cuenta sugerida; incluye botón para regresar al Expediente.',
+      'Folio de Seguimiento Mensual (I{AA}{MM}-001): Se genera automáticamente por mes con botón de 1 clic para copiarlo y usarlo como referencia de cruce bancario.',
+      'Folio de Factura y Comprobante Digital: Captura el Folio/No. Factura/Nota/Ref. y adjunta la foto, PDF o enlace de respaldo visible en todas las vistas.',
     ],
     COLORS.emerald,
     sec5
@@ -988,12 +988,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M4',
-    'Módulo de Egresos (Obra, Oficina, Préstamos y WhatsApp OCR)',
+    'Módulo de Egresos (Alertas de Presupuesto, Folio Mensual y WhatsApp OCR)',
     'Centraliza salidas de dinero para obras o gastos indirectos de oficina, ligadas a S.A. Pagadora y Cuenta Bancaria.',
     [
-      'Obra opcional (Gastos de Oficina): Deja sin proyecto para registrar gastos indirectos (renta, luz, papelería) sin distorsionar costos de obra.',
-      'Clasificación completa: Asigna Rubro/Categoría, Contratista/Beneficiario, Folio de Factura/Nota/Ticket, modo fiscal (s/IVA, c/IVA, 0%) y Comprobante Digital.',
-      'Pegar Texto WhatsApp (OCR): Extrae automáticamente monto, folio/factura, obra, contratista y rubro desde mensajes de WhatsApp (ver Sección 06).',
+      'Alerta Preventiva de Presupuesto por Rubro: Al elegir Obra y Rubro, un aviso en vivo indica cuánto queda disponible y alerta en amarillo (>=80%) o rojo (excede presupuesto) antes de guardar.',
+      'Folio de Seguimiento Mensual (E{AA}{MM}-001): Botón "Copiar Folio Banco" inmediato al guardar y en tabla para pegar el folio exacto en el concepto de tu transferencia SPEI.',
+      'Obra opcional (Gastos de Oficina) y WhatsApp OCR: Deja sin proyecto para gastos indirectos o usa "Pegar Texto WhatsApp" para extraer monto, folio, obra, contratista y rubro.',
       'Cuadratura exacta: El pie de tabla suma únicamente Egresos Autorizados y Activos e indica aparte los Pendientes de autorización.',
     ],
     COLORS.blue,
@@ -1009,9 +1009,9 @@ export function buildUserManualPDFDocument(): jsPDF {
     'Control Bancario, Efectivo y Traspasos entre Cuentas',
     'Conciliación automática de todas las cuentas bancarias y cajas de efectivo del grupo en una sola matriz.',
     [
+      'Cruce Bancario con Folio Mensual: Cada ingreso y egreso en el auxiliar bancario muestra su Folio (I/E{AA}{MM}-NNN) copiable en 1 clic y buscable para empatarlo contra tu estado de cuenta.',
       'Traspasos entre Cuentas Propias: Mueve dinero de Banco a Banco o a Caja Chica (con Folio SPEI opcional) sin inflar Ingresos ni Egresos.',
       'Fórmula en vivo: Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) + Traspasos Entrada - Traspasos Salida.',
-      'Búsqueda completa: Filtra por cuenta, tipo (Ingreso/Egreso/Traspaso), monto con o sin IVA, folio, contratista, rubro y Gastos de Oficina.',
     ],
     COLORS.navy,
     sec5
@@ -1034,7 +1034,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     'Centro de Notificaciones y Autorizaciones',
     'Bandeja interactiva enlazada a la campana superior para aprobar o rechazar movimientos con trazabilidad completa.',
     [
-      'Alertas claras para el Admin: Muestra importe exacto, cuenta bancaria de origen, obra, cliente y persona que realizó la solicitud.',
+      'Alertas claras con Folio Bancario: Cada solicitud muestra el Folio Mensual (copiable en 1 clic), importe exacto, cuenta de origen, obra, cliente y solicitante.',
       'Autorización en un clic: Al aprobar se aplica el retiro bancario y Administración recibe confirmación; al rechazar se puede especificar el motivo para corrección.',
     ],
     COLORS.emerald,
@@ -1068,29 +1068,41 @@ export function buildUserManualPDFDocument(): jsPDF {
   // =========================================================================
   // PAGINA 8 · SECCION 06: GUIA DETALLADA DE FOLIOS, WHATSAPP OCR Y COMPROBANTES
   // =========================================================================
-  const sec6 = '06. Folios, WhatsApp y Comprobantes';
+  const sec6 = '06. Folios Mensuales, Presupuestos y WhatsApp';
   doc.addPage();
   drawPageHeader(sec6);
   drawSectionTitle(
     '06',
-    'Guía Práctica: Folios, Compras por WhatsApp y Comprobantes',
-    'Cómo llevar el control de folios internos y de factura, cargar tickets de WhatsApp y respaldar pagos',
+    'Guía Práctica: Folios Bancarios, Presupuestos y WhatsApp',
+    'Cómo usar el folio alfanumérico mensual, presupuestos por rubro, adicionales/deductivas y WhatsApp OCR',
     sec6
   );
 
   drawTwoColCards(
     [
       {
-        tag: 'Folio Interno · Automático',
-        title: 'Número de Movimiento (No. Mov)',
-        body: 'Cada Ingreso y cada Egreso recibe automáticamente un número consecutivo propio (#1, #2, #3...). No se escribe ni edita a mano: garantiza auditoría. Si desactivas o eliminas un registro intermedio, los demás conservan su folio original y el siguiente toma el más alto + 1.',
+        tag: 'Folio de Seguimiento · Cruce Bancario',
+        title: 'Folio Mensual (I2612-001 / E2612-001)',
+        body: 'Cada Ingreso (I) y Egreso (E) recibe automáticamente un código corto con Año, Mes y consecutivo de 3 dígitos que se reinicia a 001 cada mes calendario. Incluye botón "Copiar Folio" para pegarlo en el concepto de tu transferencia SPEI y conciliar al instante con tu estado de cuenta.',
         accent: COLORS.navy,
       },
       {
-        tag: 'Folio Externo · Opcional',
+        tag: 'Folio Externo · Factura / Nota',
         title: 'Folio / No. Factura / Nota / Ref.',
-        body: 'Campo dedicado en Ingresos y Egresos para capturar el número de factura, nota de remisión, ticket o referencia bancaria (ej. FAC-1042, Nota 25, SPEI-8821). En Traspasos existe también "Referencia / Folio SPEI". Es buscable y aparece en tablas, detalles, Excel y PDF.',
+        body: 'Además del Folio Mensual y el No. Mov consecutivo (#1, #2...), cuentas con el campo dedicado para capturar el número de factura, nota de remisión, ticket o referencia bancaria (ej. FAC-1042, Nota 25). Ambos folios son buscables y se incluyen en tablas, detalles, Excel y PDF.',
         accent: COLORS.blue,
+      },
+      {
+        tag: 'Control de Obra · Semáforo',
+        title: 'Presupuesto por Rubro y Alertas',
+        body: 'En cada Proyecto puedes asignar presupuesto por categoría (Materiales, Mano de Obra, Subcontratos, etc.) y agregar Adicionales (+) o Deductivas (-). Al capturar un Egreso, el sistema avisa automáticamente si el rubro está en rango verde, arriba del 80% (amarillo) o excedido (rojo).',
+        accent: COLORS.amber,
+      },
+      {
+        tag: 'Contratistas · Adendas',
+        title: 'Contratos Modificables (+ Adic./Ded.)',
+        body: 'En Proyectos > Contratistas y Saldos, cada contrato cuenta con el botón "+ Adic./Ded." para sumar trabajos extras o restar deductivas con historial de fecha y concepto. El sistema recalcula automáticamente Contrato Vigente, Retención y Saldo Exigible.',
+        accent: COLORS.emerald,
       },
     ],
     sec6
@@ -1098,7 +1110,7 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawCallout(
     '¿Cómo cargar una compra enviada por WhatsApp? (Extractor WhatsApp OCR)',
-    'Esta herramienta funciona dentro del módulo de Egresos copiando y pegando el texto del mensaje de WhatsApp que envían desde obra (no requiere conectar un número telefónico ni bots externos). Sigue estos 5 pasos:\n1) Entra a Egresos y pulsa el botón verde "Pegar Texto WhatsApp" (arriba a la derecha del formulario).\n2) Pega el mensaje recibido (Ej.: "Factura A-1042 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00").\n3) Haz clic en "Extraer Datos del Mensaje" para que el sistema llene automáticamente los campos reconocidos.\n4) Verifica el monto (cambia a "0% Efec." si fue pago en efectivo sin IVA), elige la Cuenta Bancaria/Caja y adjunta la foto del ticket con "Subir Foto / PDF".\n5) Guarda el egreso: quedará marcado con la etiqueta "WhatsApp OCR" (y pasará a autorización si captura Administración).',
+    'Esta herramienta funciona dentro del módulo de Egresos copiando y pegando el texto del mensaje de WhatsApp que envían desde obra (no requiere conectar un número telefónico ni bots externos). Sigue estos 5 pasos:\n1) Entra a Egresos y pulsa el botón verde "Pegar Texto WhatsApp" (arriba a la derecha del formulario).\n2) Pega el mensaje recibido (Ej.: "Factura A-1042 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00").\n3) Haz clic en "Extraer Datos del Mensaje" para que el sistema llene automáticamente los campos reconocidos.\n4) Verifica el monto (cambia a "0% Efec." si fue pago en efectivo sin IVA), elige la Cuenta Bancaria/Caja y adjunta la foto del ticket con "Subir Foto / PDF".\n5) Guarda el egreso: quedará marcado con la etiqueta "WhatsApp OCR" y su Folio Mensual listo para copiar al banco.',
     sec6,
     'emerald'
   );
@@ -1235,12 +1247,12 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Pregunta Frecuente', 'Respuesta Oficial']],
     body: [
-      ['¿Cuál es la diferencia entre "No. Mov" y "Folio / Factura / Nota"?', '"No. Mov" (#1, #2, #3...) es el folio consecutivo interno que asigna el sistema automáticamente. "Folio / No. Factura / Nota / Ref." es el campo opcional donde capturas el folio externo de tu factura, ticket o SPEI.'],
+      ['¿Para qué sirve el Folio Mensual (ej. E2612-001 / I2612-001)?', 'Es un folio corto que se genera automáticamente cada mes (I = Ingreso, E = Egreso, AA = Año, MM = Mes, 001 = consecutivo mensual). Haz clic en él para copiarlo y pegarlo en el concepto de tu transferencia bancaria (SPEI) y así cruzar tu banco con el sistema en segundos.'],
+      ['¿Cómo defino el presupuesto por rubro y registro adicionales o deductivas?', 'Abre un Proyecto, pulsa "Editar / Presupuesto" para asignar montos base por categoría, y usa la pestaña "Presupuesto y Adicionales" (o "+ Adicional / Deductiva") para sumar o restar importes al Valor Cliente o al Costo sin borrar el presupuesto original.'],
+      ['¿Cómo modifico un contrato de contratista si hubo trabajos extras o descuentos?', 'En Proyectos > Contratistas y Saldos presiona "+ Adic./Ded." en la fila del contrato. Captura el concepto, fecha y monto: el sistema recalcula al instante el Contrato Vigente, la retención y el Saldo Por Pagar.'],
       ['¿Cómo cargo una compra que me mandaron por WhatsApp?', 'En Egresos pulsa "Pegar Texto WhatsApp", pega el mensaje y haz clic en "Extraer Datos del Mensaje". El sistema detecta monto, folio, obra, contratista y rubro; luego eliges la cuenta bancaria, adjuntas la foto del ticket si deseas y guardas.'],
       ['¿Cómo muevo dinero de un banco a otro o a Caja Chica sin duplicar gastos?', 'En Control Bancario usa el botón "Traspaso entre Cuentas". Actualiza ambos saldos bancarios en tiempo real sin alterar tus totales de Ingresos ni Egresos en el Resumen.'],
-      ['¿Cómo registro un gasto de oficina que no pertenece a ninguna obra?', 'En Egresos deja el campo Obra en "-- Gasto General / Oficina (Indirecto) --". Se refleja en Bancos y Resumen en su propia fila de Gastos Generales sin cargar costos a ninguna obra.'],
       ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
-      ['¿Cómo manejo retenciones o fondo de garantía con contratistas?', 'Dentro de Proyectos > Contratistas y Por Pagar indica el % de retención al crear el contrato. El sistema separa el monto retenido del saldo exigible hasta que presiones "Liberar Fondo".'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
     styles: { fontSize: 7.9, cellPadding: 5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
@@ -1269,7 +1281,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.0 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.1 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

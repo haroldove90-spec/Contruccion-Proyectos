@@ -8,6 +8,8 @@ import {
   CODCompany,
   CODConceptItem,
   EXPENSE_CATEGORY_LABELS,
+  computeContractEffectiveSummary,
+  computeProjectEffectiveSummary,
 } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
@@ -74,6 +76,8 @@ export const CODCatalogosView: React.FC = () => {
     clients,
     contractors,
     projectContracts,
+    projectAdjustments,
+    contractAdjustments,
     costCenters,
     accounts,
     concepts,
@@ -334,10 +338,14 @@ export const CODCatalogosView: React.FC = () => {
         const pExps = ctrExpenses.filter(
           (e) => (e.projectId || 'NONE') === pid && e.approvalStatus === 'autorizado'
         );
-        const contracted = pContracts.reduce((s, c) => s + c.contractedAmount, 0);
+        const contracted = pContracts.reduce(
+          (s, c) => s + computeContractEffectiveSummary(c, contractAdjustments).effectiveAmount,
+          0
+        );
         const retained = pContracts.reduce((s, c) => {
           if (c.retentionReleased) return s;
-          return s + (c.contractedAmount * (c.retentionPct || 0)) / 100;
+          const effAmt = computeContractEffectiveSummary(c, contractAdjustments).effectiveAmount;
+          return s + (effAmt * (c.retentionPct || 0)) / 100;
         }, 0);
         const allWithoutIva =
           pContracts.length > 0 && pContracts.every((c) => c.includesIva === false);
@@ -379,7 +387,7 @@ export const CODCatalogosView: React.FC = () => {
     });
 
     return map;
-  }, [contractors, projectContracts, expenses, costCenters]);
+  }, [contractors, projectContracts, contractAdjustments, expenses, costCenters]);
 
   const statementContractor = useMemo(
     () => (statementContractorId ? contractors.find((c) => c.id === statementContractorId) || null : null),
@@ -763,6 +771,7 @@ export const CODCatalogosView: React.FC = () => {
     const coName = obra.companyId
       ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin S.A. fija'
       : 'Sin S.A. fija (Multi-empresa)';
+    const eff = computeProjectEffectiveSummary(obra, projectAdjustments);
     setDetailModal({
       title: 'Ficha de Proyecto / Obra',
       subtitle: obra.name,
@@ -772,6 +781,14 @@ export const CODCatalogosView: React.FC = () => {
         { label: 'Proyecto / Obra', value: obra.name, highlight: true },
         { label: 'Cliente Asignado', value: obra.clientName || 'Sin cliente' },
         { label: 'S.A. Sugerida', value: coName },
+        {
+          label: 'Valor Obra Vigente (Cliente)',
+          value: eff.effectiveContractValue > 0 ? `$${fmt(eff.effectiveContractValue)}` : '—',
+        },
+        {
+          label: 'Presupuesto Costo Vigente',
+          value: eff.effectiveCostBudget > 0 ? `$${fmt(eff.effectiveCostBudget)}` : '—',
+        },
         { label: 'Estado', value: obra.isActive !== false ? 'Activo' : 'Inactivo' },
       ],
       onEdit: () => {

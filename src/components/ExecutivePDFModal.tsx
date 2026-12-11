@@ -2,6 +2,7 @@ import React from 'react';
 import { BrandLogo } from './BrandLogo';
 import { useCOD } from '../context/CODContext';
 import { exportUserManualToPDF } from '../lib/userManualPdf';
+import { exportClientUpdateReportPDF } from '../lib/clientUpdateReportPdf';
 import {
   Printer,
   X,
@@ -17,6 +18,7 @@ import {
   FolderCog,
   UserCircle2,
   BookOpen,
+  FileText,
   Database,
   Smartphone,
 } from 'lucide-react';
@@ -50,6 +52,15 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-6 overflow-y-auto">
       {/* Floating Action Controls (Hidden when printing) */}
       <div className="fixed top-4 right-4 z-50 flex items-center gap-2 no-print">
+        <button
+          type="button"
+          onClick={() => exportClientUpdateReportPDF()}
+          className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-lg transition-transform active:scale-95 cursor-pointer"
+        >
+          <FileText className="w-4 h-4" />
+          <span>Reporte Cambios v3.1 PDF</span>
+        </button>
+
         <button
           type="button"
           onClick={() => exportUserManualToPDF()}
@@ -323,7 +334,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 Nube y Persistencia (PostgreSQL / Supabase)
               </span>
               <p className="text-slate-600">
-                • 10 tablas relacionales + 2 vistas SQL en tiempo real con integridad referencial (`ON DELETE SET NULL`).
+                • 15 tablas relacionales + 2 vistas SQL en tiempo real con integridad referencial (`ON DELETE SET NULL`).
               </p>
               <p className="text-slate-600">
                 • Sincronización automática multidispositivo con verificación de guardado y restauración ante fallos de red.

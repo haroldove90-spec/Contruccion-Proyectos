@@ -6,6 +6,7 @@ import {
   ExpenseCategory,
   EXPENSE_CATEGORY_LABELS,
   ExpenseApprovalStatus,
+  getDisplayTrackingFolio,
 } from '../../context/CODContext';
 import {
   AdvancedFilterBar,
@@ -49,6 +50,9 @@ import {
   Tag,
   ArrowLeft,
   Paperclip,
+  Copy,
+  Check,
+  AlertTriangle,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -104,6 +108,7 @@ export const CODEgresosView: React.FC = () => {
     clients,
     contractors,
     costCenters,
+    projectAdjustments,
     accounts,
     concepts,
     expenses,
@@ -180,7 +185,8 @@ export const CODEgresosView: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'UNASSIGNED' | ExpenseCategory>('ALL');
   const [contractorFilter, setContractorFilter] = useState<'ALL' | 'NONE' | string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'pending'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'pending'; text: string; folio?: string } | null>(null);
+  const [copiedFolio, setCopiedFolio] = useState<string | null>(null);
   const [viewingExpense, setViewingExpense] = useState<CODExpense | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<{
     url: string;
@@ -188,6 +194,18 @@ export const CODEgresosView: React.FC = () => {
     title: string;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CODExpense | null>(null);
+
+  const handleCopyFolio = (folio: string) => {
+    try {
+      void navigator.clipboard?.writeText(folio);
+    } catch {
+      // ignore
+    }
+    setCopiedFolio(folio);
+    window.setTimeout(() => {
+      setCopiedFolio((prev) => (prev === folio ? null : prev));
+    }, 2000);
+  };
 
   const returnProject = useMemo(
     () => (returnToProjectId ? costCenters.find((p) => p.id === returnToProjectId) || null : null),
@@ -287,6 +305,53 @@ export const CODEgresosView: React.FC = () => {
     const calcTot = r2(calcSub + calcIva);
     return { subtotal: calcSub, iva: calcIva, total: calcTot };
   }, [parsedAmount, amountInputType]);
+
+  // Live preventive budget check per Project + Category (Punto 1)
+  const categoryBudgetCheck = useMemo(() => {
+    if (!projectId || !category) return null;
+    const proj = costCenters.find((p) => p.id === projectId);
+    if (!proj) return null;
+    const baseBudget = proj.categoryBudgets?.[category] || 0;
+    const catAdjs = projectAdjustments.filter(
+      (a) =>
+        a.projectId === projectId &&
+        a.scope === 'costo_obra' &&
+        a.category === category &&
+        a.isActive !== false
+    );
+    const adic = catAdjs.filter((a) => a.kind === 'adicional').reduce((s, a) => s + a.amount, 0);
+    const ded = catAdjs.filter((a) => a.kind === 'deductiva').reduce((s, a) => s + a.amount, 0);
+    const effectiveBudget = Math.max(0, baseBudget + adic - ded);
+    if (effectiveBudget <= 0) return null;
+
+    const spentSoFar = expenses
+      .filter(
+        (e) =>
+          e.id !== editingId &&
+          e.projectId === projectId &&
+          e.category === category &&
+          e.isActive !== false &&
+          e.approvalStatus === 'autorizado'
+      )
+      .reduce((s, e) => s + e.total, 0);
+
+    const projected = spentSoFar + total;
+    const remainingAfter = effectiveBudget - projected;
+    const pctAfter = (projected / effectiveBudget) * 100;
+    const status: 'ok' | 'warning' | 'exceeded' =
+      projected > effectiveBudget ? 'exceeded' : pctAfter >= 80 ? 'warning' : 'ok';
+
+    return {
+      projectName: proj.name,
+      categoryLabel: EXPENSE_CATEGORY_LABELS[category],
+      effectiveBudget,
+      spentSoFar,
+      projected,
+      remainingAfter,
+      pctAfter,
+      status,
+    };
+  }, [projectId, category, costCenters, projectAdjustments, expenses, editingId, total]);
 
   const handleCompanyChange = (newCompanyId: string) => {
     setCompanyId(newCompanyId);
@@ -581,10 +646,12 @@ export const CODEgresosView: React.FC = () => {
       resetForm();
     } else {
       const created = addExpense(payload);
+      const folio = getDisplayTrackingFolio('E', created);
       if (created.approvalStatus === 'pendiente') {
         setFeedback({
           kind: 'pending',
-          text: `Solicitud #${created.movNumber} enviada al Admin: $${fmt(created.total)} (${taxTag}) desde ${created.accountName} (${created.projectName}). Se reflejará en bancos al ser autorizada.`,
+          folio,
+          text: `Solicitud ${folio} enviada al Admin: $${fmt(created.total)} (${taxTag}) desde ${created.accountName} (${created.projectName}). Se reflejará en bancos al ser autorizada.`,
         });
       } else {
         const loanExtra =
@@ -595,7 +662,8 @@ export const CODEgresosView: React.FC = () => {
             : '';
         setFeedback({
           kind: 'success',
-          text: `Egreso #${created.movNumber} (${created.capturedVia}) aplicado: -$${fmt(created.total)} (${taxTag}) descontado de ${created.accountName} · Destino: ${created.projectName} (${created.companyName})${loanExtra}`,
+          folio,
+          text: `Egreso ${folio} (${created.capturedVia}) aplicado: -$${fmt(created.total)} (${taxTag}) descontado de ${created.accountName} · Destino: ${created.projectName} (${created.companyName})${loanExtra}`,
         });
       }
       resetForm();
@@ -628,7 +696,9 @@ export const CODEgresosView: React.FC = () => {
       const isAct = item.isActive !== false;
       if (activeFilter === 'active' && !isAct) return false;
       if (activeFilter === 'inactive' && isAct) return false;
+      const trackFolio = getDisplayTrackingFolio('E', item);
       const searchableText = [
+        trackFolio,
         `#${item.movNumber}`,
         String(item.movNumber),
         item.invoiceFolio || '',
@@ -713,7 +783,7 @@ export const CODEgresosView: React.FC = () => {
       { label: 'Total Autorizado c/IVA', value: `$${fmt(totals.total)}` },
     ],
     columns: [
-      { header: 'No.', key: 'movNumber', align: 'center' as const, width: 8 },
+      { header: 'Folio Seg.', key: 'trackingFolio', align: 'center' as const, width: 14 },
       { header: 'Folio / Factura', key: 'invoiceFolio', width: 16 },
       { header: 'Fecha', key: 'date', width: 12 },
       { header: 'Tipo', key: 'tipo', width: 16 },
@@ -731,7 +801,7 @@ export const CODEgresosView: React.FC = () => {
       { header: 'Estado', key: 'estado', align: 'center' as const, width: 11 },
     ],
     rows: filteredExpenses.map((r) => ({
-      movNumber: r.movNumber,
+      trackingFolio: getDisplayTrackingFolio('E', r),
       invoiceFolio: r.invoiceFolio || '—',
       date: r.date,
       tipo: EXPENSE_KIND_LABELS[r.expenseKind],
@@ -1397,6 +1467,55 @@ export const CODEgresosView: React.FC = () => {
           </div>
         </div>
 
+        {/* Live Preventive Budget Check Banner per Project + Category */}
+        {categoryBudgetCheck && (
+          <div
+            className={`rounded-xl px-4 py-3 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              categoryBudgetCheck.status === 'exceeded'
+                ? 'bg-rose-50 border-rose-300 text-rose-950'
+                : categoryBudgetCheck.status === 'warning'
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {categoryBudgetCheck.status === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle
+                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                    categoryBudgetCheck.status === 'exceeded' ? 'text-rose-600' : 'text-amber-600'
+                  }`}
+                />
+              )}
+              <div>
+                <div className="font-black">
+                  {categoryBudgetCheck.status === 'exceeded'
+                    ? `¡Presupuesto excedido en ${categoryBudgetCheck.categoryLabel} (${categoryBudgetCheck.projectName})!`
+                    : categoryBudgetCheck.status === 'warning'
+                    ? `Alerta de presupuesto (${categoryBudgetCheck.pctAfter.toFixed(0)}%) en ${categoryBudgetCheck.categoryLabel} · ${categoryBudgetCheck.projectName}`
+                    : `Control presupuestal · ${categoryBudgetCheck.categoryLabel} (${categoryBudgetCheck.projectName})`}
+                </div>
+                <div className="text-[11px] opacity-90 mt-0.5">
+                  Presupuesto vigente: <strong className="font-mono">${fmt(categoryBudgetCheck.effectiveBudget)}</strong> · Ejercido previo:{' '}
+                  <strong className="font-mono">${fmt(categoryBudgetCheck.spentSoFar)}</strong>
+                  {total > 0 && (
+                    <>
+                      {' '}
+                      · Con este gasto: <strong className="font-mono">${fmt(categoryBudgetCheck.projected)}</strong>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="font-mono font-black text-xs shrink-0">
+              {categoryBudgetCheck.remainingAfter < 0
+                ? `Sobregiro: -$${fmt(Math.abs(categoryBudgetCheck.remainingAfter))}`
+                : `Disponible: $${fmt(categoryBudgetCheck.remainingAfter)}`}
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           {feedback ? (
             <div
@@ -1412,6 +1531,26 @@ export const CODEgresosView: React.FC = () => {
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
               <span>{feedback.text}</span>
+              {feedback.folio && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyFolio(feedback.folio!)}
+                  title="Copia este folio para ponerlo en la referencia o concepto de tu transferencia bancaria"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 font-mono text-[11px] font-black rounded-lg cursor-pointer"
+                >
+                  {copiedFolio === feedback.folio ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>¡Copiado {feedback.folio}!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar Folio Banco: {feedback.folio}</span>
+                    </>
+                  )}
+                </button>
+              )}
               {returnProject && (
                 <button
                   type="button"
@@ -1576,7 +1715,7 @@ export const CODEgresosView: React.FC = () => {
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-[#0B2545] text-white">
-                <th className="py-3 px-3 text-center font-bold w-14">No.</th>
+                <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto / Tipo</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[150px]">Obra / Cliente</th>
@@ -1593,6 +1732,7 @@ export const CODEgresosView: React.FC = () => {
               {filteredExpenses.map((row) => {
                 const isAct = row.isActive !== false;
                 const canModifyRow = isAdmin || row.approvalStatus !== 'autorizado';
+                const trackFolio = getDisplayTrackingFolio('E', row);
                 return (
                   <tr
                     key={row.id}
@@ -1600,8 +1740,21 @@ export const CODEgresosView: React.FC = () => {
                       isAct ? 'hover:bg-slate-50/80' : 'bg-slate-50/90 opacity-60'
                     }`}
                   >
-                    <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
-                      {row.movNumber}
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyFolio(trackFolio)}
+                        title="Copiar folio de seguimiento para cruce bancario"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 font-mono text-[11px] font-black text-rose-900 cursor-pointer"
+                      >
+                        <span>{trackFolio}</span>
+                        {copiedFolio === trackFolio ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-rose-700/70" />
+                        )}
+                      </button>
+                      <div className="text-[9px] font-mono text-slate-400 mt-0.5">Mov #{row.movNumber}</div>
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -1820,13 +1973,18 @@ export const CODEgresosView: React.FC = () => {
         <RecordDetailModal
           isOpen={true}
           onClose={() => setViewingExpense(null)}
-          title={`Egreso #${viewingExpense.movNumber}`}
+          title={`Egreso ${getDisplayTrackingFolio('E', viewingExpense)}`}
           subtitle={viewingExpense.concept}
-          filename={`CDO_Egreso_${viewingExpense.movNumber}`}
+          filename={`CDO_Egreso_${getDisplayTrackingFolio('E', viewingExpense)}`}
           isActive={viewingExpense.isActive !== false}
           extraBadge={viewingExpense.approvalStatus.toUpperCase()}
           fields={[
-            { label: 'No. Movimiento', value: `#${viewingExpense.movNumber}` },
+            {
+              label: 'Folio de Seguimiento (Cruce Banco)',
+              value: getDisplayTrackingFolio('E', viewingExpense),
+              highlight: true,
+            },
+            { label: 'No. Movimiento Interno', value: `#${viewingExpense.movNumber}` },
             { label: 'Folio / Factura / Nota / Ref.', value: viewingExpense.invoiceFolio || 'Sin folio externo' },
             { label: 'Fecha', value: viewingExpense.date },
             { label: 'Clasificación', value: EXPENSE_KIND_LABELS[viewingExpense.expenseKind] },

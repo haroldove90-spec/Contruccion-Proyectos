@@ -7,6 +7,10 @@ import {
   CDOLoanCredit,
   ExpenseCategory,
   EXPENSE_CATEGORY_LABELS,
+  computeProjectEffectiveSummary,
+  computeContractEffectiveSummary,
+  getDisplayTrackingFolio,
+  sanitizeCategoryBudgets,
 } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
@@ -51,12 +55,25 @@ import {
   ShieldCheck,
   Unlock,
   Lock,
+  Copy,
+  Sliders,
+  AlertTriangle,
+  Plus,
+  Minus,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
   n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-type ProjectDetailTab = 'movimientos' | 'ingresos' | 'egresos' | 'contratistas' | 'prestamos';
+const ALL_EXPENSE_CATEGORIES = Object.keys(EXPENSE_CATEGORY_LABELS) as ExpenseCategory[];
+
+type ProjectDetailTab =
+  | 'movimientos'
+  | 'presupuesto'
+  | 'ingresos'
+  | 'egresos'
+  | 'contratistas'
+  | 'prestamos';
 
 interface DetailModalData {
   title: string;
@@ -87,6 +104,8 @@ export const CODProyectosView: React.FC = () => {
     clients,
     contractors,
     projectContracts,
+    projectAdjustments,
+    contractAdjustments,
     costCenters,
     incomes,
     expenses,
@@ -117,9 +136,28 @@ export const CODProyectosView: React.FC = () => {
     toggleProjectContractActive,
     toggleProjectContractRetentionReleased,
     deleteProjectContract,
+    addProjectAdjustment,
+    toggleProjectAdjustmentActive,
+    deleteProjectAdjustment,
+    addContractAdjustment,
+    toggleContractAdjustmentActive,
+    deleteContractAdjustment,
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
+  const todayISO = new Date().toISOString().slice(0, 10);
+
+  // Copy folio feedback
+  const [copiedFolioKey, setCopiedFolioKey] = useState<string | null>(null);
+  const handleCopyFolio = (folio: string, key: string) => {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(folio).catch(() => {});
+    }
+    setCopiedFolioKey(key);
+    window.setTimeout(() => {
+      setCopiedFolioKey((prev) => (prev === key ? null : prev));
+    }, 1800);
+  };
 
   // Directory state
   const [searchTerm, setSearchTerm] = useState('');
@@ -131,6 +169,8 @@ export const CODProyectosView: React.FC = () => {
   const [newProjCompanyId, setNewProjCompanyId] = useState('');
   const [newProjContractValue, setNewProjContractValue] = useState('');
   const [newProjCostBudget, setNewProjCostBudget] = useState('');
+  const [showNewCatBudgets, setShowNewCatBudgets] = useState(false);
+  const [newProjCatBudgets, setNewProjCatBudgets] = useState<Partial<Record<ExpenseCategory, string>>>({});
 
   // Individual project view state
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>('movimientos');
@@ -148,6 +188,24 @@ export const CODProyectosView: React.FC = () => {
     contractValue: '',
     estimatedCostBudget: '',
   });
+  const [editCatBudgets, setEditCatBudgets] = useState<Partial<Record<ExpenseCategory, string>>>({});
+
+  // Project Adjustments (Adicionales / Deductivas de Obra) form state
+  const [projAdjScope, setProjAdjScope] = useState<'venta_cliente' | 'costo_obra'>('venta_cliente');
+  const [projAdjCategory, setProjAdjCategory] = useState<'' | ExpenseCategory>('');
+  const [projAdjKind, setProjAdjKind] = useState<'adicional' | 'deductiva'>('adicional');
+  const [projAdjDate, setProjAdjDate] = useState(todayISO);
+  const [projAdjConcept, setProjAdjConcept] = useState('');
+  const [projAdjAmount, setProjAdjAmount] = useState('');
+  const [projAdjNotes, setProjAdjNotes] = useState('');
+
+  // Contractor Contract Adjustments (Adicionales / Deductivas a Contratos) inline form state
+  const [addingAdjContractId, setAddingAdjContractId] = useState<string | null>(null);
+  const [ctrAdjKind, setCtrAdjKind] = useState<'adicional' | 'deductiva'>('adicional');
+  const [ctrAdjDate, setCtrAdjDate] = useState(todayISO);
+  const [ctrAdjConcept, setCtrAdjConcept] = useState('');
+  const [ctrAdjAmount, setCtrAdjAmount] = useState('');
+  const [ctrAdjNotes, setCtrAdjNotes] = useState('');
 
   // Project contractor contract form state
   const [contractContractorId, setContractContractorId] = useState('');
@@ -191,6 +249,7 @@ export const CODProyectosView: React.FC = () => {
     setExpContractorFilter('ALL');
     setDossierCompanyFilter('ALL');
     setEditingContractId(null);
+    setAddingAdjContractId(null);
     setShowQuickContractor(false);
   }, [selectedProjectId]);
 
@@ -245,12 +304,13 @@ export const CODProyectosView: React.FC = () => {
       const flujoNeto = totalIngresos - totalEgresos;
       const deudaPrestamos = activeLoans.reduce((s, l) => s + l.remainingAmount, 0);
 
-      const contractValue = proj.contractValue || 0;
-      const estimatedCostBudget = proj.estimatedCostBudget || 0;
+      const projEffSummary = computeProjectEffectiveSummary(proj, projectAdjustments);
+      const contractValue = projEffSummary.effectiveContractValue;
+      const estimatedCostBudget = projEffSummary.effectiveCostBudget;
       const porCobrarCliente =
         contractValue > 0 ? Math.max(0, contractValue - totalIngresosReal) : 0;
 
-      // Compute total pending balance owed to contractors using each contract's real IVA basis & retention
+      // Compute total pending balance owed to contractors using effective contract amounts (Base + Adicionales - Deductivas) & retention
       const byContractor = new Map<
         string,
         { contracted: number; retainedHeld: number; usesSubtotalOnly: boolean }
@@ -263,12 +323,13 @@ export const CODProyectosView: React.FC = () => {
             retainedHeld: 0,
             usesSubtotalOnly: pc.includesIva === false,
           };
+          const eff = computeContractEffectiveSummary(pc, contractAdjustments);
           const retAmt =
             !pc.retentionReleased && (pc.retentionPct || 0) > 0
-              ? (pc.contractedAmount * (pc.retentionPct || 0)) / 100
+              ? (eff.effectiveAmount * (pc.retentionPct || 0)) / 100
               : 0;
           byContractor.set(pc.contractorId, {
-            contracted: prev.contracted + pc.contractedAmount,
+            contracted: prev.contracted + eff.effectiveAmount,
             retainedHeld: prev.retainedHeld + retAmt,
             usesSubtotalOnly: prev.usesSubtotalOnly && pc.includesIva === false,
           });
@@ -289,6 +350,7 @@ export const CODProyectosView: React.FC = () => {
 
       return {
         proj,
+        projEffSummary,
         companyName,
         clientObj,
         clientName,
@@ -314,7 +376,18 @@ export const CODProyectosView: React.FC = () => {
         totalMovsCount,
       };
     });
-  }, [costCenters, companies, clients, incomes, expenses, loansCredits, projectContracts, taxMode]);
+  }, [
+    costCenters,
+    companies,
+    clients,
+    incomes,
+    expenses,
+    loansCredits,
+    projectContracts,
+    projectAdjustments,
+    contractAdjustments,
+    taxMode,
+  ]);
 
   const filteredDirectory = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -391,18 +464,31 @@ export const CODProyectosView: React.FC = () => {
     if (!newProjName.trim()) return;
     const parsedSale = parseFloat(newProjContractValue);
     const parsedBudget = parseFloat(newProjCostBudget);
+    const catBudgetNumeric: Partial<Record<ExpenseCategory, number>> = {};
+    ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+      const n = parseFloat(newProjCatBudgets[cat] || '');
+      if (Number.isFinite(n) && n > 0) catBudgetNumeric[cat] = n;
+    });
+    const cleanCatBudgets = sanitizeCategoryBudgets(catBudgetNumeric);
+    const sumCats = Object.values(cleanCatBudgets).reduce((s, v) => s + (v || 0), 0);
+    const finalBudget =
+      Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : sumCats;
+
     const created = addCostCenter(
       newProjName.trim(),
       newProjCompanyId || undefined,
       newProjClientId || undefined,
       Number.isFinite(parsedSale) && parsedSale > 0 ? parsedSale : 0,
-      Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : 0
+      finalBudget,
+      Object.keys(cleanCatBudgets).length > 0 ? cleanCatBudgets : undefined
     );
     setNewProjName('');
     setNewProjClientId('');
     setNewProjCompanyId('');
     setNewProjContractValue('');
     setNewProjCostBudget('');
+    setNewProjCatBudgets({});
+    setShowNewCatBudgets(false);
     setShowNewForm(false);
     setSelectedProjectId(created.id);
   };
@@ -518,6 +604,7 @@ export const CODProyectosView: React.FC = () => {
   if (currentProjectSummary) {
     const {
       proj,
+      projEffSummary,
       companyName,
       clientObj,
       clientName,
@@ -531,6 +618,53 @@ export const CODProyectosView: React.FC = () => {
       totalEgresosReal,
       porCobrarCliente,
     } = currentProjectSummary;
+
+    const projAdjustmentsList = projectAdjustments
+      .filter((a) => a.projectId === proj.id)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
+
+    const activeProjAdjustments = projAdjustmentsList.filter((a) => a.isActive !== false);
+
+    // Per-Category Budget vs. Real Authorized Expenses (Always c/IVA for budget control integrity)
+    const categoryBudgetRows = ALL_EXPENSE_CATEGORIES.map((cat) => {
+      const base = proj.categoryBudgets?.[cat] || 0;
+      const adic = activeProjAdjustments
+        .filter((a) => a.scope === 'costo_obra' && a.category === cat && a.kind === 'adicional')
+        .reduce((s, a) => s + a.amount, 0);
+      const ded = activeProjAdjustments
+        .filter((a) => a.scope === 'costo_obra' && a.category === cat && a.kind === 'deductiva')
+        .reduce((s, a) => s + a.amount, 0);
+      const effective = Math.max(0, base + adic - ded);
+      const spent = allProjExpenses
+        .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado' && e.category === cat)
+        .reduce((s, e) => s + e.total, 0);
+      const count = allProjExpenses.filter(
+        (e) => e.isActive !== false && e.approvalStatus === 'autorizado' && e.category === cat
+      ).length;
+      const diff = effective - spent;
+      const pct = effective > 0 ? (spent / effective) * 100 : spent > 0 ? 100 : 0;
+      return {
+        category: cat,
+        label: EXPENSE_CATEGORY_LABELS[cat],
+        base,
+        adic,
+        ded,
+        effective,
+        spent,
+        count,
+        diff,
+        pct,
+      };
+    });
+
+    const totalCatBudgetBase = categoryBudgetRows.reduce((s, r) => s + r.base, 0);
+    const totalCatBudgetAdic = categoryBudgetRows.reduce((s, r) => s + r.adic, 0);
+    const totalCatBudgetDed = categoryBudgetRows.reduce((s, r) => s + r.ded, 0);
+    const totalCatBudgetEffective = categoryBudgetRows.reduce((s, r) => s + r.effective, 0);
+    const totalCatBudgetSpent = categoryBudgetRows.reduce((s, r) => s + r.spent, 0);
+    const uncategorizedSpent = allProjExpenses
+      .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado' && !e.category)
+      .reduce((s, e) => s + e.total, 0);
 
     // Participating companies (S.A.) inside this project for optional quick filtering
     const participatingCompanyIds = Array.from(
@@ -637,13 +771,26 @@ export const CODProyectosView: React.FC = () => {
             expensesForCtr[0]?.contractorName ||
             'Contratista';
 
-          const totalContracted = activeContractsForCtr.reduce(
+          const totalBaseContracted = activeContractsForCtr.reduce(
             (s, pc) => s + pc.contractedAmount,
+            0
+          );
+          const totalContractAdicionales = activeContractsForCtr.reduce(
+            (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).adicionales,
+            0
+          );
+          const totalContractDeductivas = activeContractsForCtr.reduce(
+            (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).deductivas,
+            0
+          );
+          const totalContracted = activeContractsForCtr.reduce(
+            (s, pc) => s + computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount,
             0
           );
           const totalRetainedHeld = activeContractsForCtr.reduce((s, pc) => {
             if (pc.retentionReleased || !(pc.retentionPct && pc.retentionPct > 0)) return s;
-            return s + (pc.contractedAmount * pc.retentionPct) / 100;
+            const effAmt = computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount;
+            return s + (effAmt * pc.retentionPct) / 100;
           }, 0);
           const usesSubtotalOnly =
             activeContractsForCtr.length > 0 &&
@@ -671,6 +818,9 @@ export const CODProyectosView: React.FC = () => {
             contact: catalogCtr?.contact,
             contracts: contractsForCtr,
             activeContractsCount: activeContractsForCtr.length,
+            totalBaseContracted,
+            totalContractAdicionales,
+            totalContractDeductivas,
             totalContracted,
             totalRetainedHeld,
             netExigible,
@@ -691,6 +841,42 @@ export const CODProyectosView: React.FC = () => {
     const totalRetenidoObra = contractorLedger.reduce((s, c) => s + c.totalRetainedHeld, 0);
     const totalPagadoContratistas = contractorLedger.reduce((s, c) => s + c.totalPaid, 0);
     const porPagarContratistas = contractorLedger.reduce((s, c) => s + c.pendingBalance, 0);
+
+    const handleAddProjectAdjustment = (e: React.FormEvent) => {
+      e.preventDefault();
+      const amt = parseFloat(projAdjAmount);
+      if (!projAdjConcept.trim() || !Number.isFinite(amt) || amt <= 0) return;
+      addProjectAdjustment({
+        projectId: proj.id,
+        scope: projAdjScope,
+        category: projAdjScope === 'costo_obra' && projAdjCategory ? projAdjCategory : undefined,
+        kind: projAdjKind,
+        date: projAdjDate || todayISO,
+        concept: projAdjConcept.trim(),
+        amount: amt,
+        notes: projAdjNotes.trim() || undefined,
+      });
+      setProjAdjConcept('');
+      setProjAdjAmount('');
+      setProjAdjNotes('');
+    };
+
+    const handleAddContractAdjustment = (contractId: string) => {
+      const amt = parseFloat(ctrAdjAmount);
+      if (!ctrAdjConcept.trim() || !Number.isFinite(amt) || amt <= 0) return;
+      addContractAdjustment({
+        contractId,
+        kind: ctrAdjKind,
+        date: ctrAdjDate || todayISO,
+        concept: ctrAdjConcept.trim(),
+        amount: amt,
+        notes: ctrAdjNotes.trim() || undefined,
+      });
+      setCtrAdjConcept('');
+      setCtrAdjAmount('');
+      setCtrAdjNotes('');
+      setAddingAdjContractId(null);
+    };
 
     // Contractors selectable in the project expense filter dropdown (involved in this project first, then all)
     const projectContractorOptions = (() => {
@@ -760,7 +946,7 @@ export const CODProyectosView: React.FC = () => {
       .filter((i) =>
         filterMov(
           i.date,
-          `#${i.movNumber} ${i.invoiceFolio || ''} ${i.concept} ${i.clientName || ''} ${i.accountName} ${i.companyName}`,
+          `${getDisplayTrackingFolio('I', i)} #${i.movNumber} ${i.invoiceFolio || ''} ${i.concept} ${i.clientName || ''} ${i.accountName} ${i.companyName}`,
           i.isActive
         )
       )
@@ -786,7 +972,7 @@ export const CODProyectosView: React.FC = () => {
         }
         return filterMov(
           e.date,
-          `#${e.movNumber} ${e.invoiceFolio || ''} ${e.concept} ${e.clientName || ''} ${e.contractorName || ''} ${
+          `${getDisplayTrackingFolio('E', e)} #${e.movNumber} ${e.invoiceFolio || ''} ${e.concept} ${e.clientName || ''} ${e.contractorName || ''} ${
             e.category ? EXPENSE_CATEGORY_LABELS[e.category] : ''
           } ${e.accountName} ${e.companyName} ${e.approvalStatus}`,
           e.isActive
@@ -887,7 +1073,8 @@ export const CODProyectosView: React.FC = () => {
           { label: 'Sociedad Anónima (S.A.)', value: companyName },
           { label: 'Cliente Asociado', value: clientName },
           { label: 'RFC Cliente', value: clientObj?.rfc || '—' },
-          { label: 'Contacto Cliente', value: clientObj?.contact || '—' },
+          { label: 'Valor Obra Vigente (Cliente)', value: contractValue > 0 ? `$${fmt(contractValue)}` : '—' },
+          { label: 'Presupuesto Costo Vigente', value: estimatedCostBudget > 0 ? `$${fmt(estimatedCostBudget)}` : '—' },
           { label: 'Estado del Proyecto', value: isProjActive ? 'Activo' : 'Inactivo' },
         ],
         kpis: [
@@ -899,20 +1086,77 @@ export const CODProyectosView: React.FC = () => {
         ],
         sections: [
           {
+            sheetName: 'Presupuesto por Rubro',
+            title: 'Control Presupuestal por Rubro vs. Egresos Reales',
+            columns: [
+              { header: 'Rubro / Categoría', key: 'label', width: 24 },
+              { header: 'Presupuesto Base', key: 'base', format: 'currency' as const, width: 16 },
+              { header: 'Adicionales (+)', key: 'adic', format: 'currency' as const, width: 15 },
+              { header: 'Deductivas (−)', key: 'ded', format: 'currency' as const, width: 15 },
+              { header: 'Presupuesto Vigente', key: 'effective', format: 'currency' as const, width: 17 },
+              { header: 'Ejercido Autorizado', key: 'spent', format: 'currency' as const, width: 17 },
+              { header: 'Disponible / Sobregiro', key: 'diff', format: 'currency' as const, width: 17 },
+              { header: 'Avance %', key: 'pct', width: 11 },
+            ],
+            rows: categoryBudgetRows.map((r) => ({
+              label: r.label,
+              base: r.base,
+              adic: r.adic,
+              ded: r.ded,
+              effective: r.effective,
+              spent: r.spent,
+              diff: r.diff,
+              pct: r.effective > 0 ? `${r.pct.toFixed(1)}%` : r.spent > 0 ? 'Sin ppto.' : '0.0%',
+            })),
+            summaryRow: {
+              label: 'TOTAL PRESUPUESTO POR RUBRO',
+              base: totalCatBudgetBase,
+              adic: totalCatBudgetAdic,
+              ded: totalCatBudgetDed,
+              effective: totalCatBudgetEffective,
+              spent: totalCatBudgetSpent,
+              diff: totalCatBudgetEffective - totalCatBudgetSpent,
+            },
+          },
+          {
+            sheetName: 'Adicionales y Deductivas',
+            title: 'Historial de Adicionales y Deductivas del Proyecto',
+            columns: [
+              { header: 'Fecha', key: 'date', width: 12 },
+              { header: 'Aplica a', key: 'scope', width: 18 },
+              { header: 'Rubro', key: 'category', width: 18 },
+              { header: 'Tipo', key: 'kind', width: 12 },
+              { header: 'Concepto / Motivo', key: 'concept', width: 32 },
+              { header: 'Importe', key: 'amount', format: 'currency' as const, width: 15 },
+              { header: 'Estado', key: 'status', width: 11 },
+            ],
+            rows: projAdjustmentsList.map((a) => ({
+              date: a.date,
+              scope: a.scope === 'venta_cliente' ? 'Valor Venta Cliente' : 'Presupuesto Costo',
+              category: a.category ? EXPENSE_CATEGORY_LABELS[a.category] : 'General',
+              kind: a.kind === 'adicional' ? 'Adicional (+)' : 'Deductiva (−)',
+              concept: a.concept,
+              amount: a.kind === 'adicional' ? a.amount : -a.amount,
+              status: a.isActive !== false ? 'Activo' : 'Inactivo',
+            })),
+          },
+          {
             sheetName: 'Ingresos',
             title: 'Ingresos del Proyecto',
             columns: [
+              { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
               { header: 'Fecha', key: 'date', width: 12 },
-              { header: 'Folio / Factura', key: 'folio', width: 15 },
-              { header: 'Concepto', key: 'concept', width: 30 },
-              { header: 'Cliente', key: 'client', width: 22 },
-              { header: 'Cuenta Depósito', key: 'account', width: 20 },
+              { header: 'Factura / Ref.', key: 'folio', width: 15 },
+              { header: 'Concepto', key: 'concept', width: 28 },
+              { header: 'Cliente', key: 'client', width: 20 },
+              { header: 'Cuenta Depósito', key: 'account', width: 18 },
               { header: 'Subtotal s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
               { header: 'IVA 16%', key: 'iva', format: 'currency' as const, width: 14 },
               { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 15 },
               { header: 'Estado', key: 'status', width: 11 },
             ],
             rows: filteredIncomes.map((i) => ({
+              trackingFolio: getDisplayTrackingFolio('I', i),
               date: i.date,
               folio: i.invoiceFolio || `#${i.movNumber}`,
               concept: i.concept,
@@ -934,11 +1178,12 @@ export const CODProyectosView: React.FC = () => {
             sheetName: 'Egresos',
             title: 'Egresos del Proyecto (por Rubro y Contratista)',
             columns: [
+              { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
               { header: 'Fecha', key: 'date', width: 12 },
-              { header: 'Folio / Factura', key: 'folio', width: 15 },
+              { header: 'Factura / Ref.', key: 'folio', width: 15 },
               { header: 'Rubro / Categoría', key: 'category', width: 18 },
-              { header: 'Concepto / Proveedor', key: 'concept', width: 28 },
-              { header: 'Contratista / Beneficiario', key: 'contractor', width: 22 },
+              { header: 'Concepto / Proveedor', key: 'concept', width: 26 },
+              { header: 'Contratista / Beneficiario', key: 'contractor', width: 20 },
               { header: 'Cuenta Origen', key: 'account', width: 18 },
               { header: 'Autorización', key: 'approval', width: 13 },
               { header: 'Subtotal s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
@@ -947,6 +1192,7 @@ export const CODProyectosView: React.FC = () => {
               { header: 'Estado', key: 'status', width: 11 },
             ],
             rows: filteredExpenses.map((e) => ({
+              trackingFolio: getDisplayTrackingFolio('E', e),
               date: e.date,
               folio: e.invoiceFolio || `#${e.movNumber}`,
               category: e.category ? EXPENSE_CATEGORY_LABELS[e.category] : 'Sin clasificar',
@@ -968,20 +1214,24 @@ export const CODProyectosView: React.FC = () => {
           },
           {
             sheetName: 'Contratistas y Saldos',
-            title: 'Saldos por Pagar a Contratistas',
+            title: 'Saldos por Pagar a Contratistas (Base + Adicionales - Deductivas)',
             columns: [
-              { header: 'Contratista / Beneficiario', key: 'contractor', width: 26 },
-              { header: 'Especialidad', key: 'specialty', width: 18 },
-              { header: 'Rubro Principal', key: 'category', width: 18 },
-              { header: 'Monto Contratado', key: 'contracted', format: 'currency' as const, width: 16 },
-              { header: 'Pagado en Obra', key: 'paid', format: 'currency' as const, width: 16 },
-              { header: 'Saldo por Pagar', key: 'pending', format: 'currency' as const, width: 16 },
+              { header: 'Contratista / Beneficiario', key: 'contractor', width: 24 },
+              { header: 'Especialidad', key: 'specialty', width: 16 },
+              { header: 'Rubro Principal', key: 'category', width: 16 },
+              { header: 'Contrato Base', key: 'base', format: 'currency' as const, width: 15 },
+              { header: 'Adic. / Ded.', key: 'netAdj', format: 'currency' as const, width: 14 },
+              { header: 'Contrato Vigente', key: 'contracted', format: 'currency' as const, width: 16 },
+              { header: 'Pagado en Obra', key: 'paid', format: 'currency' as const, width: 15 },
+              { header: 'Saldo Exigible', key: 'pending', format: 'currency' as const, width: 15 },
               { header: 'Avance %', key: 'progress', width: 11 },
             ],
             rows: contractorLedger.map((c) => ({
               contractor: c.contractorName,
               specialty: c.specialty || '—',
               category: c.primaryCategory ? EXPENSE_CATEGORY_LABELS[c.primaryCategory] : '—',
+              base: c.totalBaseContracted,
+              netAdj: c.totalContractAdicionales - c.totalContractDeductivas,
               contracted: c.totalContracted,
               paid: c.totalPaid,
               pending: c.pendingBalance,
@@ -989,6 +1239,11 @@ export const CODProyectosView: React.FC = () => {
             })),
             summaryRow: {
               contractor: 'TOTALES CONTRATISTAS',
+              base: contractorLedger.reduce((s, c) => s + c.totalBaseContracted, 0),
+              netAdj: contractorLedger.reduce(
+                (s, c) => s + (c.totalContractAdicionales - c.totalContractDeductivas),
+                0
+              ),
               contracted: totalContratadoObra,
               paid: totalPagadoContratistas,
               pending: porPagarContratistas,
@@ -1205,7 +1460,7 @@ export const CODProyectosView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  Presupuesto Costo Est. ($)
+                  Presupuesto Costo Base ($)
                 </label>
                 <input
                   type="number"
@@ -1219,6 +1474,55 @@ export const CODProyectosView: React.FC = () => {
                   className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
                 />
               </div>
+
+              {/* Per-Category Budget Breakdown Editor */}
+              <div className="sm:col-span-6 bg-white/5 border border-white/15 rounded-xl p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>Presupuesto Base por Rubro / Categoría ($) — Alerta automática en Egresos</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sum = ALL_EXPENSE_CATEGORIES.reduce(
+                        (acc, cat) => acc + (parseFloat(editCatBudgets[cat] || '') || 0),
+                        0
+                      );
+                      if (sum > 0) {
+                        setEditForm((prev) => ({
+                          ...prev,
+                          estimatedCostBudget: String(Math.round(sum * 100) / 100),
+                        }));
+                      }
+                    }}
+                    className="px-2.5 py-1 bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 text-[10px] font-bold rounded-lg cursor-pointer"
+                  >
+                    Sumar rubros al Presupuesto Costo Base
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  {ALL_EXPENSE_CATEGORIES.map((cat) => (
+                    <div key={cat}>
+                      <label className="block text-[10px] font-semibold text-slate-300 mb-0.5 truncate">
+                        {EXPENSE_CATEGORY_LABELS[cat]}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={editCatBudgets[cat] ?? ''}
+                        onChange={(e) =>
+                          setEditCatBudgets((prev) => ({ ...prev, [cat]: e.target.value }))
+                        }
+                        placeholder="0.00"
+                        className="w-full px-2 py-1.5 text-xs font-mono font-bold bg-white text-slate-900 rounded-lg"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="sm:col-span-6 flex justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -1226,12 +1530,23 @@ export const CODProyectosView: React.FC = () => {
                     if (editForm.name.trim()) {
                       const saleNum = parseFloat(editForm.contractValue);
                       const costNum = parseFloat(editForm.estimatedCostBudget);
+                      const parsedCats: Partial<Record<ExpenseCategory, number>> = {};
+                      ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+                        const n = parseFloat(editCatBudgets[cat] || '');
+                        if (Number.isFinite(n) && n > 0) parsedCats[cat] = n;
+                      });
+                      const cleanCats = sanitizeCategoryBudgets(parsedCats);
+                      const sumCats = Object.values(cleanCats).reduce((s, v) => s + (v || 0), 0);
                       updateCostCenter(proj.id, {
                         name: editForm.name.trim(),
                         clientId: editForm.clientId || undefined,
                         companyId: editForm.companyId || undefined,
                         contractValue: Number.isFinite(saleNum) ? Math.max(0, saleNum) : 0,
-                        estimatedCostBudget: Number.isFinite(costNum) ? Math.max(0, costNum) : 0,
+                        estimatedCostBudget:
+                          Number.isFinite(costNum) && costNum > 0
+                            ? Math.max(0, costNum)
+                            : sumCats,
+                        categoryBudgets: cleanCats,
                       });
                     }
                     setIsEditingHeader(false);
@@ -1302,6 +1617,14 @@ export const CODProyectosView: React.FC = () => {
                       <PlusCircle className="w-3.5 h-3.5" />
                       <span>Nuevo Egreso</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('presupuesto')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                    >
+                      <Sliders className="w-3.5 h-3.5" />
+                      <span>+ Adicional / Deductiva</span>
+                    </button>
                   </>
                 )}
                 <button
@@ -1314,6 +1637,12 @@ export const CODProyectosView: React.FC = () => {
                       contractValue: String(proj.contractValue || ''),
                       estimatedCostBudget: String(proj.estimatedCostBudget || ''),
                     });
+                    const initialCats: Partial<Record<ExpenseCategory, string>> = {};
+                    ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+                      const v = proj.categoryBudgets?.[cat];
+                      if (v && v > 0) initialCats[cat] = String(v);
+                    });
+                    setEditCatBudgets(initialCats);
                     setIsEditingHeader(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl cursor-pointer"
@@ -1442,18 +1771,34 @@ export const CODProyectosView: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {contractValue > 0 && (
               <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-2xs space-y-2">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-xs gap-2">
                   <span className="font-black text-slate-800 uppercase tracking-wide">
-                    Cobranza al Cliente (Valor del Proyecto)
+                    Cobranza al Cliente (Valor Vigente)
                   </span>
-                  <span className="font-mono font-bold text-emerald-700">
-                    {collectionPct.toFixed(1)}% cobrado
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-emerald-700">
+                      {collectionPct.toFixed(1)}% cobrado
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('presupuesto')}
+                      className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
+                    >
+                      Adicionales →
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div>
-                    <div className="text-[10px] font-bold text-slate-500 uppercase">Valor Obra</div>
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">Valor Vigente</div>
                     <div className="font-mono font-black text-slate-900">${fmt(contractValue)}</div>
+                    {(projEffSummary.ventaAdic > 0 || projEffSummary.ventaDed > 0) && (
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        Base ${fmt(projEffSummary.baseContractValue)}
+                        {projEffSummary.ventaAdic > 0 ? ` +$${fmt(projEffSummary.ventaAdic)}` : ''}
+                        {projEffSummary.ventaDed > 0 ? ` -$${fmt(projEffSummary.ventaDed)}` : ''}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div className="text-[10px] font-bold text-emerald-700 uppercase">Cobrado</div>
@@ -1481,17 +1826,26 @@ export const CODProyectosView: React.FC = () => {
 
             {estimatedCostBudget > 0 && (
               <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-2">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-xs gap-2">
                   <span className="font-black text-slate-800 uppercase tracking-wide">
-                    Control de Presupuesto de Costo
+                    Control de Presupuesto de Costo (Vigente)
                   </span>
-                  <span
-                    className={`font-mono font-bold ${
-                      costBudgetPct > 100 ? 'text-rose-700' : 'text-[#0B2545]'
-                    }`}
-                  >
-                    {costBudgetPct.toFixed(1)}% ejercido
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`font-mono font-bold ${
+                        costBudgetPct > 100 ? 'text-rose-700' : 'text-[#0B2545]'
+                      }`}
+                    >
+                      {costBudgetPct.toFixed(1)}% ejercido
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab('presupuesto')}
+                      className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
+                    >
+                      Ver por Rubro →
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div>
@@ -1499,6 +1853,13 @@ export const CODProyectosView: React.FC = () => {
                     <div className="font-mono font-black text-slate-900">
                       ${fmt(estimatedCostBudget)}
                     </div>
+                    {(projEffSummary.costoAdic > 0 || projEffSummary.costoDed > 0) && (
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        Base ${fmt(projEffSummary.baseCostBudget)}
+                        {projEffSummary.costoAdic > 0 ? ` +$${fmt(projEffSummary.costoAdic)}` : ''}
+                        {projEffSummary.costoDed > 0 ? ` -$${fmt(projEffSummary.costoDed)}` : ''}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div className="text-[10px] font-bold text-rose-700 uppercase">Gasto Real</div>
@@ -1622,6 +1983,11 @@ export const CODProyectosView: React.FC = () => {
               {(
                 [
                   { id: 'movimientos', label: 'Estado de Cuenta', count: unifiedLedger.length },
+                  {
+                    id: 'presupuesto',
+                    label: 'Presupuesto y Adicionales',
+                    count: projAdjustmentsList.length,
+                  },
                   { id: 'ingresos', label: 'Ingresos', count: filteredIncomes.length },
                   { id: 'egresos', label: 'Egresos por Rubro', count: filteredExpenses.length },
                   { id: 'contratistas', label: 'Contratistas y Saldos', count: contractorLedger.length },
@@ -1657,8 +2023,8 @@ export const CODProyectosView: React.FC = () => {
                   type="text"
                   value={movSearch}
                   onChange={(e) => setMovSearch(e.target.value)}
-                  placeholder="Buscar concepto, banco..."
-                  className="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500 w-44"
+                  placeholder="Buscar folio, concepto, banco..."
+                  className="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500 w-48"
                 />
               </div>
 
@@ -1695,12 +2061,471 @@ export const CODProyectosView: React.FC = () => {
             </div>
           </div>
 
+          {/* SUBTAB NEW: PRESUPUESTO POR RUBRO + ADICIONALES Y DEDUCTIVAS */}
+          {detailTab === 'presupuesto' && (
+            <div className="p-4 space-y-6">
+              {/* Section A: Presupuesto por Rubro vs Egresos Reales */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+                      <Sliders className="w-4 h-4 text-[#0B2545]" />
+                      <span>Control Presupuestal por Rubro vs. Gasto Real (c/IVA)</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Compara lo presupuestado (Base + Adicionales − Deductivas) contra los egresos autorizados en cada rubro. Al capturar egresos el sistema te avisará si estás por exceder el rubro.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditForm({
+                        name: proj.name,
+                        clientId: proj.clientId || '',
+                        companyId: proj.companyId || '',
+                        contractValue: String(proj.contractValue || ''),
+                        estimatedCostBudget: String(proj.estimatedCostBudget || ''),
+                      });
+                      const initialCats: Partial<Record<ExpenseCategory, string>> = {};
+                      ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+                        const v = proj.categoryBudgets?.[cat];
+                        if (v && v > 0) initialCats[cat] = String(v);
+                      });
+                      setEditCatBudgets(initialCats);
+                      setIsEditingHeader(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Definir / Editar Presupuesto por Rubro</span>
+                  </button>
+                </div>
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#0B2545] text-white">
+                          <th className="py-2.5 px-3 text-left font-bold">Rubro / Categoría</th>
+                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Ppto. Base</th>
+                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Adic. / Ded.</th>
+                          <th className="py-2.5 px-3 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
+                            Ppto. Vigente
+                          </th>
+                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Ejercido Real</th>
+                          <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Disponible / Excedido</th>
+                          <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap w-36">Avance</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {categoryBudgetRows.map((row) => {
+                          const netAdj = row.adic - row.ded;
+                          const isOver = row.effective > 0 && row.spent > row.effective;
+                          const isWarn = !isOver && row.effective > 0 && row.pct >= 80;
+                          return (
+                            <tr
+                              key={row.category}
+                              onClick={() => {
+                                setExpCategoryFilter(row.category);
+                                setDetailTab('egresos');
+                              }}
+                              className="hover:bg-slate-50 cursor-pointer"
+                              title="Clic para ver los egresos de este rubro"
+                            >
+                              <td className="py-2.5 px-3 font-bold text-slate-900">
+                                <div>{row.label}</div>
+                                <div className="text-[10px] font-normal text-slate-500">
+                                  {row.count} egreso(s) autorizado(s)
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                                {row.base > 0 ? `$${fmt(row.base)}` : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                                {netAdj !== 0 ? (
+                                  <span className={netAdj > 0 ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+                                    {netAdj > 0 ? '+' : '-'}${fmt(Math.abs(netAdj))}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-black bg-slate-50/70 text-[#0B2545]">
+                                {row.effective > 0 ? `$${fmt(row.effective)}` : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
+                                ${fmt(row.spent)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-black">
+                                {row.effective === 0 ? (
+                                  <span className="text-slate-400 font-normal">Sin tope</span>
+                                ) : isOver ? (
+                                  <span className="inline-flex items-center gap-1 text-rose-700">
+                                    <AlertTriangle className="w-3 h-3" />
+                                    Excedido ${fmt(Math.abs(row.diff))}
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-700">${fmt(row.diff)}</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                {row.effective > 0 ? (
+                                  <div className="space-y-1">
+                                    <div className="flex justify-between text-[10px] font-mono font-bold">
+                                      <span
+                                        className={
+                                          isOver
+                                            ? 'text-rose-700'
+                                            : isWarn
+                                            ? 'text-amber-700'
+                                            : 'text-emerald-700'
+                                        }
+                                      >
+                                        {row.pct.toFixed(1)}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${
+                                          isOver
+                                            ? 'bg-rose-600'
+                                            : isWarn
+                                            ? 'bg-amber-500'
+                                            : 'bg-emerald-600'
+                                        }`}
+                                        style={{ width: `${Math.min(100, row.pct)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="text-center text-[10px] text-slate-400">—</div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {uncategorizedSpent > 0 && (
+                          <tr className="bg-amber-50/40">
+                            <td className="py-2 px-3 font-semibold text-amber-900">
+                              Egresos sin clasificar (Sin rubro)
+                            </td>
+                            <td className="py-2 px-3 text-right text-slate-400">—</td>
+                            <td className="py-2 px-3 text-right text-slate-400">—</td>
+                            <td className="py-2 px-3 text-right text-slate-400">—</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-amber-800">
+                              ${fmt(uncategorizedSpent)}
+                            </td>
+                            <td colSpan={2} className="py-2 px-3 text-[10px] text-amber-800">
+                              Asigna un rubro al editar estos egresos para sumarlos al control
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
+                          <td className="py-2.5 px-3 uppercase text-[11px]">Totales por Rubro</td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                            ${fmt(totalCatBudgetBase)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                            {totalCatBudgetAdic - totalCatBudgetDed >= 0 ? '+' : '-'}$
+                            {fmt(Math.abs(totalCatBudgetAdic - totalCatBudgetDed))}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#0B2545]">
+                            ${fmt(totalCatBudgetEffective)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-rose-700">
+                            ${fmt(totalCatBudgetSpent + uncategorizedSpent)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 text-right font-mono tabular-nums ${
+                              totalCatBudgetEffective - (totalCatBudgetSpent + uncategorizedSpent) >= 0
+                                ? 'text-emerald-700'
+                                : 'text-rose-700'
+                            }`}
+                          >
+                            ${fmt(Math.abs(totalCatBudgetEffective - (totalCatBudgetSpent + uncategorizedSpent)))}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono text-[11px]">
+                            {totalCatBudgetEffective > 0
+                              ? `${(((totalCatBudgetSpent + uncategorizedSpent) / totalCatBudgetEffective) * 100).toFixed(1)}%`
+                              : '—'}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section B: Adicionales y Deductivas al Proyecto */}
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <div>
+                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+                    <PlusCircle className="w-4 h-4 text-sky-600" />
+                    <span>Adicionales (+) y Deductivas (−) del Proyecto</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Registra ampliaciones o reducciones sin sobrescribir el presupuesto original. Si aplica a <strong>Valor Venta Cliente</strong> actualiza automáticamente tu <em>Por Cobrar</em>; si aplica a <strong>Presupuesto Costo</strong> actualiza el tope del proyecto y del rubro seleccionado.
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={handleAddProjectAdjustment}
+                  className="bg-slate-50/80 border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end"
+                >
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Aplica a *</label>
+                    <select
+                      value={projAdjScope}
+                      onChange={(e) => {
+                        const val = e.target.value as 'venta_cliente' | 'costo_obra';
+                        setProjAdjScope(val);
+                        if (val === 'venta_cliente') setProjAdjCategory('');
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl cursor-pointer"
+                    >
+                      <option value="venta_cliente">Valor Venta Cliente</option>
+                      <option value="costo_obra">Presupuesto Costo</option>
+                    </select>
+                  </div>
+
+                  {projAdjScope === 'costo_obra' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Rubro (Opcional)
+                      </label>
+                      <select
+                        value={projAdjCategory}
+                        onChange={(e) => setProjAdjCategory(e.target.value as '' | ExpenseCategory)}
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer"
+                      >
+                        <option value="">General de Obra</option>
+                        {ALL_EXPENSE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {EXPENSE_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Tipo *</label>
+                    <div className="grid grid-cols-2 gap-1 bg-white border border-slate-300 rounded-xl p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setProjAdjKind('adicional')}
+                        className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          projAdjKind === 'adicional'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Adic.</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProjAdjKind('deductiva')}
+                        className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          projAdjKind === 'deductiva'
+                            ? 'bg-rose-600 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Minus className="w-3 h-3" />
+                        <span>Ded.</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Fecha *</label>
+                    <input
+                      type="date"
+                      required
+                      value={projAdjDate}
+                      onChange={(e) => setProjAdjDate(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-300 rounded-xl"
+                    />
+                  </div>
+
+                  <div className={projAdjScope === 'costo_obra' ? 'lg:col-span-1' : 'lg:col-span-2'}>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Concepto / Motivo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={projAdjConcept}
+                      onChange={(e) => setProjAdjConcept(e.target.value)}
+                      placeholder="Ej. Ampliación terraza / Cambio acabado"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Importe ($) *</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={projAdjAmount}
+                      onChange={(e) => setProjAdjAmount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-2.5 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="flex gap-2">
+                    <div className="flex-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Notas</label>
+                      <input
+                        type="text"
+                        value={projAdjNotes}
+                        onChange={(e) => setProjAdjNotes(e.target.value)}
+                        placeholder="Opcional"
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-xl"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-3.5 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer h-[34px] self-end shrink-0"
+                    >
+                      Agregar
+                    </button>
+                  </div>
+                </form>
+
+                {/* Project Adjustments Table */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                          <th className="py-2.5 px-3 text-left font-bold">Fecha</th>
+                          <th className="py-2.5 px-3 text-left font-bold">Aplica a</th>
+                          <th className="py-2.5 px-3 text-left font-bold">Tipo</th>
+                          <th className="py-2.5 px-3 text-left font-bold">Concepto / Notas</th>
+                          <th className="py-2.5 px-3 text-right font-bold">Importe</th>
+                          <th className="py-2.5 px-3 text-center font-bold">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {projAdjustmentsList.map((adj) => {
+                          const isAct = adj.isActive !== false;
+                          return (
+                            <tr
+                              key={adj.id}
+                              className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50 opacity-55'}
+                            >
+                              <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">
+                                {adj.date}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    adj.scope === 'venta_cliente'
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      : 'bg-sky-50 text-sky-800 border border-sky-200'
+                                  }`}
+                                >
+                                  {adj.scope === 'venta_cliente'
+                                    ? 'Valor Venta Cliente'
+                                    : adj.category
+                                    ? `Costo · ${EXPENSE_CATEGORY_LABELS[adj.category]}`
+                                    : 'Presupuesto Costo'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                {adj.kind === 'adicional' ? (
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                    <Plus className="w-3 h-3" />
+                                    Adicional
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                    <Minus className="w-3 h-3" />
+                                    Deductiva
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className={`font-bold text-slate-900 ${!isAct ? 'line-through' : ''}`}>
+                                  {adj.concept}
+                                </div>
+                                {adj.notes && (
+                                  <div className="text-[10px] text-slate-500">{adj.notes}</div>
+                                )}
+                              </td>
+                              <td
+                                className={`py-2.5 px-3 text-right font-mono tabular-nums font-black whitespace-nowrap ${
+                                  adj.kind === 'adicional' ? 'text-emerald-700' : 'text-rose-700'
+                                }`}
+                              >
+                                {adj.kind === 'adicional' ? '+' : '-'}${fmt(adj.amount)}
+                              </td>
+                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleProjectAdjustmentActive(adj.id)}
+                                    className={`p-1 rounded cursor-pointer ${
+                                      isAct
+                                        ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                        : 'text-emerald-600 hover:bg-emerald-50'
+                                    }`}
+                                    title={isAct ? 'Desactivar ajuste' : 'Reactivar ajuste'}
+                                  >
+                                    <Power className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteModal({
+                                        title: '¿Eliminar adicional / deductiva?',
+                                        description: `Se eliminará "${adj.concept}" (${adj.kind === 'adicional' ? '+' : '-'}$${fmt(adj.amount)}) de Supabase.`,
+                                        onConfirm: () => {
+                                          deleteProjectAdjustment(adj.id);
+                                          setDeleteModal(null);
+                                        },
+                                      })
+                                    }
+                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                                    title="Eliminar"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {projAdjustmentsList.length === 0 && (
+                          <tr>
+                            <td colSpan={6} className="py-8 text-center text-slate-400">
+                              Aún no hay adicionales ni deductivas registrados en esta obra.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* SUBTAB 1: ESTADO DE CUENTA UNIFICADO */}
           {detailTab === 'movimientos' && (
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#0B2545] text-white">
+                    <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                     <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                     <th className="py-3 px-3 text-left font-bold">Tipo</th>
                     <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto</th>
@@ -1721,11 +2546,36 @@ export const CODProyectosView: React.FC = () => {
                     const isRejectedExp =
                       item.kind === 'egreso' && item.raw.approvalStatus === 'rechazado';
 
+                    const tFolio = getDisplayTrackingFolio(
+                      item.kind === 'ingreso' ? 'I' : 'E',
+                      item.raw
+                    );
+                    const copyKey = `mov-${item.kind}-${item.raw.id}`;
+
                     return (
                       <tr
                         key={`${item.kind}-${item.raw.id}`}
                         className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
                       >
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyFolio(tFolio, copyKey)}
+                            title="Copiar Folio para referencia bancaria SPEI"
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold cursor-pointer ${
+                              copiedFolioKey === copyKey
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-slate-100 hover:bg-slate-200 text-[#0B2545] border-slate-300'
+                            }`}
+                          >
+                            <span>{tFolio}</span>
+                            {copiedFolioKey === copyKey ? (
+                              <Check className="w-2.5 h-2.5" />
+                            ) : (
+                              <Copy className="w-2.5 h-2.5 opacity-60" />
+                            )}
+                          </button>
+                        </td>
                         <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
                           {item.date}
                         </td>
@@ -1748,7 +2598,7 @@ export const CODProyectosView: React.FC = () => {
                             <span className={!isAct ? 'line-through' : ''}>{item.raw.concept}</span>
                             {item.raw.invoiceFolio && (
                               <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
-                                Folio: {item.raw.invoiceFolio}
+                                Fact: {item.raw.invoiceFolio}
                               </span>
                             )}
                             {!isAct && (
@@ -1812,6 +2662,8 @@ export const CODProyectosView: React.FC = () => {
                                     filename: `CDO_Ingreso_${r.id}`,
                                     isActive: r.isActive !== false,
                                     fields: [
+                                      { label: 'Folio Seguimiento (Banco)', value: tFolio, highlight: true },
+                                      { label: 'Factura / Ref.', value: r.invoiceFolio || '—' },
                                       { label: 'Proyecto / Obra', value: proj.name },
                                       { label: 'Fecha', value: r.date },
                                       { label: 'Concepto', value: r.concept },
@@ -1846,6 +2698,8 @@ export const CODProyectosView: React.FC = () => {
                                     isActive: r.isActive !== false,
                                     extraBadge: r.approvalStatus.toUpperCase(),
                                     fields: [
+                                      { label: 'Folio Seguimiento (Banco)', value: tFolio, highlight: true },
+                                      { label: 'Factura / Ref.', value: r.invoiceFolio || '—' },
                                       { label: 'Proyecto / Obra', value: proj.name },
                                       { label: 'Fecha', value: r.date },
                                       {
@@ -1901,7 +2755,7 @@ export const CODProyectosView: React.FC = () => {
                   })}
                   {unifiedLedger.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-10 text-center text-slate-400">
+                      <td colSpan={9} className="py-10 text-center text-slate-400">
                         Este proyecto aún no tiene ingresos ni egresos registrados con estos filtros.
                       </td>
                     </tr>
@@ -1917,6 +2771,7 @@ export const CODProyectosView: React.FC = () => {
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#0B2545] text-white">
+                    <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                     <th className="py-3 px-3 text-left font-bold">Fecha</th>
                     <th className="py-3 px-3 text-left font-bold">Concepto</th>
                     <th className="py-3 px-3 text-left font-bold">Cliente</th>
@@ -1932,11 +2787,32 @@ export const CODProyectosView: React.FC = () => {
                 <tbody className="divide-y divide-slate-200">
                   {filteredIncomes.map((inc) => {
                     const isAct = inc.isActive !== false;
+                    const tFolio = getDisplayTrackingFolio('I', inc);
+                    const copyKey = `inc-${inc.id}`;
                     return (
                       <tr
                         key={inc.id}
                         className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
                       >
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyFolio(tFolio, copyKey)}
+                            title="Copiar Folio para referencia bancaria"
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold cursor-pointer ${
+                              copiedFolioKey === copyKey
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+                            }`}
+                          >
+                            <span>{tFolio}</span>
+                            {copiedFolioKey === copyKey ? (
+                              <Check className="w-2.5 h-2.5" />
+                            ) : (
+                              <Copy className="w-2.5 h-2.5 opacity-60" />
+                            )}
+                          </button>
+                        </td>
                         <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
                           {inc.date}
                         </td>
@@ -1945,7 +2821,7 @@ export const CODProyectosView: React.FC = () => {
                             <span className={!isAct ? 'line-through' : ''}>{inc.concept}</span>
                             {inc.invoiceFolio && (
                               <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
-                                Folio: {inc.invoiceFolio}
+                                Fact: {inc.invoiceFolio}
                               </span>
                             )}
                             {!isAct && (
@@ -1991,6 +2867,8 @@ export const CODProyectosView: React.FC = () => {
                                   filename: `CDO_Ingreso_${inc.id}`,
                                   isActive: isAct,
                                   fields: [
+                                    { label: 'Folio Seguimiento (Banco)', value: tFolio, highlight: true },
+                                    { label: 'Factura / Ref.', value: inc.invoiceFolio || '—' },
                                     { label: 'Proyecto', value: proj.name },
                                     { label: 'Fecha', value: inc.date },
                                     { label: 'Concepto', value: inc.concept },
@@ -2066,7 +2944,7 @@ export const CODProyectosView: React.FC = () => {
                   })}
                   {filteredIncomes.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-10 text-center text-slate-400">
+                      <td colSpan={9} className="py-10 text-center text-slate-400">
                         Sin ingresos registrados para este proyecto.
                       </td>
                     </tr>
@@ -2075,7 +2953,7 @@ export const CODProyectosView: React.FC = () => {
                 {filteredIncomes.length > 0 && (
                   <tfoot>
                     <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
-                      <td colSpan={4} className="py-3 px-3 text-right uppercase text-[11px]">
+                      <td colSpan={5} className="py-3 px-3 text-right uppercase text-[11px]">
                         Totales Ingresos Activos ({filteredIncomesTotals.count})
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums">
@@ -2171,6 +3049,7 @@ export const CODProyectosView: React.FC = () => {
                 <table className="w-full text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#0B2545] text-white">
+                      <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                       <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                       <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Rubro</th>
                       <th className="py-3 px-3 text-left font-bold min-w-[180px]">Concepto / Proveedor</th>
@@ -2188,11 +3067,32 @@ export const CODProyectosView: React.FC = () => {
                     {filteredExpenses.map((exp) => {
                       const isAct = exp.isActive !== false;
                       const canModExp = isAdmin || exp.approvalStatus !== 'autorizado';
+                      const tFolio = getDisplayTrackingFolio('E', exp);
+                      const copyKey = `exp-${exp.id}`;
                       return (
                         <tr
                           key={exp.id}
                           className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
                         >
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyFolio(tFolio, copyKey)}
+                              title="Copiar Folio para referencia bancaria SPEI"
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold cursor-pointer ${
+                                copiedFolioKey === copyKey
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-200'
+                              }`}
+                            >
+                              <span>{tFolio}</span>
+                              {copiedFolioKey === copyKey ? (
+                                <Check className="w-2.5 h-2.5" />
+                              ) : (
+                                <Copy className="w-2.5 h-2.5 opacity-60" />
+                              )}
+                            </button>
+                          </td>
                           <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
                             {exp.date}
                           </td>
@@ -2215,7 +3115,7 @@ export const CODProyectosView: React.FC = () => {
                               <span className={!isAct ? 'line-through' : ''}>{exp.concept}</span>
                               {exp.invoiceFolio && (
                                 <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
-                                  Folio: {exp.invoiceFolio}
+                                  Fact: {exp.invoiceFolio}
                                 </span>
                               )}
                               {!isAct && (
@@ -2314,6 +3214,8 @@ export const CODProyectosView: React.FC = () => {
                                       isActive: isAct,
                                       extraBadge: exp.approvalStatus.toUpperCase(),
                                       fields: [
+                                        { label: 'Folio Seguimiento (Banco)', value: tFolio, highlight: true },
+                                        { label: 'Factura / Ref.', value: exp.invoiceFolio || '—' },
                                         { label: 'Proyecto', value: proj.name },
                                         { label: 'Fecha', value: exp.date },
                                         {
@@ -2412,7 +3314,7 @@ export const CODProyectosView: React.FC = () => {
                     })}
                     {filteredExpenses.length === 0 && (
                       <tr>
-                        <td colSpan={9} className="py-10 text-center text-slate-400">
+                        <td colSpan={10} className="py-10 text-center text-slate-400">
                           Sin egresos que coincidan con los filtros seleccionados en esta obra.
                         </td>
                       </tr>
@@ -2421,7 +3323,7 @@ export const CODProyectosView: React.FC = () => {
                   {filteredExpenses.length > 0 && (
                     <tfoot>
                       <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
-                        <td colSpan={6} className="py-3 px-3 text-right uppercase text-[11px]">
+                        <td colSpan={7} className="py-3 px-3 text-right uppercase text-[11px]">
                           Totales Egresos Autorizados ({filteredExpensesTotals.count})
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums">
@@ -2711,7 +3613,24 @@ export const CODProyectosView: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-800">
-                            {row.totalContracted > 0 ? `$${fmt(row.totalContracted)}` : 'Sin contrato'}
+                            {row.totalContracted > 0 ? (
+                              <div>
+                                <div>${fmt(row.totalContracted)}</div>
+                                {(row.totalContractAdicionales > 0 || row.totalContractDeductivas > 0) && (
+                                  <div className="text-[10px] font-normal text-slate-500">
+                                    Base ${fmt(row.totalBaseContracted)}
+                                    {row.totalContractAdicionales > 0
+                                      ? ` +$${fmt(row.totalContractAdicionales)}`
+                                      : ''}
+                                    {row.totalContractDeductivas > 0
+                                      ? ` -$${fmt(row.totalContractDeductivas)}`
+                                      : ''}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              'Sin contrato'
+                            )}
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-blue-700">
                             {row.totalRetainedHeld > 0 ? `$${fmt(row.totalRetainedHeld)}` : '—'}
@@ -2809,7 +3728,7 @@ export const CODProyectosView: React.FC = () => {
                             <th className="py-2.5 px-3 text-left font-bold">Contratista</th>
                             <th className="py-2.5 px-3 text-left font-bold">Rubro</th>
                             <th className="py-2.5 px-3 text-left font-bold">Concepto / Alcance</th>
-                            <th className="py-2.5 px-3 text-right font-bold">Contratado</th>
+                            <th className="py-2.5 px-3 text-right font-bold">Base / Vigente</th>
                             <th className="py-2.5 px-3 text-center font-bold">Fondo Garantía</th>
                             <th className="py-2.5 px-3 text-left font-bold">Notas</th>
                             <th className="py-2.5 px-3 text-center font-bold">Acciones</th>
@@ -2819,262 +3738,459 @@ export const CODProyectosView: React.FC = () => {
                           {projContracts.map((pc) => {
                             const isAct = pc.isActive !== false;
                             const isEditing = editingContractId === pc.id;
+                            const isAddingAdj = addingAdjContractId === pc.id;
+                            const eff = computeContractEffectiveSummary(pc, contractAdjustments);
+                            const thisContractAdjs = contractAdjustments
+                              .filter((a) => a.contractId === pc.id)
+                              .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
                             const retPct = pc.retentionPct || 0;
-                            const retAmount = (pc.contractedAmount * retPct) / 100;
+                            const retAmount = (eff.effectiveAmount * retPct) / 100;
                             return (
-                              <tr
-                                key={pc.id}
-                                className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50 opacity-60'}
-                              >
-                                <td className="py-2.5 px-3 font-bold text-slate-900">
-                                  <div>{pc.contractorName}</div>
-                                  <div className="text-[10px] font-normal text-slate-500">
-                                    Base: {pc.includesIva === false ? 'Subtotal s/IVA' : 'Total c/IVA'}
-                                  </div>
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {isEditing ? (
-                                    <select
-                                      value={editContractData.category}
-                                      onChange={(e) =>
-                                        setEditContractData({
-                                          ...editContractData,
-                                          category: e.target.value as ExpenseCategory,
-                                        })
-                                      }
-                                      className="px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                                    >
-                                      {(
-                                        Object.entries(EXPENSE_CATEGORY_LABELS) as [
-                                          ExpenseCategory,
-                                          string
-                                        ][]
-                                      ).map(([k, l]) => (
-                                        <option key={k} value={k}>
-                                          {l}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  ) : (
-                                    EXPENSE_CATEGORY_LABELS[pc.category]
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {isEditing ? (
-                                    <input
-                                      type="text"
-                                      value={editContractData.description}
-                                      onChange={(e) =>
-                                        setEditContractData({
-                                          ...editContractData,
-                                          description: e.target.value,
-                                        })
-                                      }
-                                      className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                                    />
-                                  ) : (
-                                    <span className={!isAct ? 'line-through' : ''}>
-                                      {pc.description}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
-                                  {isEditing ? (
-                                    <div className="flex flex-col items-end gap-1">
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        value={editContractData.contractedAmount}
-                                        onChange={(e) =>
-                                          setEditContractData({
-                                            ...editContractData,
-                                            contractedAmount: e.target.value,
-                                          })
-                                        }
-                                        className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
-                                      />
-                                      <select
-                                        value={editContractData.includesIva ? 'con_iva' : 'sin_iva'}
-                                        onChange={(e) =>
-                                          setEditContractData({
-                                            ...editContractData,
-                                            includesIva: e.target.value === 'con_iva',
-                                          })
-                                        }
-                                        className="px-1.5 py-0.5 border border-amber-400 rounded text-[10px]"
-                                      >
-                                        <option value="con_iva">Total c/IVA</option>
-                                        <option value="sin_iva">Subtotal s/IVA</option>
-                                      </select>
+                              <React.Fragment key={pc.id}>
+                                <tr
+                                  className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50 opacity-60'}
+                                >
+                                  <td className="py-2.5 px-3 font-bold text-slate-900">
+                                    <div>{pc.contractorName}</div>
+                                    <div className="text-[10px] font-normal text-slate-500">
+                                      Base: {pc.includesIva === false ? 'Subtotal s/IVA' : 'Total c/IVA'}
                                     </div>
-                                  ) : (
-                                    `$${fmt(pc.contractedAmount)}`
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                  {isEditing ? (
-                                    <input
-                                      type="number"
-                                      step="0.5"
-                                      min="0"
-                                      max="100"
-                                      value={editContractData.retentionPct}
-                                      onChange={(e) =>
-                                        setEditContractData({
-                                          ...editContractData,
-                                          retentionPct: e.target.value,
-                                        })
-                                      }
-                                      className="w-16 px-2 py-1 border border-amber-400 rounded-lg text-xs text-center font-mono"
-                                    />
-                                  ) : retPct > 0 ? (
-                                    <div className="inline-flex flex-col items-center gap-1">
-                                      <span className="font-mono font-bold text-blue-800">
-                                        {retPct}% (${fmt(retAmount)})
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => toggleProjectContractRetentionReleased(pc.id)}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
-                                          pc.retentionReleased
-                                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                            : 'bg-blue-100 text-blue-900 hover:bg-blue-200'
-                                        }`}
-                                        title={
-                                          pc.retentionReleased
-                                            ? 'Fondo ya liberado · clic para volver a retener'
-                                            : 'Clic para liberar el fondo de garantía al cierre de obra'
-                                        }
-                                      >
-                                        {pc.retentionReleased ? (
-                                          <>
-                                            <Unlock className="w-2.5 h-2.5" />
-                                            <span>Liberado</span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Lock className="w-2.5 h-2.5" />
-                                            <span>Liberar Fondo</span>
-                                          </>
-                                        )}
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <span className="text-slate-400">0%</span>
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-500">
-                                  {isEditing ? (
-                                    <input
-                                      type="text"
-                                      value={editContractData.notes}
-                                      onChange={(e) =>
-                                        setEditContractData({
-                                          ...editContractData,
-                                          notes: e.target.value,
-                                        })
-                                      }
-                                      className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
-                                    />
-                                  ) : (
-                                    pc.notes || '—'
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                  <div className="inline-flex items-center gap-1">
+                                  </td>
+                                  <td className="py-2.5 px-3">
                                     {isEditing ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const amt = parseFloat(editContractData.contractedAmount);
-                                            const rp = parseFloat(editContractData.retentionPct);
-                                            if (
-                                              editContractData.description.trim() &&
-                                              Number.isFinite(amt)
-                                            ) {
-                                              updateProjectContract(pc.id, {
-                                                description: editContractData.description.trim(),
-                                                category: editContractData.category,
-                                                contractedAmount: amt,
-                                                includesIva: editContractData.includesIva,
-                                                retentionPct: Number.isFinite(rp)
-                                                  ? Math.min(100, Math.max(0, rp))
-                                                  : 0,
-                                                notes: editContractData.notes.trim() || undefined,
-                                              });
-                                            }
-                                            setEditingContractId(null);
-                                          }}
-                                          className="p-1 text-emerald-700 hover:bg-emerald-50 rounded cursor-pointer"
-                                          title="Guardar"
-                                        >
-                                          <Check className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setEditingContractId(null)}
-                                          className="p-1 text-slate-500 hover:bg-slate-100 rounded cursor-pointer"
-                                          title="Cancelar"
-                                        >
-                                          <X className="w-3.5 h-3.5" />
-                                        </button>
-                                      </>
+                                      <select
+                                        value={editContractData.category}
+                                        onChange={(e) =>
+                                          setEditContractData({
+                                            ...editContractData,
+                                            category: e.target.value as ExpenseCategory,
+                                          })
+                                        }
+                                        className="px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                                      >
+                                        {(
+                                          Object.entries(EXPENSE_CATEGORY_LABELS) as [
+                                            ExpenseCategory,
+                                            string
+                                          ][]
+                                        ).map(([k, l]) => (
+                                          <option key={k} value={k}>
+                                            {l}
+                                          </option>
+                                        ))}
+                                      </select>
                                     ) : (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingContractId(pc.id);
+                                      EXPENSE_CATEGORY_LABELS[pc.category]
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    {isEditing ? (
+                                      <input
+                                        type="text"
+                                        value={editContractData.description}
+                                        onChange={(e) =>
+                                          setEditContractData({
+                                            ...editContractData,
+                                            description: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                                      />
+                                    ) : (
+                                      <span className={!isAct ? 'line-through' : ''}>
+                                        {pc.description}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
+                                    {isEditing ? (
+                                      <div className="flex flex-col items-end gap-1">
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          value={editContractData.contractedAmount}
+                                          onChange={(e) =>
                                             setEditContractData({
-                                              description: pc.description,
-                                              category: pc.category,
-                                              contractedAmount: String(pc.contractedAmount),
-                                              includesIva: pc.includesIva !== false,
-                                              retentionPct: String(pc.retentionPct ?? 0),
-                                              notes: pc.notes || '',
-                                            });
-                                          }}
-                                          className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"
-                                          title="Editar contrato"
-                                        >
-                                          <Edit3 className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => toggleProjectContractActive(pc.id)}
-                                          className={`p-1 rounded cursor-pointer ${
-                                            isAct
-                                              ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                              : 'text-emerald-600 hover:bg-emerald-50'
-                                          }`}
-                                          title={isAct ? 'Desactivar contrato' : 'Reactivar contrato'}
-                                        >
-                                          <Power className="w-3.5 h-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDeleteModal({
-                                              title: '¿Eliminar contrato de obra?',
-                                              description: `Se eliminará el acuerdo "${pc.description}" con ${pc.contractorName} ($${fmt(pc.contractedAmount)}) de Supabase. Los egresos ya pagados no se eliminarán.`,
-                                              onConfirm: () => {
-                                                deleteProjectContract(pc.id);
-                                                setDeleteModal(null);
-                                              },
+                                              ...editContractData,
+                                              contractedAmount: e.target.value,
                                             })
                                           }
-                                          className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                                          title="Eliminar contrato"
+                                          className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
+                                        />
+                                        <select
+                                          value={editContractData.includesIva ? 'con_iva' : 'sin_iva'}
+                                          onChange={(e) =>
+                                            setEditContractData({
+                                              ...editContractData,
+                                              includesIva: e.target.value === 'con_iva',
+                                            })
+                                          }
+                                          className="px-1.5 py-0.5 border border-amber-400 rounded text-[10px]"
                                         >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </>
+                                          <option value="con_iva">Total c/IVA</option>
+                                          <option value="sin_iva">Subtotal s/IVA</option>
+                                        </select>
+                                      </div>
+                                    ) : (
+                                      <div>
+                                        <div className="text-slate-900">${fmt(eff.effectiveAmount)}</div>
+                                        {(eff.adicionales > 0 || eff.deductivas > 0) && (
+                                          <div className="text-[10px] font-normal text-slate-500">
+                                            Base ${fmt(eff.baseAmount)}
+                                            {eff.adicionales > 0 ? ` +$${fmt(eff.adicionales)}` : ''}
+                                            {eff.deductivas > 0 ? ` -$${fmt(eff.deductivas)}` : ''}
+                                          </div>
+                                        )}
+                                      </div>
                                     )}
-                                  </div>
-                                </td>
-                              </tr>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                    {isEditing ? (
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        min="0"
+                                        max="100"
+                                        value={editContractData.retentionPct}
+                                        onChange={(e) =>
+                                          setEditContractData({
+                                            ...editContractData,
+                                            retentionPct: e.target.value,
+                                          })
+                                        }
+                                        className="w-16 px-2 py-1 border border-amber-400 rounded-lg text-xs text-center font-mono"
+                                      />
+                                    ) : retPct > 0 ? (
+                                      <div className="inline-flex flex-col items-center gap-1">
+                                        <span className="font-mono font-bold text-blue-800">
+                                          {retPct}% (${fmt(retAmount)})
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleProjectContractRetentionReleased(pc.id)}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                                            pc.retentionReleased
+                                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                              : 'bg-blue-100 text-blue-900 hover:bg-blue-200'
+                                          }`}
+                                          title={
+                                            pc.retentionReleased
+                                              ? 'Fondo ya liberado · clic para volver a retener'
+                                              : 'Clic para liberar el fondo de garantía al cierre de obra'
+                                          }
+                                        >
+                                          {pc.retentionReleased ? (
+                                            <>
+                                              <Unlock className="w-2.5 h-2.5" />
+                                              <span>Liberado</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Lock className="w-2.5 h-2.5" />
+                                              <span>Liberar Fondo</span>
+                                            </>
+                                          )}
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span className="text-slate-400">0%</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-500">
+                                    {isEditing ? (
+                                      <input
+                                        type="text"
+                                        value={editContractData.notes}
+                                        onChange={(e) =>
+                                          setEditContractData({
+                                            ...editContractData,
+                                            notes: e.target.value,
+                                          })
+                                        }
+                                        className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                                      />
+                                    ) : (
+                                      pc.notes || '—'
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1">
+                                      {isEditing ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const amt = parseFloat(editContractData.contractedAmount);
+                                              const rp = parseFloat(editContractData.retentionPct);
+                                              if (
+                                                editContractData.description.trim() &&
+                                                Number.isFinite(amt)
+                                              ) {
+                                                updateProjectContract(pc.id, {
+                                                  description: editContractData.description.trim(),
+                                                  category: editContractData.category,
+                                                  contractedAmount: amt,
+                                                  includesIva: editContractData.includesIva,
+                                                  retentionPct: Number.isFinite(rp)
+                                                    ? Math.min(100, Math.max(0, rp))
+                                                    : 0,
+                                                  notes: editContractData.notes.trim() || undefined,
+                                                });
+                                              }
+                                              setEditingContractId(null);
+                                            }}
+                                            className="p-1 text-emerald-700 hover:bg-emerald-50 rounded cursor-pointer"
+                                            title="Guardar"
+                                          >
+                                            <Check className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingContractId(null)}
+                                            className="p-1 text-slate-500 hover:bg-slate-100 rounded cursor-pointer"
+                                            title="Cancelar"
+                                          >
+                                            <X className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (isAddingAdj) {
+                                                setAddingAdjContractId(null);
+                                              } else {
+                                                setAddingAdjContractId(pc.id);
+                                                setCtrAdjKind('adicional');
+                                                setCtrAdjDate(todayISO);
+                                                setCtrAdjConcept('');
+                                                setCtrAdjAmount('');
+                                                setCtrAdjNotes('');
+                                              }
+                                            }}
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                                              isAddingAdj
+                                                ? 'bg-sky-600 text-white'
+                                                : 'bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200'
+                                            }`}
+                                            title="Registrar adicional o deductiva a este contrato"
+                                          >
+                                            + Adic./Ded.
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingContractId(pc.id);
+                                              setEditContractData({
+                                                description: pc.description,
+                                                category: pc.category,
+                                                contractedAmount: String(pc.contractedAmount),
+                                                includesIva: pc.includesIva !== false,
+                                                retentionPct: String(pc.retentionPct ?? 0),
+                                                notes: pc.notes || '',
+                                              });
+                                            }}
+                                            className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"
+                                            title="Editar contrato base"
+                                          >
+                                            <Edit3 className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleProjectContractActive(pc.id)}
+                                            className={`p-1 rounded cursor-pointer ${
+                                              isAct
+                                                ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                                : 'text-emerald-600 hover:bg-emerald-50'
+                                            }`}
+                                            title={isAct ? 'Desactivar contrato' : 'Reactivar contrato'}
+                                          >
+                                            <Power className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setDeleteModal({
+                                                title: '¿Eliminar contrato de obra?',
+                                                description: `Se eliminará el acuerdo "${pc.description}" con ${pc.contractorName} ($${fmt(eff.effectiveAmount)}) y sus adicionales/deductivas de Supabase. Los egresos ya pagados no se eliminarán.`,
+                                                onConfirm: () => {
+                                                  deleteProjectContract(pc.id);
+                                                  setDeleteModal(null);
+                                                },
+                                              })
+                                            }
+                                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                                            title="Eliminar contrato"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+
+                                {/* Inline Addenda Form for this Contract */}
+                                {isAddingAdj && (
+                                  <tr className="bg-sky-50/70">
+                                    <td colSpan={7} className="p-3">
+                                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
+                                        <div>
+                                          <label className="block text-[10px] font-bold text-sky-900 mb-1">
+                                            Tipo de Ajuste
+                                          </label>
+                                          <div className="grid grid-cols-2 gap-1 bg-white border border-sky-300 rounded-lg p-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => setCtrAdjKind('adicional')}
+                                              className={`py-1 rounded text-[10px] font-bold cursor-pointer ${
+                                                ctrAdjKind === 'adicional'
+                                                  ? 'bg-emerald-600 text-white'
+                                                  : 'text-slate-600'
+                                              }`}
+                                            >
+                                              + Adicional
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setCtrAdjKind('deductiva')}
+                                              className={`py-1 rounded text-[10px] font-bold cursor-pointer ${
+                                                ctrAdjKind === 'deductiva'
+                                                  ? 'bg-rose-600 text-white'
+                                                  : 'text-slate-600'
+                                              }`}
+                                            >
+                                              − Deductiva
+                                            </button>
+                                          </div>
+                                        </div>
+                                        <div>
+                                          <label className="block text-[10px] font-bold text-sky-900 mb-1">
+                                            Fecha
+                                          </label>
+                                          <input
+                                            type="date"
+                                            value={ctrAdjDate}
+                                            onChange={(e) => setCtrAdjDate(e.target.value)}
+                                            className="w-full px-2 py-1.5 text-xs font-mono bg-white border border-sky-300 rounded-lg"
+                                          />
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                          <label className="block text-[10px] font-bold text-sky-900 mb-1">
+                                            Concepto / Trabajo Extra o Deductiva *
+                                          </label>
+                                          <input
+                                            type="text"
+                                            value={ctrAdjConcept}
+                                            onChange={(e) => setCtrAdjConcept(e.target.value)}
+                                            placeholder="Ej. Muro adicional en patio / Partida cancelada"
+                                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-sky-300 rounded-lg"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block text-[10px] font-bold text-sky-900 mb-1">
+                                            Importe ($) *
+                                          </label>
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0.01"
+                                            value={ctrAdjAmount}
+                                            onChange={(e) => setCtrAdjAmount(e.target.value)}
+                                            placeholder="0.00"
+                                            className="w-full px-2 py-1.5 text-xs font-mono font-bold bg-white border border-sky-300 rounded-lg"
+                                          />
+                                        </div>
+                                        <div className="flex gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAddContractAdjustment(pc.id)}
+                                            className="flex-1 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer"
+                                          >
+                                            Guardar
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setAddingAdjContractId(null)}
+                                            className="px-2.5 py-1.5 bg-white border border-slate-300 text-slate-600 text-xs font-bold rounded-lg cursor-pointer"
+                                          >
+                                            Cerrar
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+
+                                {/* Existing Addenda Rows under this Contract */}
+                                {thisContractAdjs.map((cadj) => {
+                                  const adjAct = cadj.isActive !== false;
+                                  return (
+                                    <tr
+                                      key={cadj.id}
+                                      className={`bg-slate-50/70 text-[11px] ${!adjAct ? 'opacity-50' : ''}`}
+                                    >
+                                      <td className="py-1.5 px-3 pl-7 text-slate-500 font-mono whitespace-nowrap">
+                                        ↳ {cadj.date}
+                                      </td>
+                                      <td className="py-1.5 px-3 whitespace-nowrap">
+                                        {cadj.kind === 'adicional' ? (
+                                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                                            + Adicional
+                                          </span>
+                                        ) : (
+                                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">
+                                            − Deductiva
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-slate-800 font-semibold">
+                                        <span className={!adjAct ? 'line-through' : ''}>{cadj.concept}</span>
+                                      </td>
+                                      <td
+                                        className={`py-1.5 px-3 text-right font-mono tabular-nums font-bold ${
+                                          cadj.kind === 'adicional' ? 'text-emerald-700' : 'text-rose-700'
+                                        }`}
+                                      >
+                                        {cadj.kind === 'adicional' ? '+' : '-'}${fmt(cadj.amount)}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-center text-slate-400">—</td>
+                                      <td className="py-1.5 px-3 text-slate-500">{cadj.notes || '—'}</td>
+                                      <td className="py-1.5 px-3 text-center whitespace-nowrap">
+                                        <div className="inline-flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleContractAdjustmentActive(cadj.id)}
+                                            className="p-1 text-slate-400 hover:text-amber-700 rounded cursor-pointer"
+                                            title={adjAct ? 'Desactivar' : 'Reactivar'}
+                                          >
+                                            <Power className="w-3 h-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setDeleteModal({
+                                                title: '¿Eliminar ajuste de contrato?',
+                                                description: `Se eliminará "${cadj.concept}" (${cadj.kind === 'adicional' ? '+' : '-'}$${fmt(cadj.amount)}) de Supabase.`,
+                                                onConfirm: () => {
+                                                  deleteContractAdjustment(cadj.id);
+                                                  setDeleteModal(null);
+                                                },
+                                              })
+                                            }
+                                            className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                                            title="Eliminar ajuste"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </React.Fragment>
                             );
                           })}
                         </tbody>
@@ -3458,6 +4574,42 @@ export const CODProyectosView: React.FC = () => {
             >
               Crear
             </button>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-6 pt-1 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowNewCatBudgets(!showNewCatBudgets)}
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0B2545] hover:underline cursor-pointer"
+            >
+              <Sliders className="w-3.5 h-3.5 text-amber-600" />
+              <span>
+                {showNewCatBudgets
+                  ? 'Ocultar presupuesto por rubro'
+                  : 'Definir presupuesto por rubro desde el inicio (opcional)'}
+              </span>
+            </button>
+            {showNewCatBudgets && (
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                {ALL_EXPENSE_CATEGORIES.map((cat) => (
+                  <div key={cat}>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5 truncate">
+                      {EXPENSE_CATEGORY_LABELS[cat]}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={newProjCatBudgets[cat] ?? ''}
+                      onChange={(e) =>
+                        setNewProjCatBudgets((prev) => ({ ...prev, [cat]: e.target.value }))
+                      }
+                      placeholder="0.00"
+                      className="w-full px-2 py-1.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-amber-500"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </form>
       )}
