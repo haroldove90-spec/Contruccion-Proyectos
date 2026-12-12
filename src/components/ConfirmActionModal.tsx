@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { AlertTriangle, Power, X } from 'lucide-react';
 
 interface ConfirmActionModalProps {
@@ -9,6 +9,7 @@ interface ConfirmActionModalProps {
   confirmLabel?: string;
   secondaryActionLabel?: string;
   onSecondaryAction?: () => void;
+  requireConfirmText?: string;
   danger?: boolean;
   loading?: boolean;
   onConfirm: () => void;
@@ -23,12 +24,25 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   confirmLabel = 'Sí, eliminar',
   secondaryActionLabel,
   onSecondaryAction,
+  requireConfirmText,
   danger = true,
   loading = false,
   onConfirm,
   onCancel,
 }) => {
+  const [typedConfirm, setTypedConfirm] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) {
+      setTypedConfirm('');
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const confirmWordMatched =
+    !requireConfirmText ||
+    typedConfirm.trim().toUpperCase() === requireConfirmText.trim().toUpperCase();
 
   return (
     <div
@@ -53,6 +67,24 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
             {warningNotice && (
               <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 leading-relaxed">
                 {warningNotice}
+              </div>
+            )}
+            {requireConfirmText && (
+              <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200">
+                <label className="block text-[11px] font-bold text-rose-900 mb-1.5">
+                  Para confirmar, escribe la palabra{' '}
+                  <span className="font-mono font-black px-1.5 py-0.5 bg-white border border-rose-300 rounded">
+                    {requireConfirmText}
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={typedConfirm}
+                  onChange={(e) => setTypedConfirm(e.target.value)}
+                  placeholder={`Escribe ${requireConfirmText} aquí...`}
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-rose-300 rounded-lg focus:outline-hidden focus:border-rose-600 uppercase"
+                  autoFocus
+                />
               </div>
             )}
           </div>
@@ -91,9 +123,9 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
 
           <button
             type="button"
-            disabled={loading}
+            disabled={loading || !confirmWordMatched}
             onClick={onConfirm}
-            className={`px-4 py-2 text-white text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50 ${
+            className={`px-4 py-2 text-white text-xs font-bold rounded-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               danger
                 ? 'bg-rose-600 hover:bg-rose-700'
                 : 'bg-slate-900 hover:bg-slate-800'

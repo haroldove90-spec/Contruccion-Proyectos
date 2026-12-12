@@ -446,7 +446,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFontSize(10.2);
   doc.setTextColor(226, 232, 240);
   const coverDesc = doc.splitTextToSize(
-    'Documentación técnica y guía operativa completa de la plataforma integral de Control Financiero Inmobiliario, Gestión de Obras por Proyecto, Tesorería Multibancos por Unidad de Negocio, Cruces y Préstamos entre Unidades, y Flujo de Autorizaciones en Tiempo Real.',
+    'Documentación técnica y guía operativa completa de la plataforma integral de Control Financiero Inmobiliario, Gestión de Obras por Proyecto, Tesorería Multibancos y Efectivo por Empresa, Préstamos y Tarjetas trazables por Obra, Cruces entre Empresas, Permisos Granulares y Flujo de Autorizaciones en Tiempo Real.',
     contentWidth - 10
   );
   doc.text(coverDesc, marginX, 206);
@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.4 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.5 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -492,12 +492,12 @@ export function buildUserManualPDFDocument(): jsPDF {
   y += 20;
 
   const tocItems = [
-    { num: '01', title: 'Especificaciones del Sistema', desc: 'Arquitectura cloud, motor fiscal (s/IVA, c/IVA, 0%), seguridad, PWA y exportaciones.' },
-    { num: '02', title: 'Acceso, Sesión y Sincronización', desc: 'Inicio de sesión seguro, persistencia al recargar (F5), interfaz y sincronización en vivo.' },
-    { num: '03', title: 'Roles y Flujo de Autorización', desc: 'Permisos exactos de Admin vs Administración y candados de control interno.' },
-    { num: '04', title: 'Arranque desde Cero', desc: 'Borrado permanente de datos de muestra y secuencia correcta de captura real.' },
-    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Resumen, Proyectos (Presupuesto/Adicionales), Contratistas, Ingresos, Egresos, Bancos y Préstamos.' },
-    { num: '06', title: 'Folios Mensuales, Presupuestos y WhatsApp', desc: 'Folio alfanumérico para cruce bancario, alertas por rubro, adicionales/deductivas y WhatsApp OCR.' },
+    { num: '01', title: 'Especificaciones del Sistema', desc: 'Arquitectura cloud, motor fiscal (s/IVA, c/IVA, 0%), permisos granulares, PWA y exportaciones.' },
+    { num: '02', title: 'Acceso, Sesión y Sincronización', desc: 'Inicio de sesión seguro, persistencia al recargar (F5), Empresa activa fija y sincronización en vivo.' },
+    { num: '03', title: 'Roles, Permisos y Autorización', desc: 'Admin vs Administración, permisos por módulo/Empresa, modo Solo Consulta y candados.' },
+    { num: '04', title: 'Arranque desde Cero', desc: 'Zona Avanzada protegida con confirmación BORRAR y secuencia correcta de captura real.' },
+    { num: '05', title: 'Guía de los 9 Módulos', desc: 'Resumen, Proyectos, Contratistas/Proveedores, Ingresos, Egresos, Bancos y Préstamos/Tarjetas.' },
+    { num: '06', title: 'Folios, Presupuestos y WhatsApp', desc: 'Folio alfanumérico mensual para banco, alertas por rubro, sincronización y WhatsApp OCR.' },
     { num: '07', title: 'Acciones Estándar e Historial', desc: 'Ver, Editar, Desactivar vs Borrar, protección de catálogos y reportes Excel/PDF.' },
     { num: '08', title: 'Rutina Diaria y FAQ', desc: 'Checklists diarios recomendados para Administración y Dirección + preguntas frecuentes.' },
   ];
@@ -539,9 +539,9 @@ export function buildUserManualPDFDocument(): jsPDF {
   // Banda inferior de 4 pilares clave
   const pillarY = 640;
   const pillars = [
-    { title: 'Multi-Unidad', desc: 'Control independiente y consolidado', accent: COLORS.navy },
+    { title: 'Multi-Empresa', desc: 'Control independiente y consolidado', accent: COLORS.navy },
     { title: 'Nube en Tiempo Real', desc: 'Respaldo continuo y sincronizado', accent: COLORS.blue },
-    { title: 'Control por Roles', desc: 'Autorización previa de egresos', accent: COLORS.amber },
+    { title: 'Permisos por Usuario', desc: 'Módulos, Empresas y Solo Consulta', accent: COLORS.amber },
     { title: 'Web & App Móvil', desc: 'Instalable en PC, Android e iOS', accent: COLORS.emerald },
   ];
   const pGap = 8;
@@ -632,12 +632,13 @@ export function buildUserManualPDFDocument(): jsPDF {
     head: [['Componente / Rubro', 'Especificación Oficial Implementada']],
     body: [
       ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil).'],
-      ['Estructura Organizacional', 'Soporte ilimitado para Unidades de Negocio (ej. Exar, Zapino), Clientes, Proyectos/Obras, Contratistas, Cuentas Bancarias/Efectivo y Conceptos.'],
-      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 15 tablas normalizadas y vistas analíticas de saldos en tiempo real.'],
+      ['Estructura Organizacional', 'Soporte ilimitado para Empresas (ej. Exar, Zapino), Clientes, Proyectos/Obras, Contratistas y Proveedores, Cuentas (Bancos y Efectivo) y Conceptos.'],
+      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 15 tablas normalizadas y vistas analíticas de saldos (incluyendo préstamos depositados a cuenta).'],
       ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
-      ['Seguridad de Acceso', 'Autenticación por usuario/contraseña con cifrado criptográfico SHA-256, sesión persistente al recargar (F5) y gestión de usuarios por Admin.'],
-      ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, créditos bancarios y abonos solicitados por Administración.'],
-      ['Control de Obra y Presupuestos', 'Presupuesto por Rubro con alertas preventivas, Adicionales (+) y Deductivas (-) de Proyecto y Contratos con Retención editable por pago (Real vs. Teórica).'],
+      ['Seguridad y Permisos Granulares', 'Cifrado SHA-256, sesión persistente (F5), control por usuario de módulos visibles, Empresas asignadas y nivel "Captura" vs "Solo Consulta".'],
+      ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, tarjetas y abonos solicitados por Administración.'],
+      ['Control de Obra y Presupuestos', 'Presupuesto por Rubro con sincronización 1-clic desde Contratistas/Proveedores, Adicionales (+), Deductivas (-) y Retención editable por pago.'],
+      ['Préstamos, Tarjetas y Trazabilidad', 'Préstamos que depositan saldo en banco/efectivo, Tarjetas desde $0, gastos directos con tarjeta o ligados a préstamo y desglose exacto por Proyecto.'],
       ['Folios Bancarios y WhatsApp', 'Folio de Seguimiento Mensual (I/E+AAMM-NNN) con copiado en 1 clic para SPEI, Folio de Factura/Nota, WhatsApp OCR y comprobantes digitales.'],
       ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier por Proyecto y Estado de Cuenta Multi-Obra.'],
       ['Navegadores Compatibles', 'Google Chrome, Microsoft Edge, Apple Safari (iOS/macOS) y Mozilla Firefox en sus versiones actuales.'],
@@ -681,7 +682,7 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Continuidad',
         title: 'Sesión Persistente (F5)',
-        body: 'Al recargar la página o volver a abrir el navegador en el mismo equipo, la plataforma recuerda tu sesión, la pestaña activa, la Unidad de Negocio filtrada y el proyecto abierto.',
+        body: 'Al recargar la página o volver a abrir el navegador en el mismo equipo, la plataforma recuerda tu sesión, la pestaña activa, la Empresa filtrada y el proyecto abierto.',
         accent: COLORS.blue,
       },
       {
@@ -712,7 +713,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Elemento de la Barra Superior', 'Función Principal en la Operación Diaria']],
     body: [
-      ['Selector de Unidad de Negocio', 'Filtra todos los módulos por una sola Unidad de Negocio (ej. Exar o Zapino) o muestra el "Consolidado Grupo" con todas las Unidades activas.'],
+      ['Selector de Empresa', 'Filtra todos los módulos por una sola Empresa (ej. Exar o Zapino) o muestra "Consolidado Grupo". Cuando eliges una Empresa fija, los formularios se bloquean a esa Empresa para evitar errores.'],
       ['Campana de Notificaciones', 'Indica con un contador rojo cuántas solicitudes pendientes o respuestas nuevas tienes por revisar.'],
       ['Perfil y Etiqueta de Rol', 'Muestra tu nombre y rol activo (Admin o Administración); al hacer clic abre directamente "Mi Perfil".'],
       ['Botón "Sincronizar"', 'Consulta de inmediato los registros más recientes en la nube sin necesidad de recargar la página.'],
@@ -816,16 +817,16 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Módulo / Acción', 'Admin (Dirección / Socio)', 'Administración (Contabilidad)']],
     body: [
-      ['Resumen, Proyectos y Exportaciones Excel/PDF', 'Acceso total a todas las Unidades de Negocio y expedientes', 'Acceso total a consultas y exportaciones'],
-      ['Registrar Ingresos (Cobros)', 'Sí - abona directo al banco y al proyecto', 'Sí - abona directo al banco y al proyecto'],
-      ['Registrar Egresos, Préstamos y Créditos', 'Se autorizan al instante y descuentan saldo', 'Se envían como "Pendiente" (no descuentan banco hasta aprobación)'],
+      ['Resumen, Proyectos y Exportaciones Excel/PDF', 'Acceso total a todas las Empresas y expedientes', 'Acceso según módulos y Empresas asignadas en su perfil'],
+      ['Registrar Ingresos (Cobros)', 'Sí - abona directo a la cuenta y al proyecto (u operación general)', 'Sí (si tiene nivel Captura; bloqueado en modo Solo Consulta)'],
+      ['Registrar Egresos, Préstamos y Tarjetas', 'Se autorizan al instante y descuentan saldo (o cargan tarjeta)', 'Se envían como "Pendiente" (no descuentan cuenta hasta aprobación)'],
       ['Autorizar o Rechazar Solicitudes', 'Sí (desde Notificaciones, Egresos, Préstamos o Proyectos)', 'No - recibe notificación del resultado o motivo de rechazo'],
       ['Editar / Desactivar / Borrar Egresos Autorizados', 'Sí - control total', 'Bloqueado (solo modifica solicitudes Pendientes o Rechazadas)'],
       ['Editar / Desactivar / Borrar Préstamos Aprobados', 'Sí - control total', 'Bloqueado (no puede auto-aprobar ni alterar préstamos vigentes)'],
-      ['Registrar Abonos a Préstamos / Tarjetas', 'Con cargo a cuenta bancaria o ajuste directo', 'Siempre selecciona cuenta bancaria y pasa a autorización del Admin'],
-      ['Catálogos (Clientes, Proyectos, Unidades, Bancos)', 'Alta, edición, desactivación y eliminación', 'Alta, edición, desactivación y eliminación'],
-      ['Reiniciar Datos / Borrar Datos de Muestra', 'Sí - función exclusiva de Admin', 'No disponible'],
-      ['Gestión de Usuarios del Equipo', 'Alta, edición, contraseñas y baja de usuarios', 'Solo actualiza su propio perfil y contraseña'],
+      ['Registrar Abonos a Préstamos / Tarjetas', 'Con cargo a cuenta (banco/efectivo) o ajuste directo', 'Selecciona cuenta origen y pasa a autorización del Admin'],
+      ['Catálogos (Clientes, Proyectos, Empresas, Cuentas)', 'Alta, edición, desactivación y eliminación', 'Según módulos asignados y nivel de acceso (Captura / Consulta)'],
+      ['Zona Avanzada (Vaciar / Borrar Datos de Muestra)', 'Sí - oculto en sección colapsable + confirmación BORRAR', 'Oculto (no disponible para Administración)'],
+      ['Gestión de Usuarios y Permisos Granulares', 'Crea usuarios, asigna módulos, Empresas y Solo Consulta/Captura', 'Solo actualiza su propio perfil y contraseña'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
     styles: { fontSize: 7.9, cellPadding: 4.8, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
@@ -840,8 +841,8 @@ export function buildUserManualPDFDocument(): jsPDF {
   y = getFinalY(y + 240) + 14;
 
   drawCallout(
-    'Candado Automático de Movimientos Aprobados',
-    'Una vez que el Admin autoriza un egreso, préstamo o abono, el sistema bloquea automáticamente los botones de edición, desactivación y borrado para el rol Administración (mostrando un ícono de candado). Esto evita alteraciones posteriores a la conciliación bancaria.',
+    'Permisos Granulares por Usuario (Módulos, Empresas y Modo Solo Consulta)',
+    'Desde Mi Perfil > Gestión de Usuarios, el Admin puede crear colaboradores (ej. Supervisor de Obra, Contadora de una sola Empresa o Socio en Solo Consulta) eligiendo exactamente qué módulos ve, a qué Empresas tiene acceso y si puede capturar o únicamente consultar y exportar reportes. Además, todo movimiento aprobado queda con candado automático para Administración.',
     sec3,
     'navy'
   );
@@ -855,12 +856,12 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawSectionTitle(
     '04',
     'Puesta en Marcha desde Cero (Operación Real)',
-    'Limpieza definitiva de datos de muestra y secuencia recomendada de configuración inicial',
+    'Limpieza definitiva de datos de muestra desde Zona Avanzada y secuencia de configuración inicial',
     sec4
   );
 
   drawParagraph(
-    'Antes de capturar tu operación real, el usuario con rol Admin puede limpiar permanentemente todos los registros de ejemplo desde la propia plataforma para que nunca vuelvan a cargarse desde el navegador ni desde la nube. Sigue estos 5 pasos en orden:',
+    'Antes de capturar tu operación real, el usuario con rol Admin puede limpiar permanentemente todos los registros de ejemplo desde la Zona Avanzada protegida para que nunca vuelvan a cargarse desde el navegador ni desde la nube. Sigue estos 5 pasos en orden:',
     sec4,
     12
   );
@@ -868,23 +869,23 @@ export function buildUserManualPDFDocument(): jsPDF {
   const setupSteps = [
     {
       step: 'PASO 1',
-      title: 'Limpiar Datos de Muestra (Exclusivo Admin)',
-      body: 'Entra al módulo "Catálogos y Clientes". Al final de la pantalla encontrarás dos opciones seguras: "Poner Movimientos y Saldos en $0" (conserva tus catálogos) o "Borrar Todo (Catálogos y Datos de Muestra)" (vacía permanentemente todas las tablas operativas en la nube y limpia caché local, manteniendo intactos tus usuarios).',
+      title: 'Limpiar Datos de Muestra (Zona Avanzada - Solo Admin)',
+      body: 'Entra al módulo "Catálogos y Clientes" y desplázate hasta el final a la sección cerrada "Zona Avanzada · Mantenimiento y Reinicio (Solo Admin)". Al desplegarla encontrarás "Vaciar Movimientos ($0.00)" y "Borrar Datos de Muestra (Todo en Cero)", ambos protegidos escribiendo la palabra BORRAR.',
     },
     {
       step: 'PASO 2',
-      title: 'Dar de Alta tus Unidades de Negocio',
-      body: 'En "Catálogos y Clientes > Unidades de Negocio", registra cada unidad operativa de tu grupo (ej. Exar Construcción, Zapino Muebles) con su nombre y RFC opcional. Estas alimentarán automáticamente el selector superior de todo el sistema.',
+      title: 'Dar de Alta tus Empresas',
+      body: 'En "Catálogos y Clientes > Empresas", registra cada empresa de tu grupo (ej. Exar, Zapino) con su nombre y RFC opcional. Estas alimentarán automáticamente el selector superior de todo el sistema.',
     },
     {
       step: 'PASO 3',
-      title: 'Registrar Cuentas Bancarias y Cajas de Efectivo',
-      body: 'Desde "Control Bancario y Efectivo" o "Catálogos > Cuentas Bancarias", agrega todas tus cuentas (bancos, cuentas personales o cajas de efectivo), vincúlalas a su Unidad de Negocio y captura el Saldo Inicial real de arranque.',
+      title: 'Registrar Cuentas (Bancos y Efectivo)',
+      body: 'Desde "Control Bancario y Efectivo" o "Catálogos > Cuentas (Bancos y Efectivo)", agrega todas tus cuentas (bancos, cuentas personales o cajas de efectivo), vincúlalas a su Empresa y captura el Saldo Inicial real de arranque.',
     },
     {
       step: 'PASO 4',
-      title: 'Crear Clientes y Proyectos / Obras',
-      body: 'Da de alta tus Clientes (con RFC y datos de contacto) y después registra cada Obra o Proyecto seleccionando su Cliente y Unidad de Negocio sugerida para habilitar su expediente individual desde el primer día.',
+      title: 'Crear Clientes, Contratistas/Proveedores y Proyectos',
+      body: 'Da de alta tus Clientes y tus Contratistas o Proveedores (indicando si es Contratista o Proveedor). Después registra cada Proyecto dentro de la Empresa activa para habilitar su expediente individual desde el primer día.',
     },
     {
       step: 'PASO 5',
@@ -949,11 +950,11 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M1',
     'Resumen Financiero Consolidado',
-    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Unidad de Negocio y en Consolidado Global.',
+    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Empresa y en Consolidado Global.',
     [
-      'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto (Ingresos menos Egresos), Saldo en Bancos/Efectivo y Saldos Pendientes entre Unidades de Negocio.',
+      'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto, Saldo en Cuentas (Bancos/Efectivo, incluyendo Préstamos Depositados) y Saldos Pendientes entre Empresas.',
       'Selector "Total c/IVA" vs "Base s/IVA" + Alertas: Cambia la base de lectura y muestra avisos directos de Préstamos vencidos o próximos a vencer.',
-      'Accesos rápidos: Abre cualquier obra, consulta "Gastos Generales / Oficina" o pulsa "Cruce Unidades" para registrar al instante un préstamo entre Unidades de Negocio.',
+      'Accesos rápidos: Abre cualquier obra, consulta "Gastos Generales / Oficina" o pulsa "Cruce Empresas" para registrar al instante un préstamo entre Empresas.',
     ],
     COLORS.navy,
     sec5
@@ -961,13 +962,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M2',
-    'Proyectos (Expediente Individual, Presupuesto por Rubro y Adicionales)',
-    'Control integral de rentabilidad, cobros, presupuesto por categoría, adicionales/deductivas y contratos de contratistas por obra.',
+    'Proyectos (Expediente, Presupuesto, Contratistas/Proveedores y Deuda)',
+    'Control integral de rentabilidad, cobros, presupuesto por rubro, adicionales/deductivas, compromisos y deuda de préstamos/tarjetas por obra.',
     [
-      'Presupuesto por Rubro y Semáforo: Define montos base por categoría (Materiales, Mano de Obra, Subcontratos, Maquinaria, Fletes, Indirectos) y compara Presupuesto Vigente vs. Gasto Real.',
-      'Adicionales (+) y Deductivas (-) de Obra: En la pestaña "Presupuesto y Adicionales" suma o descuenta importes al Valor Venta Cliente o al Presupuesto Costo sin borrar los montos originales.',
-      'Contratos y Retenciones Reales vs. Teóricas: Registra contratos con % base de Retención y usa "+ Adic./Ded." para trabajos extras o deductivas sin alterar jamás lo retenido en pagos previos. Al cierre compara el Retenido Real contra el Teórico y alerta en ámbar cualquier diferencia por pagos exentos en 0% o editados.',
-      'Dossier de Proyecto: Exporta un Excel multi-hoja o un Dossier PDF exclusivo con presupuesto por rubro, adicionales/deductivas, folios mensuales y saldos/retenciones reales de contratistas.',
+      'Empresa fija y retorno rápido: Si trabajas dentro de una Empresa (ej. Exar), los proyectos nuevos y abiertos se fijan a esa Empresa. Hacer clic en "PROYECTOS" siempre te regresa al Dashboard de todos los proyectos.',
+      'Presupuesto por Rubro + Sincronización 1-Clic: Define montos base por categoría o pulsa "Sincronizar compromisos al Presupuesto por Rubro" para sumar automáticamente tus contratos de Contratistas y Proveedores al presupuesto sin capturar doble.',
+      'Contratistas y Proveedores con Retención Real vs. Teórica: Registra contratos/pedidos diferenciando [Contratista] y [Proveedor], usa "+ Adic./Ded." sin alterar retenciones previas y revisa alertas si algún pago quedó en 0%.',
+      'Préstamos y Tarjetas del Proyecto + Dossier: Muestra tanto préstamos directos de la obra como el monto exacto gastado en esa obra con préstamos compartidos o tarjetas de crédito, y exporta Dossier completo en Excel y PDF.',
     ],
     COLORS.amber,
     sec5
@@ -975,12 +976,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M3',
-    'Módulo de Ingresos (Cobros y Folio Mensual)',
-    'Captura anticipos, estimaciones, finiquitos y cobros en efectivo o factura con abono bancario inmediato.',
+    'Módulo de Ingresos (Cobros de Obra o Generales y Folio Mensual)',
+    'Captura anticipos, estimaciones, finiquitos o ingresos generales sin obra, con la Empresa activa fija y campos amplios de Monto e IVA.',
     [
-      '3 modos fiscales exactos: Captura en "s/IVA" (+16%), "c/IVA" (desglose inverso) o "0% Efec." (pagos en efectivo sin IVA).',
-      'Folio de Seguimiento Mensual (I{AA}{MM}-001): Se genera automáticamente por mes con botón de 1 clic para copiarlo y usarlo como referencia de cruce bancario.',
-      'Folio de Factura y Comprobante Digital: Captura el Folio/No. Factura/Nota/Ref. y adjunta la foto, PDF o enlace de respaldo visible en todas las vistas.',
+      'Proyecto opcional ("-- Sin obra / Operación General --"): Registra tanto cobros ligados a una obra como ingresos generales de la Empresa (devoluciones, ventas generales, servicios).',
+      '3 modos fiscales exactos y fila amplia Monto + IVA: Captura en "s/IVA" (+16%), "c/IVA" o "0% Efec." viendo cifras completas sin recorte.',
+      'Folio de Seguimiento Mensual (I{AA}{MM}-001) y Comprobantes: Se genera automáticamente cada mes con copiado en 1 clic para el banco, más Folio de Factura y archivo/foto adjunta.',
     ],
     COLORS.emerald,
     sec5
@@ -988,13 +989,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M4',
-    'Módulo de Egresos (Retenciones por Pago, Presupuesto, Folio y WhatsApp)',
-    'Centraliza salidas de dinero para obras o gastos indirectos de oficina, ligadas a Unidad de Negocio Pagadora y Cuenta Bancaria.',
+    'Módulo de Egresos (Efectivo/Banco, Tarjeta Directa, Préstamos y Retenciones)',
+    'Centraliza salidas de dinero de obra o generales de oficina con la Empresa activa fija, pago con Cuenta o Tarjeta y trazabilidad de financiamiento.',
     [
-      'Retención Editable por Pago a Contratistas (Opción 1): Al elegir Obra y Contratista, sugiere el % de retención del contrato (ej. 5%) pero puedes cambiarlo a otro %, monto fijo ($) o pulsar "Dejar en 0% ($0)". El sistema resta la retención a la estimación bruta para descontar del banco solo el neto pagado.',
-      'Alerta Preventiva de Presupuesto por Rubro: Al elegir Obra y Rubro, un aviso en vivo indica cuánto queda disponible y alerta en amarillo (>=80%) o rojo (excede presupuesto) antes de guardar.',
-      'Folio de Seguimiento Mensual (E{AA}{MM}-001): Botón "Copiar Folio Banco" inmediato al guardar y en tabla para pegar el folio exacto en el concepto de tu transferencia SPEI.',
-      'Obra opcional (Gastos de Oficina) y WhatsApp OCR: Deja sin proyecto para gastos indirectos o usa "Pegar Texto WhatsApp" para extraer monto, folio, obra, contratista y rubro.',
+      'Pago desde Cuenta (Banco o Efectivo) o Cargo Directo a Tarjeta de Crédito: Elige si el gasto sale de una cuenta bancaria/efectivo (descuenta saldo) o si se carga directo a una Tarjeta de Crédito (aumenta la deuda de la tarjeta sin tocar tus bancos).',
+      'Vínculo opcional a Préstamo o Tarjeta ("¿Financiado con Préstamo?"): Cuando gastas dinero que proviene de un préstamo depositado en efectivo o banco, selecciona ese préstamo para rastrear exactamente a qué obras o gastos de oficina se fue.',
+      'Retención Editable por Pago (Opción 1) y Alerta de Presupuesto: Al elegir Contratista sugiere el % de retención pero puedes cambiarlo o dejarlo en 0%; avisa antes de exceder el presupuesto del rubro.',
+      'Folio Mensual (E{AA}{MM}-001) y WhatsApp OCR: Copia el folio al SPEI en 1 clic o pega texto de WhatsApp para llenar el formulario automáticamente.',
     ],
     COLORS.blue,
     sec5
@@ -1006,13 +1007,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M5',
-    'Control Bancario, Efectivo y Cruces entre Unidades de Negocio',
-    'Conciliación automática de cuentas bancarias y cajas independientes por Unidad de Negocio, traspasos internos y préstamos entre Unidades.',
+    'Control Bancario, Efectivo y Cruces entre Empresas',
+    'Conciliación automática de cuentas bancarias y cajas de efectivo independientes por Empresa, préstamos depositados y cruces entre Empresas.',
     [
-      'Aislamiento de Cuentas por Unidad de Negocio: Cada cuenta (banco, cuenta personal o efectivo) pertenece a una sola Unidad. En Ingresos, Egresos y Préstamos solo aparecen las cuentas de la Unidad elegida.',
-      'Préstamos / Cruces entre Unidades de Negocio: Permite mover dinero de una Unidad a otra (ej. Efectivo Zapino -> Efectivo o Cuenta de Exar) eligiendo explícitamente Unidad Origen + Cuenta Origen y Unidad Destino + Cuenta Destino, sin inflar ingresos ni gastos operativos.',
-      'Saldos y Devoluciones entre Unidades: El panel "Préstamos y Saldos entre Unidades de Negocio" lleva la cuenta exacta de cuánto debe cada Unidad a otra e incluye el botón "Devolver" para registrar reembolsos parciales o totales.',
-      'Cruce Bancario y Fórmula en vivo: Cada movimiento muestra su Folio (I/E{AA}{MM}-NNN). Saldo Actual = Saldo Inicial + Ingresos (+) - Egresos Autorizados (-) ± Traspasos/Cruces.',
+      'Aislamiento por Empresa y Préstamos Depositados (+): Cada cuenta pertenece a una sola Empresa. Si un préstamo se marca como depositado en efectivo o banco, suma al saldo real en la columna "Préstamos (+)" sin inflar Ingresos operativos.',
+      'Préstamos / Cruces entre Empresas: Mueve dinero de una Empresa a otra (ej. Efectivo Zapino -> Efectivo o Cuenta de Exar) eligiendo explícitamente Empresa/Cuenta Origen y Empresa/Cuenta Destino.',
+      'Saldos y Devoluciones entre Empresas: Lleva la cuenta exacta de cuánto debe cada Empresa a otra e incluye el botón "Devolver" para liquidar parcial o totalmente.',
+      'Fórmula exacta en vivo: Saldo Actual = Saldo Inicial + Ingresos (+) + Préstamos Depositados (+) - Egresos Autorizados (-) ± Traspasos/Cruces.',
     ],
     COLORS.navy,
     sec5
@@ -1020,11 +1021,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M6',
-    'Préstamos y Tarjetas Bancarias (con Alertas de Vencimiento)',
-    'Seguimiento de deuda vigente, parcialidades abonadas y alertas automáticas de fechas de pago por Obra o Unidad de Negocio.',
+    'Préstamos y Tarjetas de Crédito (Saldo a Cuenta y Trazabilidad por Obra)',
+    'Control total de préstamos recibidos (que aumentan tu saldo de banco/efectivo) y tarjetas de crédito (que inician en $0 y crecen con cada cargo).',
     [
-      'Alertas automáticas: Detecta préstamos/tarjetas vencidos o por vencer en los próximos 7 días, mostrando contador en el menú y botón de filtro rápido.',
-      'Sincronización bidireccional y Abonos (+ Abonar): Descuenta saldo pendiente y genera su egreso bancario con autorización previa cuando captura Administración.',
+      'Depositar saldo en Cuenta (Banco o Efectivo): Al registrar un préstamo recibido, marca "Depositar monto en la cuenta seleccionada" para ver el efectivo/saldo disponible de inmediato en Control Bancario.',
+      'Tarjetas de Crédito desde $0 y Desglose "¿Hacia dónde se fue?": Registra tu tarjeta con saldo inicial $0; al cargar egresos con esa tarjeta o vincular gastos a un préstamo, despliega el panel para ver cuánto se fue a cada Obra y cuánto a Oficina.',
+      'Abonos con atribución a Proyecto (+ Abonar): Al abonar a un préstamo o tarjeta puedes indicar opcionalmente a qué obra corresponde ese pago para que el saldo adeudado de la obra baje en tiempo real.',
     ],
     COLORS.amber,
     sec5
@@ -1033,10 +1035,10 @@ export function buildUserManualPDFDocument(): jsPDF {
   drawModuleCard(
     'M7',
     'Centro de Notificaciones y Autorizaciones',
-    'Bandeja interactiva enlazada a la campana superior para aprobar o rechazar movimientos con trazabilidad completa.',
+    'Bandeja interactiva enlazada a la campana superior con explicación clara por rol sobre cuándo se generan solicitudes.',
     [
-      'Alertas claras con Folio Bancario: Cada solicitud muestra el Folio Mensual (copiable en 1 clic), importe exacto, cuenta de origen, obra, cliente y solicitante.',
-      'Autorización en un clic: Al aprobar se aplica el retiro bancario y Administración recibe confirmación; al rechazar se puede especificar el motivo para corrección.',
+      'Regla clara de visibilidad: Cuando captura Administración, el movimiento entra aquí como "Pendiente" para que Admin apruebe o rechace. Cuando captura un Admin, el movimiento se autoriza al instante y no genera pendiente.',
+      'Folio Bancario y trazabilidad: Cada solicitud muestra Folio Mensual copiable en 1 clic, importe exacto, cuenta origen, obra, cliente, solicitante y el historial de "Enviadas por mí".',
     ],
     COLORS.emerald,
     sec5
@@ -1044,11 +1046,11 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M8',
-    'Catálogos, Clientes y Estado de Cuenta Multi-Obra',
-    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas, Cuentas Bancarias, Unidades de Negocio y Conceptos.',
+    'Catálogos, Clientes, Contratistas/Proveedores y Zona Avanzada',
+    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas y Proveedores, Cuentas (Bancos y Efectivo), Empresas y Conceptos.',
     [
-      'Estado de Cuenta Global por Contratista: Desde la pestaña Contratistas consulta Contratado, Retenido Real vs. Teórico, Pagado Neto y Por Pagar sumando todas sus obras y exporta a Excel/PDF.',
-      'Propagación automática y protección: Renombrar una Unidad de Negocio, Cliente, Obra o Cuenta actualiza los registros ligados y protege contra borrados accidentales.',
+      'Contratistas y Proveedores unificados: Clasifica cada registro como [Contratista] o [Proveedor], filtra por tipo y consulta su Estado de Cuenta Multi-Obra con exportación a Excel y PDF.',
+      'Zona Avanzada protegida (Solo Admin): Los botones de vaciar movimientos o borrar datos de muestra permanecen ocultos al final en un panel colapsable que exige escribir BORRAR para evitar accidentes.',
     ],
     COLORS.blue,
     sec5
@@ -1056,11 +1058,11 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M9',
-    'Mi Perfil y Gestión de Usuarios',
-    'Configuración de datos personales, contraseña y administración del equipo de trabajo.',
+    'Mi Perfil, Usuarios y Permisos Granulares',
+    'Configuración de datos personales, contraseña y control fino de accesos por colaborador.',
     [
       'Autoservicio personal: Cada usuario actualiza nombre completo, correo, teléfono, puesto y contraseña personal cifrada.',
-      'Administración de accesos (Admin): Permite crear nuevos usuarios, cambiar roles (Admin / Administración), restablecer claves o desactivar cuentas.',
+      'Permisos Granulares (Exclusivo Admin): Al crear o editar usuarios elige su rol, su nivel ("Captura / Operación" vs "Solo Consulta"), las Empresas autorizadas (ej. solo Exar o solo Zapino) y los módulos exactos que puede ver (con plantillas rápidas).',
     ],
     COLORS.navy,
     sec5
@@ -1122,8 +1124,8 @@ export function buildUserManualPDFDocument(): jsPDF {
     body: [
       ['Importe / Monto', 'Cantidades con signo "$" o palabras como "total:", "monto:", "pago:", "MXN" (por defecto en modo c/IVA; ajustable a 0% Efectivo).'],
       ['Folio / Factura / Nota', 'Patrones como "Factura A-1042", "Fact. 4521", "Folio 9832", "Nota 25", "Ticket 504", "Remisión 33" o "SPEI-8821".'],
-      ['Obra / Proyecto o Unidad', 'Si el mensaje incluye el nombre de una Obra o Unidad de Negocio dada de alta en tus catálogos, la selecciona automáticamente.'],
-      ['Contratista / Beneficiario', 'Coincidencias con nombres registrados en tu catálogo de Contratistas / Proveedores.'],
+      ['Obra / Proyecto o Empresa', 'Si el mensaje incluye el nombre de una Obra o Empresa dada de alta en tus catálogos, la selecciona automáticamente.'],
+      ['Contratista / Proveedor', 'Coincidencias con nombres registrados en tu catálogo de Contratistas y Proveedores.'],
       ['Rubro / Categoría', 'Palabras clave: cemento/varilla/block (Materiales), raya/nómina/albañil (Mano de Obra), plomería/eléctrico/estimación (Subcontratos), renta/retroexcavadora (Maquinaria), flete/volteo (Fletes), luz/oficina/gasolina (Indirectos).'],
       ['Concepto', 'Limpia el importe del texto y deja lista la descripción de la compra para que solo revises y guardes.'],
     ],
@@ -1182,8 +1184,8 @@ export function buildUserManualPDFDocument(): jsPDF {
   y = getFinalY(y + 165) + 16;
 
   drawCallout(
-    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, Contratista, Unidad de Negocio o Cuenta con movimientos?',
-    'Si intentas eliminar un registro de catálogo que ya tiene ingresos, egresos, contratos, traspasos o préstamos registrados, el sistema despliega una advertencia indicando el número exacto de movimientos ligados y ofrece el botón "Desactivar en su lugar (Recomendado)". Si decides eliminarlo de todas formas, los movimientos históricos y los saldos bancarios NO se borran ni se descuadran: conservan el nombre histórico en texto.',
+    'Protección Contable: ¿Qué pasa si borro un Cliente, Proyecto, Contratista/Proveedor, Empresa o Cuenta con movimientos?',
+    'Si intentas eliminar un registro de catálogo que ya tiene ingresos, egresos, contratos, traspasos o préstamos registrados, el sistema despliega una advertencia indicando el número exacto de movimientos ligados y ofrece el botón "Desactivar en su lugar (Recomendado)". Si decides eliminarlo de todas formas, los movimientos históricos y los saldos NO se borran ni se descuadran: conservan el nombre histórico en texto.',
     sec7,
     'warning'
   );
@@ -1193,13 +1195,13 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Búsqueda Avanzada',
         title: 'Filtros Multicriterio en Tablas',
-        body: 'Filtra en segundos por texto libre (concepto, No. Mov, folio de factura, contratista, rubro, banco), mes calendario, día exacto, proyecto o Gastos de Oficina, cliente, rango de importes (con o sin IVA) y estado.',
+        body: 'Filtra en segundos por texto libre (concepto, No. Mov, folio de factura, contratista/proveedor, rubro, cuenta), mes calendario, día exacto, proyecto u Operación General, cliente, rango de importes (con o sin IVA) y estado.',
         accent: COLORS.blue,
       },
       {
         tag: 'Reportes Listos para Junta',
         title: 'Exportación Fiel a tus Filtros',
-        body: 'Todo archivo Excel (.xlsx) o PDF (.pdf) descargado incluye exactamente los registros filtrados en pantalla, con tarjetas de resumen (KPIs), columna de Folio/Factura, subtotales y totales al pie.',
+        body: 'Todo archivo Excel (.xlsx) o PDF (.pdf) descargado incluye exactamente los registros filtrados en pantalla, con la Empresa activa, tarjetas de resumen (KPIs), columna de Folio/Factura, subtotales y totales al pie.',
         accent: COLORS.emerald,
       },
     ],
@@ -1208,7 +1210,7 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawCallout(
     'Borrado Seguro de Movimientos Vinculados (Egresos, Préstamos y Traspasos)',
-    'Cuando eliminas un egreso que originó un préstamo o tarjeta (o viceversa), la ventana de confirmación avisa antes de proceder para mantener ambos módulos conciliados. Si eliminas un abono o un traspaso bancario, los saldos de préstamo o de ambas cuentas bancarias se revierten automáticamente.',
+    'Cuando eliminas un egreso que originó un préstamo o tarjeta (o viceversa), la ventana de confirmación avisa antes de proceder para mantener ambos módulos conciliados. Si eliminas un abono o un traspaso, los saldos de préstamo o de ambas cuentas se revierten automáticamente.',
     sec7,
     'navy'
   );
@@ -1231,13 +1233,13 @@ export function buildUserManualPDFDocument(): jsPDF {
       {
         tag: 'Checklist Diario · Contabilidad',
         title: 'Rol Administración',
-        body: '1. Captura cobros en Ingresos (s/IVA, c/IVA o 0% Efectivo) con Folio y comprobante.\n2. Registra egresos de obra o de oficina (manual o pegando texto de WhatsApp).\n3. Registra traspasos entre cuentas propias desde Control Bancario.\n4. Revisa Notificaciones para validar aprobaciones o corregir rechazos.\n5. Exporta reportes Excel/PDF por obra, contratista o cuenta bancaria.',
+        body: '1. Elige la Empresa arriba y captura cobros en Ingresos (de obra u Operación General).\n2. Registra egresos desde Cuenta (Banco/Efectivo) o Cargo Directo a Tarjeta de Crédito.\n3. Si el dinero vino de un préstamo, vincúlalo en "¿Financiado con Préstamo?".\n4. Revisa Notificaciones para validar aprobaciones o corregir rechazos.\n5. Exporta reportes Excel/PDF por obra, contratista/proveedor o cuenta.',
         accent: COLORS.blue,
       },
       {
         tag: 'Checklist Diario · Dirección',
         title: 'Rol Admin (Socio / Director)',
-        body: '1. Revisa la campana de Notificaciones y alertas de vencimiento de Préstamos.\n2. Autoriza o rechaza egresos pendientes verificando obra, folio y cuenta.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por Unidad de Negocio y saldos entre Unidades.\n4. Entra a Proyectos para revisar Por Cobrar Cliente, Por Pagar Contratistas y Retenciones.\n5. Consulta Catálogos > Contratistas para el Estado de Cuenta Multi-Obra.',
+        body: '1. Revisa la campana de Notificaciones y alertas de vencimiento de Préstamos/Tarjetas.\n2. Autoriza o rechaza egresos pendientes verificando obra, folio y cuenta.\n3. Consulta Resumen Consolidado y Bancos para ver liquidez real por Empresa y saldos entre Empresas.\n4. Entra a Proyectos para revisar Presupuesto, Retenciones y Deuda de Préstamos/Tarjetas por obra.\n5. Ajusta accesos granulares de tu equipo desde Mi Perfil > Gestión de Usuarios.',
         accent: COLORS.amber,
       },
     ],
@@ -1248,14 +1250,14 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Pregunta Frecuente', 'Respuesta Oficial']],
     body: [
-      ['¿Para qué sirve el Folio Mensual (ej. E2612-001 / I2612-001)?', 'Es un folio corto que se genera automáticamente cada mes (I = Ingreso, E = Egreso, AA = Año, MM = Mes, 001 = consecutivo mensual). Haz clic en él para copiarlo y pegarlo en el concepto de tu transferencia bancaria (SPEI) y así cruzar tu banco con el sistema en segundos.'],
-      ['¿Cómo defino el presupuesto por rubro y registro adicionales o deductivas?', 'Abre un Proyecto, pulsa "Editar / Presupuesto" para asignar montos base por categoría, y usa la pestaña "Presupuesto y Adicionales" (o "+ Adicional / Deductiva") para sumar o restar importes al Valor Cliente o al Costo sin borrar el presupuesto original.'],
-      ['¿Cómo modifico un contrato de contratista y qué pasa con lo que ya le retuve?', 'En Proyectos > Contratistas y Saldos presiona "+ Adic./Ded." para sumar extras o restar deductivas. Eso actualiza el Contrato Vigente y el saldo por pagar, pero NUNCA modifica ni recalcula las retenciones que ya le aplicaste (o dejaste en 0%) en pagos anteriores.'],
-      ['¿Puedo dejar un pago a contratista sin retención (0%) o con otro monto?', 'Sí. Al capturar el pago en Egresos, el sistema sugiere el % del contrato (ej. 5%), pero puedes pulsar "Dejar en 0% ($0)" o escribir otro % o monto fijo. Al descontar del banco sale el monto neto (Bruto menos Retención) y al cierre del contrato verás un aviso indicando la diferencia entre lo retenido real y el % teórico del contrato.'],
-      ['¿Cómo cargo una compra que me mandaron por WhatsApp?', 'En Egresos pulsa "Pegar Texto WhatsApp", pega el mensaje y haz clic en "Extraer Datos del Mensaje". El sistema detecta monto, folio, obra, contratista y rubro; luego eliges la cuenta bancaria, adjuntas la foto del ticket si deseas y guardas.'],
-      ['¿Cada Unidad de Negocio maneja sus cuentas de forma independiente?', 'Sí. Al elegir una Unidad de Negocio (ej. Exar o Zapino) en el selector superior o en Ingresos, Egresos y Préstamos, el sistema muestra únicamente las cuentas bancarias y cajas de esa Unidad. Así mantienes separados tus giros sin mezclar saldos.'],
-      ['¿Cómo registro un préstamo o cruce de una Unidad de Negocio a otra (ej. Zapino -> Exar)?', 'En Control Bancario pulsa "Préstamo / Cruce entre Unidades" (o "Cruce Unidades" desde Resumen). Selecciona la Unidad y Cuenta de Origen (ej. Zapino > Efectivo) y la Unidad y Cuenta de Destino (ej. Exar > Efectivo o cuenta bancaria). Se actualizan ambos saldos sin inflar ingresos ni gastos y queda registrado el saldo pendiente con botón "Devolver".'],
-      ['¿Por qué un egreso capturado por Administración aún no descuenta el saldo del banco?', 'Porque entra en estatus "Pendiente" para autorización del Admin. Solo los egresos autorizados y activos afectan los saldos bancarios y el Resumen.'],
+      ['¿Para qué sirve el Folio Mensual (ej. E2612-001 / I2612-001)?', 'Es un folio corto automático por mes (I = Ingreso, E = Egreso, AA = Año, MM = Mes, 001 = consecutivo mensual). Haz clic en él para copiarlo y pegarlo en tu transferencia SPEI y conciliar al instante.'],
+      ['¿Cómo hago que un Préstamo sume saldo a mi cuenta de Efectivo o Banco y rastreo a qué obra se fue?', 'Al registrar el préstamo en Préstamos y Tarjetas, marca "Depositar monto en la cuenta seleccionada". Al instante sube el saldo de tu caja/banco. Después, cuando registres egresos pagados con ese dinero, elige ese préstamo en "¿Financiado con Préstamo?" para ver el desglose exacto por obra y oficina.'],
+      ['¿Cómo registro compras con Tarjeta de Crédito sin que me descuente de mis bancos?', 'Crea tu Tarjeta de Crédito en Préstamos y Tarjetas con saldo inicial $0. Luego, al capturar un Egreso, selecciona el modo "Tarjeta de Crédito" y elige tu tarjeta: el gasto entra a la obra/oficina, suma a la deuda de la tarjeta y NO descuenta de tus cuentas bancarias ni de efectivo.'],
+      ['¿Puedo registrar Ingresos o Egresos que NO pertenezcan a ninguna obra?', 'Sí. Tanto en Ingresos como en Egresos el campo Proyecto/Obra incluye la opción "-- Sin obra / Operación General --" para registrar gastos de oficina, ventas generales o devoluciones de la Empresa.'],
+      ['¿Cómo sincronizo lo que acordé con Contratistas y Proveedores al Presupuesto del Proyecto?', 'Abre el Proyecto, entra a "Presupuesto y Adicionales" o "Contratistas, Proveedores y Saldos" y pulsa el botón "Sincronizar compromisos al Presupuesto por Rubro": el sistema suma automáticamente tus contratos vigentes por rubro sin duplicar captura.'],
+      ['¿Dónde quedó el botón de Borrar Datos de Muestra?', 'Se ocultó por seguridad en Catálogos > al final de la pantalla, dentro de "Zona Avanzada · Mantenimiento y Reinicio (Solo Admin)". Solo lo ve el Admin y pide escribir la palabra BORRAR para ejecutarse.'],
+      ['¿Cómo doy acceso a un empleado solo a ciertos módulos o a una sola Empresa?', 'En Mi Perfil > Gestión de Usuarios (Solo Admin), crea o edita el usuario y selecciona su nivel (Captura o Solo Consulta), las Empresas que puede ver y las casillas de los módulos permitidos.'],
+      ['¿Por qué en Notificaciones no veo mis propios egresos si soy Admin?', 'Porque el rol Admin auto-autoriza sus registros al instante. En Notificaciones aparecen los egresos, préstamos y abonos que captura un usuario con rol Administración esperando tu aprobación.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
     styles: { fontSize: 7.9, cellPadding: 5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
@@ -1284,7 +1286,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.4 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.5 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

@@ -29,6 +29,7 @@ export const CODResumenView: React.FC = () => {
   const {
     currentUser,
     companies,
+    visibleCompanies,
     accounts,
     incomes,
     expenses,
@@ -39,6 +40,8 @@ export const CODResumenView: React.FC = () => {
     overdueLoansCount,
     upcomingLoansCount,
     selectedCompanyFilter,
+    isReadOnlyUser,
+    canAccessModule,
     setSelectedProjectId,
     setActiveModule,
     setPendingAction,
@@ -56,8 +59,8 @@ export const CODResumenView: React.FC = () => {
   const isAdmin = currentUser?.role === 'admin';
 
   const activeCompanies = useMemo(
-    () => companies.filter((c) => c.isActive !== false),
-    [companies]
+    () => visibleCompanies.filter((c) => c.isActive !== false),
+    [visibleCompanies]
   );
 
   const activeAccounts = useMemo(
@@ -167,8 +170,8 @@ export const CODResumenView: React.FC = () => {
     return activeCostCenters
       .map((obra) => {
         const companyName = obra.companyId
-          ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin Unidad fija'
-          : 'Multi-unidad';
+          ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin Empresa fija'
+          : 'Multi-empresa';
         const obraExpenses = authorizedExpenses.filter(
           (e) =>
             e.projectId === obra.id &&
@@ -330,7 +333,7 @@ export const CODResumenView: React.FC = () => {
             Resumen Financiero Consolidado
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Sincronización automática en tiempo real por Unidad de Negocio y Consolidado Global
+            Sincronización automática en tiempo real por Empresa y Consolidado Global
           </p>
         </div>
 
@@ -359,62 +362,74 @@ export const CODResumenView: React.FC = () => {
             </button>
           </div>
 
-          <button
-            onClick={() => setActiveModule('cdo_ingresos')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <ArrowDownLeft className="w-3.5 h-3.5" />
-            <span>+ Ingreso</span>
-          </button>
+          {!isReadOnlyUser && canAccessModule('cdo_ingresos') && (
+            <button
+              onClick={() => setActiveModule('cdo_ingresos')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              <ArrowDownLeft className="w-3.5 h-3.5" />
+              <span>+ Ingreso</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveModule('cdo_egresos')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <ArrowUpRight className="w-3.5 h-3.5 text-amber-400" />
-            <span>+ Egreso</span>
-          </button>
+          {!isReadOnlyUser && canAccessModule('cdo_egresos') && (
+            <button
+              onClick={() => setActiveModule('cdo_egresos')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              <ArrowUpRight className="w-3.5 h-3.5 text-amber-400" />
+              <span>+ Egreso</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setPendingAction({ type: 'open_interunit_transfer' });
-              setActiveModule('cdo_bancos');
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-            title="Registrar préstamo o cruce de fondos entre dos Unidades de Negocio"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5 text-violet-700" />
-            <span>Cruce Unidades</span>
-          </button>
+          {!isReadOnlyUser && canAccessModule('cdo_bancos') && (
+            <button
+              type="button"
+              onClick={() => {
+                setPendingAction({ type: 'open_interunit_transfer' });
+                setActiveModule('cdo_bancos');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              title="Registrar préstamo o cruce de fondos entre dos Empresas"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-violet-700" />
+              <span>Cruce Empresas</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveModule('cdo_prestamos')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>Préstamos (${fmt(activeLoansTotal)})</span>
-          </button>
+          {canAccessModule('cdo_prestamos') && (
+            <button
+              onClick={() => setActiveModule('cdo_prestamos')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Préstamos (${fmt(activeLoansTotal)})</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setPendingAction({ type: 'open_catalog_tab', tab: 'empresas' });
-              setActiveModule('cdo_catalogos');
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-            title="Administrar, editar o agregar Unidades de Negocio"
-          >
-            <Building2 className="w-3.5 h-3.5 text-amber-700" />
-            <span>Unidades de Negocio</span>
-          </button>
+          {canAccessModule('cdo_catalogos') && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingAction({ type: 'open_catalog_tab', tab: 'empresas' });
+                  setActiveModule('cdo_catalogos');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                title="Administrar, editar o agregar Empresas"
+              >
+                <Building2 className="w-3.5 h-3.5 text-amber-700" />
+                <span>Empresas</span>
+              </button>
 
-          <button
-            onClick={() => setActiveModule('cdo_catalogos')}
-            className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <span>Catálogos</span>
-          </button>
+              <button
+                onClick={() => setActiveModule('cdo_catalogos')}
+                className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                <span>Catálogos</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -446,7 +461,7 @@ export const CODResumenView: React.FC = () => {
             Sistema listo en cero — sin datos de muestra
           </h3>
           <p className="text-xs text-slate-500 max-w-lg mx-auto">
-            Comienza dando de alta tus Unidades de Negocio, Cuentas Bancarias, Clientes y Proyectos reales desde el módulo de Catálogos. Todo se guardará directamente en Supabase.
+            Comienza dando de alta tus Empresas, Cuentas (Bancos y Efectivo), Clientes y Proyectos reales desde el módulo de Catálogos. Todo se guardará directamente en Supabase.
           </p>
           <button
             type="button"
@@ -633,7 +648,7 @@ export const CODResumenView: React.FC = () => {
             <div className="flex items-center gap-2">
               <ArrowLeftRight className="w-4 h-4 text-violet-700" />
               <h3 className="text-xs font-black text-violet-950 uppercase tracking-wide">
-                Saldos Pendientes entre Unidades de Negocio
+                Saldos Pendientes entre Empresas
               </h3>
             </div>
             <button
@@ -738,9 +753,10 @@ export const CODResumenView: React.FC = () => {
                             { label: 'Nombre de Cuenta', value: acc.name },
                             { label: 'No. Cuenta / CLABE', value: acc.accountNumber || '—' },
                             { label: 'Tipo', value: acc.type === 'banco' ? 'Cuenta Bancaria' : 'Efectivo / Caja' },
-                            { label: 'Unidad de Negocio', value: acc.companyName },
+                            { label: 'Empresa', value: acc.companyName },
                             { label: 'Saldo Inicial', value: `$${fmt(acc.initialBalance)}` },
                             { label: 'Total Ingresos (+)', value: `+$${fmt(acc.totalIncomes)}` },
+                            { label: 'Préstamos Depositados (+)', value: `+$${fmt(acc.totalLoanDeposits || 0)}` },
                             { label: 'Total Egresos (−)', value: `-$${fmt(acc.totalExpenses)}` },
                             { label: 'Saldo Actual', value: `$${fmt(acc.currentBalance)}`, highlight: true },
                           ],
@@ -828,7 +844,7 @@ export const CODResumenView: React.FC = () => {
                         isActive: row.obra.isActive !== false,
                         fields: [
                           { label: 'Proyecto / Obra', value: row.obra.name },
-                          { label: 'Unidad de Negocio', value: row.companyName },
+                          { label: 'Empresa', value: row.companyName },
                           { label: 'Cliente Asociado', value: row.obra.clientName || 'Sin cliente asignado' },
                           { label: 'Egresos Autorizados', value: String(row.count) },
                           {
@@ -858,7 +874,7 @@ export const CODResumenView: React.FC = () => {
                   className="min-w-0 text-left cursor-pointer group"
                 >
                   <div className="text-xs font-bold text-slate-900 group-hover:text-amber-800 truncate">
-                    Gastos Generales / Oficina (Indirectos)
+                    Operación General / Oficina (Sin obra)
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Sin proyecto asignado · {indirectExpensesSummary.count}{' '}

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import { AlertTriangle, RefreshCw, X } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { AlertTriangle, Eye, RefreshCw, X } from 'lucide-react';
 import { CODProvider, useCOD } from './context/CODContext';
 import { RoleSelectionScreen } from './components/RoleSelectionScreen';
 import { InstitutionalHeader } from './components/InstitutionalHeader';
@@ -38,6 +38,9 @@ const DashboardContent: React.FC = () => {
     currentUser,
     activeModule,
     setActiveModule,
+    setSelectedProjectId,
+    canAccessModule,
+    isReadOnlyUser,
     unreadNotificationsCount,
     pendingApprovalsCount,
     overdueLoansCount,
@@ -47,6 +50,16 @@ const DashboardContent: React.FC = () => {
     isSyncing,
     refreshFromSupabase,
   } = useCOD();
+
+  const visibleTabs = CDO_TABS.filter((tab) => canAccessModule(tab.id));
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (activeModule && !canAccessModule(activeModule)) {
+      const fallback = visibleTabs[0]?.id || 'cdo_perfil';
+      setActiveModule(fallback);
+    }
+  }, [currentUser, activeModule, canAccessModule, visibleTabs, setActiveModule]);
 
   if (!currentUser) {
     return <RoleSelectionScreen />;
@@ -58,8 +71,18 @@ const DashboardContent: React.FC = () => {
       ? Math.max(unreadNotificationsCount, pendingApprovalsCount)
       : unreadNotificationsCount;
 
+  const handleTabClick = (tabId: string) => {
+    if (tabId === 'cdo_proyectos') {
+      setSelectedProjectId(null);
+    }
+    setActiveModule(tabId);
+  };
+
   const renderCDOModule = () => {
-    switch (activeModule) {
+    const safeModule = canAccessModule(activeModule)
+      ? activeModule
+      : visibleTabs[0]?.id || 'cdo_perfil';
+    switch (safeModule) {
       case 'cdo_proyectos':
         return <CODProyectosView />;
       case 'cdo_ingresos':
@@ -90,6 +113,15 @@ const DashboardContent: React.FC = () => {
         <DesktopSidebar />
 
         <main className="flex-1 p-4 md:p-6 pb-24 lg:pb-8 overflow-y-auto w-full space-y-4">
+          {isReadOnlyUser && (
+            <div className="flex items-center gap-2 bg-sky-50 border border-sky-200 text-sky-900 px-3.5 py-2 rounded-xl text-xs font-semibold">
+              <Eye className="w-4 h-4 text-sky-600 shrink-0" />
+              <span>
+                Modo <strong>Solo Consulta</strong> activo para tu cuenta: puedes revisar reportes y exportar Excel/PDF, pero la captura y edición están deshabilitadas.
+              </span>
+            </div>
+          )}
+
           {lastSync?.isError && (
             <div
               role="alert"
@@ -132,7 +164,7 @@ const DashboardContent: React.FC = () => {
           )}
 
           <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2.5">
-            {CDO_TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const isActive =
                 activeModule === tab.id || (!activeModule && tab.id === 'cdo_resumen');
               const isNotif = tab.id === 'cdo_notificaciones';
@@ -142,7 +174,7 @@ const DashboardContent: React.FC = () => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveModule(tab.id)}
+                  onClick={() => handleTabClick(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer ${
                     isActive
                       ? 'bg-[#0B2545] text-white shadow-2xs'

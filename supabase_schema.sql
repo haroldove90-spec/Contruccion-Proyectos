@@ -1,16 +1,17 @@
 -- ============================================================================
--- SUPABASE SQL SCHEMA v3.4 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
+-- SUPABASE SQL SCHEMA v3.5 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
 -- Módulos CDO: Resumen, Proyectos (Presupuesto por Rubro + Adicionales/Deductivas),
---              Contratistas (Contratos Modificables + Retención Real Editable por Movimiento),
---              Ingresos y Egresos (Folio de Seguimiento Alfanumérico Mensual + Autorización),
---              Control Bancario, Traspasos y Préstamos/Cruces entre Unidades de Negocio,
---              Préstamos y Tarjetas, Notificaciones, Catálogos (Unidades de Negocio) y Perfil
+--              Contratistas y Proveedores (Contratos + Retención Real Editable),
+--              Ingresos y Egresos (Folio Mensual + Financiamiento por Préstamo/Tarjeta),
+--              Control Bancario y Efectivo (Traspasos y Cruces entre Empresas),
+--              Préstamos y Tarjetas (Depósito a Cuenta + Trazabilidad por Obra),
+--              Notificaciones, Catálogos (Empresas) y Perfil (Permisos Granulares)
 -- Incluye: Permisos GRANT completos para anon/authenticated (corrige "permission denied").
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- Es 100% idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
 -- ============================================================================
 
--- 0. USUARIOS Y ROLES (Admin y Administración)
+-- 0. USUARIOS, ROLES Y PERMISOS GRANULARES (Admin y Administración)
 CREATE TABLE IF NOT EXISTS public.cdo_users (
   id TEXT PRIMARY KEY,
   full_name TEXT NOT NULL,
@@ -20,11 +21,14 @@ CREATE TABLE IF NOT EXISTS public.cdo_users (
   email TEXT,
   phone TEXT,
   position TEXT,
+  allowed_modules JSONB,
+  allowed_company_ids JSONB,
+  access_level TEXT NOT NULL DEFAULT 'captura' CHECK (access_level IN ('captura', 'consulta')),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 1. UNIDADES DE NEGOCIO (Ej. Exar, Zapino, Constructora, etc.)
+-- 1. EMPRESAS (Ej. Exar, Zapino, Constructora, etc.)
 CREATE TABLE IF NOT EXISTS public.cdo_companies (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -126,6 +130,8 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   captured_via TEXT NOT NULL CHECK (captured_via IN ('Manual', 'WhatsApp OCR')),
   expense_kind TEXT NOT NULL DEFAULT 'gasto' CHECK (expense_kind IN ('gasto', 'prestamo', 'credito_bancario', 'abono_prestamo')),
   linked_loan_id TEXT,
+  funded_by_loan_id TEXT,
+  funded_by_loan_name TEXT,
   approval_status TEXT NOT NULL DEFAULT 'autorizado' CHECK (approval_status IN ('pendiente', 'autorizado', 'rechazado')),
   requested_by_user_id TEXT,
   requested_by_name TEXT,
@@ -148,10 +154,11 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 7B. CATÁLOGO DE CONTRATISTAS / PROVEEDORES / BENEFICIARIOS
+-- 7B. CATÁLOGO DE CONTRATISTAS Y PROVEEDORES
 CREATE TABLE IF NOT EXISTS public.cdo_contractors (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  entity_type TEXT NOT NULL DEFAULT 'contratista' CHECK (entity_type IN ('contratista', 'proveedor')),
   specialty TEXT,
   rfc TEXT,
   contact TEXT,
@@ -253,6 +260,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_loans_credits (
   project_name TEXT,
   account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
   account_name TEXT,
+  deposit_to_account BOOLEAN NOT NULL DEFAULT false,
   original_amount NUMERIC(14, 2) NOT NULL CHECK (original_amount >= 0),
   paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
   remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (remaining_amount >= 0),
@@ -346,6 +354,15 @@ ALTER TABLE public.cdo_bank_transfers ADD COLUMN IF NOT EXISTS linked_transfer_i
 ALTER TABLE public.cdo_project_adjustments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.cdo_contract_adjustments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
 
+-- Migraciones v3.5 (Permisos granulares, Proveedores, Préstamos a Cuenta y Gastos financiados)
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS allowed_modules JSONB;
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS allowed_company_ids JSONB;
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS access_level TEXT NOT NULL DEFAULT 'captura';
+ALTER TABLE public.cdo_contractors ADD COLUMN IF NOT EXISTS entity_type TEXT NOT NULL DEFAULT 'contratista';
+ALTER TABLE public.cdo_loans_credits ADD COLUMN IF NOT EXISTS deposit_to_account BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS funded_by_loan_id TEXT;
+ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS funded_by_loan_name TEXT;
+
 -- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA
 -- ============================================================================
@@ -365,6 +382,7 @@ CREATE INDEX IF NOT EXISTS idx_cdo_expenses_status ON public.cdo_expenses(approv
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_category ON public.cdo_expenses(category);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_contractor ON public.cdo_expenses(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_expenses_linked_contract ON public.cdo_expenses(linked_contract_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_expenses_funded_loan ON public.cdo_expenses(funded_by_loan_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_contracts_project ON public.cdo_project_contracts(project_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_contracts_contractor ON public.cdo_project_contracts(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_cdo_proj_adj_project ON public.cdo_project_adjustments(project_id);
@@ -392,15 +410,17 @@ SELECT
   a.name AS cuenta_banco,
   a.account_number,
   a.type AS tipo,
-  c.name AS sa_asociada,
+  c.name AS empresa,
   a.initial_balance AS saldo_inicial,
   COALESCE(inc.total_ingresos, 0) AS total_ingresos,
+  COALESCE(lnd.total_prestamos_recibidos, 0) AS total_prestamos_recibidos,
   COALESCE(egr.total_egresos, 0) AS total_egresos,
   COALESCE(tin.total_traspasos_entrada, 0) AS total_traspasos_entrada,
   COALESCE(tout.total_traspasos_salida, 0) AS total_traspasos_salida,
   (
     a.initial_balance
     + COALESCE(inc.total_ingresos, 0)
+    + COALESCE(lnd.total_prestamos_recibidos, 0)
     - COALESCE(egr.total_egresos, 0)
     + COALESCE(tin.total_traspasos_entrada, 0)
     - COALESCE(tout.total_traspasos_salida, 0)
@@ -414,9 +434,18 @@ LEFT JOIN (
   GROUP BY account_id
 ) inc ON inc.account_id = a.id
 LEFT JOIN (
+  SELECT account_id, SUM(original_amount) AS total_prestamos_recibidos
+  FROM public.cdo_loans_credits
+  WHERE is_active = true
+    AND deposit_to_account = true
+    AND source_expense_id IS NULL
+    AND status IN ('activo', 'liquidado')
+  GROUP BY account_id
+) lnd ON lnd.account_id = a.id
+LEFT JOIN (
   SELECT account_id, SUM(total) AS total_egresos
   FROM public.cdo_expenses
-  WHERE approval_status = 'autorizado' AND is_active = true
+  WHERE approval_status = 'autorizado' AND is_active = true AND account_id IS NOT NULL
   GROUP BY account_id
 ) egr ON egr.account_id = a.id
 LEFT JOIN (

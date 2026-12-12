@@ -53,6 +53,9 @@ export interface CDOUser {
   email?: string;
   phone?: string;
   position?: string;
+  allowedModules?: string[];
+  allowedCompanyIds?: string[];
+  accessLevel?: 'captura' | 'consulta';
   isActive?: boolean;
 }
 
@@ -97,6 +100,7 @@ export interface CODAccount {
 export interface CODAccountComputed extends CODAccount {
   companyName: string;
   totalIncomes: number;
+  totalLoanDeposits: number;
   totalExpenses: number;
   totalTransfersIn: number;
   totalTransfersOut: number;
@@ -158,6 +162,7 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
 export interface CODContractor {
   id: string;
   name: string;
+  entityType?: 'contratista' | 'proveedor';
   specialty?: string;
   rfc?: string;
   contact?: string;
@@ -329,6 +334,8 @@ export interface CODExpense {
   retentionAmount?: number;
   retentionOverridden?: boolean;
   linkedLoanId?: string;
+  fundedByLoanId?: string;
+  fundedByLoanName?: string;
   approvalStatus: ExpenseApprovalStatus;
   requestedByUserId?: string;
   requestedByName?: string;
@@ -359,7 +366,10 @@ export interface CDOLoanCredit {
   projectName?: string;
   accountId?: string;
   accountName?: string;
+  depositToAccount?: boolean;
   originalAmount: number;
+  directCardCharges?: number;
+  totalDebt?: number;
   paidAmount: number;
   remainingAmount: number;
   sourceExpenseId?: string;
@@ -369,6 +379,35 @@ export interface CDOLoanCredit {
   requestedByName?: string;
   isActive?: boolean;
   timestamp: number;
+}
+
+export interface CDOLoanProjectShare {
+  projectId: string;
+  projectName: string;
+  spentAmount: number;
+  directCardAmount: number;
+  fromAccountAmount: number;
+  allocatedPaid: number;
+  remainingOwed: number;
+  expenseCount: number;
+}
+
+export interface CDOLoanUsageSummary {
+  loanId: string;
+  effectiveTotalDebt: number;
+  directCardCharges: number;
+  totalTrackedSpent: number;
+  unallocatedCash: number;
+  projectShares: CDOLoanProjectShare[];
+}
+
+export interface CDOProjectLoanExposure {
+  loan: CDOLoanCredit;
+  isDirectProjectLoan: boolean;
+  usedInProject: number;
+  allocatedPaid: number;
+  remainingForProject: number;
+  expenseCount: number;
 }
 
 export interface CDONotification {
@@ -495,6 +534,7 @@ export interface AddCODExpenseInput {
   cardLast4?: string;
   dueDate?: string;
   linkedLoanId?: string;
+  fundedByLoanId?: string;
   invoiceFolio?: string;
   receiptUrl?: string;
   receiptName?: string;
@@ -511,6 +551,7 @@ export interface AddCDOLoanCreditInput {
   clientId?: string;
   projectId?: string;
   accountId?: string;
+  depositToAccount?: boolean;
   originalAmount: number;
   paidAmount?: number;
   notes?: string;
@@ -552,9 +593,16 @@ interface CODContextType {
     email?: string;
     phone?: string;
     position?: string;
+    allowedModules?: string[];
+    allowedCompanyIds?: string[];
+    accessLevel?: 'captura' | 'consulta';
   }) => Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }>;
   deleteTeamUser: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   toggleTeamUserActive: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  canAccessModule: (moduleId: string) => boolean;
+  visibleCompanies: CODCompany[];
+  canSeeConsolidated: boolean;
+  isReadOnlyUser: boolean;
 
   companies: CODCompany[];
   clients: CODClient[];
@@ -571,6 +619,8 @@ interface CODContextType {
   incomes: CODIncome[];
   expenses: CODExpense[];
   loansCredits: CDOLoanCredit[];
+  loanAnalyticsById: Record<string, CDOLoanUsageSummary>;
+  projectLoanExposuresByProjectId: Record<string, CDOProjectLoanExposure[]>;
   notifications: CDONotification[];
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
@@ -614,7 +664,7 @@ interface CODContextType {
   registerLoanPayment: (
     loanId: string,
     amount: number,
-    options?: { deductFromAccountId?: string; date?: string; notes?: string }
+    options?: { deductFromAccountId?: string; date?: string; notes?: string; projectId?: string }
   ) => void;
   approveLoanDirect: (loanId: string) => void;
   rejectLoanDirect: (loanId: string, reason?: string) => void;
@@ -625,7 +675,7 @@ interface CODContextType {
   markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
 
-  // Companies (S.A.) CRUD
+  // Companies (Empresas) CRUD
   addCompany: (name: string, shortName?: string, rfc?: string) => CODCompany;
   updateCompany: (id: string, data: Partial<Omit<CODCompany, 'id'>>) => void;
   toggleCompanyActive: (id: string) => void;
@@ -674,8 +724,14 @@ interface CODContextType {
   toggleConceptActive: (id: string) => void;
   deleteConcept: (id: string) => void;
 
-  // Contractors / Beneficiaries CRUD
-  addContractor: (name: string, specialty?: string, rfc?: string, contact?: string) => CODContractor;
+  // Contractors & Suppliers CRUD
+  addContractor: (
+    name: string,
+    specialty?: string,
+    rfc?: string,
+    contact?: string,
+    entityType?: 'contratista' | 'proveedor'
+  ) => CODContractor;
   updateContractor: (id: string, data: Partial<Omit<CODContractor, 'id'>>) => void;
   toggleContractorActive: (id: string) => void;
   deleteContractor: (id: string) => void;
@@ -1550,14 +1606,75 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [refreshFromSupabase]);
 
-  // Reset selected company filter if the selected company becomes inactive or deleted
+  const currentUser = useMemo<CDOUser | null>(() => {
+    if (!currentUserId) return null;
+    const found = users.find((u) => u.id === currentUserId) || null;
+    if (found && found.isActive === false) return null;
+    return found;
+  }, [users, currentUserId]);
+
+  // Granular permissions helpers
+  const isReadOnlyUser = useMemo(() => {
+    return Boolean(currentUser && currentUser.role !== 'admin' && currentUser.accessLevel === 'consulta');
+  }, [currentUser]);
+
+  const canAccessModule = useCallback(
+    (moduleId: string): boolean => {
+      if (moduleId === 'cdo_perfil') return true;
+      if (!currentUser || currentUser.role === 'admin') return true;
+      if (!currentUser.allowedModules || currentUser.allowedModules.length === 0) return true;
+      return currentUser.allowedModules.includes(moduleId);
+    },
+    [currentUser]
+  );
+
+  const visibleCompanies = useMemo<CODCompany[]>(() => {
+    if (
+      !currentUser ||
+      currentUser.role === 'admin' ||
+      !currentUser.allowedCompanyIds ||
+      currentUser.allowedCompanyIds.length === 0
+    ) {
+      return companies;
+    }
+    const allowedSet = new Set(currentUser.allowedCompanyIds);
+    const filtered = companies.filter((c) => allowedSet.has(c.id));
+    return filtered.length > 0 ? filtered : companies;
+  }, [companies, currentUser]);
+
+  const canSeeConsolidated = useMemo(() => {
+    if (!currentUser || currentUser.role === 'admin') return true;
+    if (!currentUser.allowedCompanyIds || currentUser.allowedCompanyIds.length === 0) return true;
+    const activeVisible = visibleCompanies.filter((c) => c.isActive !== false);
+    return activeVisible.length > 1;
+  }, [currentUser, visibleCompanies]);
+
+  // Reset or enforce selected company filter based on user permissions and active status
   useEffect(() => {
+    const activeVisible = visibleCompanies.filter((c) => c.isActive !== false);
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      currentUser.allowedCompanyIds &&
+      currentUser.allowedCompanyIds.length > 0 &&
+      activeVisible.length > 0
+    ) {
+      const allowedIds = new Set(activeVisible.map((c) => c.id));
+      if (activeVisible.length === 1 && selectedCompanyFilter !== activeVisible[0].id) {
+        setSelectedCompanyFilter(activeVisible[0].id);
+        return;
+      }
+      if (selectedCompanyFilter !== 'ALL' && !allowedIds.has(selectedCompanyFilter)) {
+        setSelectedCompanyFilter(activeVisible[0].id);
+        return;
+      }
+    }
     if (selectedCompanyFilter === 'ALL') return;
     const match = companies.find((c) => c.id === selectedCompanyFilter);
     if (companies.length > 0 && (!match || match.isActive === false)) {
       setSelectedCompanyFilter('ALL');
     }
-  }, [companies, selectedCompanyFilter]);
+  }, [companies, visibleCompanies, currentUser, selectedCompanyFilter]);
 
   // Reset selected project dossier if the project was deleted remotely or via reset
   useEffect(() => {
@@ -1649,13 +1766,6 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications));
   }, [notifications]);
-
-  const currentUser = useMemo<CDOUser | null>(() => {
-    if (!currentUserId) return null;
-    const found = users.find((u) => u.id === currentUserId) || null;
-    if (found && found.isActive === false) return null;
-    return found;
-  }, [users, currentUserId]);
 
   const login = async (
     username: string,
@@ -1808,6 +1918,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     email?: string;
     phone?: string;
     position?: string;
+    allowedModules?: string[];
+    allowedCompanyIds?: string[];
+    accessLevel?: 'captura' | 'consulta';
   }): Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }> => {
     const cleanFullName = data.fullName.trim();
     const cleanUsername = data.username.trim().toLowerCase();
@@ -1825,6 +1938,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Asigna una contraseña de al menos 6 caracteres.' };
     }
 
+    const cleanAllowedModules =
+      data.role === 'admin'
+        ? undefined
+        : data.allowedModules && data.allowedModules.length > 0
+        ? Array.from(new Set([...data.allowedModules, 'cdo_perfil']))
+        : undefined;
+    const cleanAllowedCompanyIds =
+      data.role === 'admin'
+        ? undefined
+        : data.allowedCompanyIds && data.allowedCompanyIds.length > 0
+        ? Array.from(new Set(data.allowedCompanyIds))
+        : undefined;
+
     const record: CDOUser = {
       id: existing ? existing.id : makeId('usr'),
       fullName: cleanFullName,
@@ -1837,6 +1963,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email: data.email?.trim() || '',
       phone: data.phone?.trim() || '',
       position: data.position?.trim() || '',
+      allowedModules: cleanAllowedModules,
+      allowedCompanyIds: cleanAllowedCompanyIds,
+      accessLevel: data.role === 'admin' ? 'captura' : data.accessLevel || 'captura',
       isActive: existing ? existing.isActive !== false : true,
     };
 
@@ -1928,7 +2057,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const expenses = useMemo<CODExpense[]>(() => {
     return rawExpenses.map((exp) => {
       const comp = companies.find((c) => c.id === exp.companyId);
-      const acc = baseAccounts.find((a) => a.id === exp.accountId);
+      const acc = exp.accountId ? baseAccounts.find((a) => a.id === exp.accountId) : undefined;
       const proj = costCenters.find((p) => p.id === exp.projectId);
       const cli = exp.clientId
         ? clients.find((c) => c.id === exp.clientId)
@@ -1938,19 +2067,28 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const contractor = exp.contractorId
         ? contractors.find((ct) => ct.id === exp.contractorId)
         : undefined;
+      const fundedLoan = exp.fundedByLoanId
+        ? rawLoans.find((l) => l.id === exp.fundedByLoanId)
+        : undefined;
+      const resolvedAccountName = acc?.name
+        ? acc.name
+        : !exp.accountId && fundedLoan
+        ? `Tarjeta: ${fundedLoan.title}${fundedLoan.cardLast4 ? ` •••• ${fundedLoan.cardLast4}` : ''}`
+        : exp.accountName;
       return {
         ...exp,
         companyName: comp?.name || exp.companyName,
-        accountName: acc?.name || exp.accountName,
-        projectName: proj?.name || exp.projectName,
+        accountName: resolvedAccountName,
+        projectName: proj?.name || (exp.projectId ? exp.projectName : 'Operación General / Oficina'),
         clientId: cli?.id || exp.clientId,
         clientName: cli?.name || exp.clientName,
         contractorName: contractor?.name || exp.contractorName,
+        fundedByLoanName: fundedLoan?.title || exp.fundedByLoanName,
         expenseKind: exp.expenseKind || 'gasto',
         approvalStatus: exp.approvalStatus || 'autorizado',
       };
     });
-  }, [rawExpenses, companies, baseAccounts, costCenters, clients, contractors]);
+  }, [rawExpenses, companies, baseAccounts, costCenters, clients, contractors, rawLoans]);
 
   const projectContracts = useMemo<CODProjectContract[]>(() => {
     return rawProjectContracts.map((pc) => {
@@ -1988,12 +2126,26 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : proj?.clientId
         ? clients.find((c) => c.id === proj.clientId)
         : undefined;
+      // Direct charges paid straight with this Credit Card (not through a bank/cash account)
+      const directCardCharges = round2(
+        expenses
+          .filter(
+            (e) =>
+              e.isActive !== false &&
+              e.approvalStatus === 'autorizado' &&
+              e.expenseKind === 'gasto' &&
+              (!e.accountId || e.accountId === '') &&
+              e.fundedByLoanId === loan.id
+          )
+          .reduce((sum, e) => sum + e.total, 0)
+      );
+      const totalDebt = round2(loan.originalAmount + directCardCharges);
       const paid = round2(Math.max(0, loan.paidAmount));
-      const remaining = round2(Math.max(0, loan.originalAmount - paid));
+      const remaining = round2(Math.max(0, totalDebt - paid));
       const computedStatus =
         loan.status === 'pendiente_autorizacion' || loan.status === 'rechazado'
           ? loan.status
-          : remaining <= 0
+          : totalDebt > 0 && remaining <= 0
           ? 'liquidado'
           : 'activo';
       return {
@@ -2003,12 +2155,176 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         projectName: proj?.name || loan.projectName,
         clientId: cli?.id || loan.clientId,
         clientName: cli?.name || loan.clientName,
+        directCardCharges,
+        totalDebt,
         paidAmount: paid,
         remainingAmount: remaining,
         status: computedStatus,
       };
     });
-  }, [rawLoans, companies, baseAccounts, costCenters, clients]);
+  }, [rawLoans, expenses, companies, baseAccounts, costCenters, clients]);
+
+  // Real-time breakdown of where each Loan / Credit Card went & how much each Project owes
+  const { loanAnalyticsById, projectLoanExposuresByProjectId } = useMemo(() => {
+    const analyticsMap: Record<string, CDOLoanUsageSummary> = {};
+    const projectExposureMap: Record<string, CDOProjectLoanExposure[]> = {};
+
+    const activeAuthorizedExpenses = expenses.filter(
+      (e) => e.isActive !== false && e.approvalStatus === 'autorizado'
+    );
+
+    loansCredits.forEach((loan) => {
+      if (loan.isActive === false || loan.status === 'rechazado') return;
+      const effectiveTotalDebt = round2(loan.totalDebt ?? loan.originalAmount);
+      const directCardCharges = round2(loan.directCardCharges ?? 0);
+
+      const fundedExpenses = activeAuthorizedExpenses.filter(
+        (e) => e.expenseKind === 'gasto' && e.fundedByLoanId === loan.id
+      );
+
+      // Group funded expenses by projectId ('' = Operación General / Oficina)
+      const shareMap = new Map<
+        string,
+        {
+          projectId: string;
+          projectName: string;
+          spentAmount: number;
+          directCardAmount: number;
+          fromAccountAmount: number;
+          expenseCount: number;
+        }
+      >();
+
+      fundedExpenses.forEach((exp) => {
+        const pid = exp.projectId || '';
+        const pname = pid ? exp.projectName : 'Operación General / Oficina';
+        const cur = shareMap.get(pid) || {
+          projectId: pid,
+          projectName: pname,
+          spentAmount: 0,
+          directCardAmount: 0,
+          fromAccountAmount: 0,
+          expenseCount: 0,
+        };
+        cur.spentAmount = round2(cur.spentAmount + exp.total);
+        if (!exp.accountId || exp.accountId === '') {
+          cur.directCardAmount = round2(cur.directCardAmount + exp.total);
+        } else {
+          cur.fromAccountAmount = round2(cur.fromAccountAmount + exp.total);
+        }
+        cur.expenseCount += 1;
+        shareMap.set(pid, cur);
+      });
+
+      const totalTrackedSpent = round2(
+        Array.from(shareMap.values()).reduce((sum, s) => sum + s.spentAmount, 0)
+      );
+      const totalFromAccountSpent = round2(
+        Array.from(shareMap.values()).reduce((sum, s) => sum + s.fromAccountAmount, 0)
+      );
+      const unallocatedCash = round2(Math.max(0, loan.originalAmount - totalFromAccountSpent));
+
+      // If loan is assigned to a specific project AND has remaining unallocated initial balance,
+      // include that unallocated portion under its assigned project so project exposure reflects full responsibility.
+      if (loan.projectId && unallocatedCash > 0) {
+        const cur = shareMap.get(loan.projectId) || {
+          projectId: loan.projectId,
+          projectName: loan.projectName || 'Proyecto',
+          spentAmount: 0,
+          directCardAmount: 0,
+          fromAccountAmount: 0,
+          expenseCount: 0,
+        };
+        cur.spentAmount = round2(cur.spentAmount + unallocatedCash);
+        shareMap.set(loan.projectId, cur);
+      }
+
+      // Compute abonos assigned specifically to a project vs general abonos
+      const loanAbonos = activeAuthorizedExpenses.filter(
+        (e) => e.expenseKind === 'abono_prestamo' && e.linkedLoanId === loan.id
+      );
+      const specificPaidByProj = new Map<string, number>();
+      let totalSpecificPaid = 0;
+      loanAbonos.forEach((ab) => {
+        if (ab.projectId) {
+          const prev = specificPaidByProj.get(ab.projectId) || 0;
+          specificPaidByProj.set(ab.projectId, round2(prev + ab.total));
+          totalSpecificPaid = round2(totalSpecificPaid + ab.total);
+        }
+      });
+
+      const generalPaid = round2(Math.max(0, loan.paidAmount - totalSpecificPaid));
+      const sharesRaw = Array.from(shareMap.values());
+      const allocationBase = Math.max(
+        effectiveTotalDebt,
+        round2(sharesRaw.reduce((sum, s) => sum + s.spentAmount, 0))
+      );
+
+      const projectShares: CDOLoanProjectShare[] = sharesRaw
+        .map((s) => {
+          const specificPaid = specificPaidByProj.get(s.projectId) || 0;
+          const proportionalGeneral =
+            allocationBase > 0 ? round2(generalPaid * (s.spentAmount / allocationBase)) : 0;
+          const allocatedPaid = round2(Math.min(s.spentAmount, specificPaid + proportionalGeneral));
+          const remainingOwed = round2(Math.max(0, s.spentAmount - allocatedPaid));
+          return {
+            ...s,
+            allocatedPaid,
+            remainingOwed,
+          };
+        })
+        .sort((a, b) => b.spentAmount - a.spentAmount);
+
+      analyticsMap[loan.id] = {
+        loanId: loan.id,
+        effectiveTotalDebt,
+        directCardCharges,
+        totalTrackedSpent,
+        unallocatedCash: loan.projectId ? 0 : unallocatedCash,
+        projectShares,
+      };
+
+      // Populate per-project exposures
+      if (loan.status === 'activo' || loan.status === 'liquidado' || loan.status === 'pendiente_autorizacion') {
+        const coveredProjects = new Set<string>();
+        projectShares.forEach((share) => {
+          if (!share.projectId) return;
+          coveredProjects.add(share.projectId);
+          if (!projectExposureMap[share.projectId]) {
+            projectExposureMap[share.projectId] = [];
+          }
+          projectExposureMap[share.projectId].push({
+            loan,
+            isDirectProjectLoan: loan.projectId === share.projectId,
+            usedInProject: share.spentAmount,
+            allocatedPaid: share.allocatedPaid,
+            remainingForProject: share.remainingOwed,
+            expenseCount: share.expenseCount,
+          });
+        });
+
+        // Also include direct project loans even if originalAmount = 0 and no expenses yet
+        if (loan.projectId && !coveredProjects.has(loan.projectId)) {
+          if (!projectExposureMap[loan.projectId]) {
+            projectExposureMap[loan.projectId] = [];
+          }
+          projectExposureMap[loan.projectId].push({
+            loan,
+            isDirectProjectLoan: true,
+            usedInProject: effectiveTotalDebt,
+            allocatedPaid: loan.paidAmount,
+            remainingForProject: loan.remainingAmount,
+            expenseCount: 0,
+          });
+        }
+      }
+    });
+
+    return {
+      loanAnalyticsById: analyticsMap,
+      projectLoanExposuresByProjectId: projectExposureMap,
+    };
+  }, [loansCredits, expenses]);
 
   const bankTransfers = useMemo<CODBankTransfer[]>(() => {
     return rawBankTransfers.map((tr) => {
@@ -2188,7 +2504,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [bankTransfers]);
 
   // Real-time automatic bank & cash balance computation:
-  // Saldo Inicial + Ingresos Activos - Egresos Autorizados Activos + Traspasos Entrantes - Traspasos Salientes
+  // Saldo Inicial + Ingresos Activos + Préstamos Depositados - Egresos Autorizados Activos + Traspasos Entrantes - Traspasos Salientes
   const accounts = useMemo<CODAccountComputed[]>(() => {
     return baseAccounts.map((acc) => {
       const companyName = companies.find((c) => c.id === acc.companyId)?.name || acc.companyId;
@@ -2196,6 +2512,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         incomes
           .filter((inc) => inc.isActive !== false && inc.accountId === acc.id)
           .reduce((sum, inc) => sum + inc.total, 0)
+      );
+      const totalLoanDeposits = round2(
+        loansCredits
+          .filter(
+            (loan) =>
+              loan.isActive !== false &&
+              (loan.status === 'activo' || loan.status === 'liquidado') &&
+              loan.depositToAccount === true &&
+              !loan.sourceExpenseId &&
+              loan.accountId === acc.id
+          )
+          .reduce((sum, loan) => sum + loan.originalAmount, 0)
       );
       const totalExpenses = round2(
         expenses
@@ -2218,20 +2546,26 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .reduce((sum, tr) => sum + tr.amount, 0)
       );
       const currentBalance = round2(
-        acc.initialBalance + totalIncomes - totalExpenses + totalTransfersIn - totalTransfersOut
+        acc.initialBalance +
+          totalIncomes +
+          totalLoanDeposits -
+          totalExpenses +
+          totalTransfersIn -
+          totalTransfersOut
       );
 
       return {
         ...acc,
         companyName,
         totalIncomes,
+        totalLoanDeposits,
         totalExpenses,
         totalTransfersIn,
         totalTransfersOut,
         currentBalance,
       };
     });
-  }, [baseAccounts, companies, incomes, expenses, bankTransfers]);
+  }, [baseAccounts, companies, incomes, loansCredits, expenses, bankTransfers]);
 
   const { overdueLoansCount, upcomingLoansCount } = useMemo(() => {
     const todayIso = new Date().toISOString().split('T')[0];
@@ -2453,7 +2787,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // EXPENSES CRUD + LOAN SYNC + NOTIFICATION WORKFLOW
   const addExpense = (input: AddCODExpenseInput): CODExpense => {
     const company = companies.find((c) => c.id === input.companyId) || companies[0];
-    const account = baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
+    const fundedLoan = input.fundedByLoanId
+      ? loansCredits.find((l) => l.id === input.fundedByLoanId)
+      : undefined;
+    const isDirectCardCharge = !input.accountId && Boolean(fundedLoan);
+    const account = isDirectCardCharge
+      ? undefined
+      : baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
     const project = input.projectId ? costCenters.find((p) => p.id === input.projectId) : undefined;
     const client = input.clientId
       ? clients.find((c) => c.id === input.clientId)
@@ -2505,6 +2845,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         projectName: project?.name,
         accountId: account?.id || input.accountId,
         accountName: account?.name || input.accountId,
+        depositToAccount: false,
         originalAmount: total,
         paidAmount: 0,
         remainingAmount: total,
@@ -2524,14 +2865,16 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       persistToSupabase(dbUpsertLoanCredit(newLoan), 'Error al guardar préstamo en Supabase');
     } else if (expenseKind === 'abono_prestamo' && linkedLoanId && isAdmin) {
       const targetLoan = rawLoans.find((l) => l.id === linkedLoanId);
+      const computedTarget = loansCredits.find((l) => l.id === linkedLoanId);
       if (targetLoan) {
+        const totalDebt = computedTarget?.totalDebt ?? targetLoan.originalAmount;
         const nextPaid = round2(targetLoan.paidAmount + total);
-        const nextRemaining = round2(Math.max(0, targetLoan.originalAmount - nextPaid));
+        const nextRemaining = round2(Math.max(0, totalDebt - nextPaid));
         const updatedLoan: CDOLoanCredit = {
           ...targetLoan,
           paidAmount: nextPaid,
           remainingAmount: nextRemaining,
-          status: nextRemaining <= 0 ? 'liquidado' : 'activo',
+          status: totalDebt > 0 && nextRemaining <= 0 ? 'liquidado' : 'activo',
         };
         setRawLoans((prev) => {
           const next = prev.map((loan) => (loan.id === linkedLoanId ? updatedLoan : loan));
@@ -2549,7 +2892,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       concept: input.concept.trim(),
       date: input.date,
       projectId: project?.id || '',
-      projectName: project?.name || 'Gasto General / Oficina',
+      projectName: project?.name || 'Operación General / Oficina',
       clientId: client?.id,
       clientName: client?.name,
       companyId: company?.id || input.companyId,
@@ -2557,8 +2900,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subtotal,
       iva,
       total,
-      accountId: account?.id || input.accountId,
-      accountName: account?.name || input.accountId,
+      accountId: isDirectCardCharge ? '' : account?.id || input.accountId,
+      accountName: isDirectCardCharge
+        ? `Tarjeta: ${fundedLoan!.title}${fundedLoan!.cardLast4 ? ` •••• ${fundedLoan!.cardLast4}` : ''}`
+        : account?.name || input.accountId,
       capturedVia: input.capturedVia,
       expenseKind,
       category: input.category || undefined,
@@ -2569,6 +2914,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       retentionAmount,
       retentionOverridden: Boolean(input.retentionOverridden),
       linkedLoanId,
+      fundedByLoanId: expenseKind === 'gasto' ? fundedLoan?.id : undefined,
+      fundedByLoanName: expenseKind === 'gasto' ? fundedLoan?.title : undefined,
       approvalStatus,
       requestedByUserId: currentUser?.id,
       requestedByName: currentUser?.fullName || 'Usuario',
@@ -2688,22 +3035,24 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (target.linkedLoanId) {
       const targetLoan = rawLoans.find((l) => l.id === target.linkedLoanId);
+      const computedTarget = loansCredits.find((l) => l.id === target.linkedLoanId);
       if (targetLoan) {
+        const totalDebt = computedTarget?.totalDebt ?? targetLoan.originalAmount;
         const updatedLoan: CDOLoanCredit =
           target.expenseKind === 'abono_prestamo'
             ? (() => {
                 const nextPaid = round2(targetLoan.paidAmount + target.total);
-                const nextRem = round2(Math.max(0, targetLoan.originalAmount - nextPaid));
+                const nextRem = round2(Math.max(0, totalDebt - nextPaid));
                 return {
                   ...targetLoan,
                   paidAmount: nextPaid,
                   remainingAmount: nextRem,
-                  status: nextRem <= 0 ? 'liquidado' : 'activo',
+                  status: totalDebt > 0 && nextRem <= 0 ? 'liquidado' : 'activo',
                 };
               })()
             : {
                 ...targetLoan,
-                status: targetLoan.remainingAmount <= 0 ? 'liquidado' : 'activo',
+                status: totalDebt > 0 && targetLoan.remainingAmount <= 0 ? 'liquidado' : 'activo',
               };
         setRawLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? updatedLoan : l)));
         persistToSupabase(dbUpsertLoanCredit(updatedLoan), 'Error al actualizar préstamo en Supabase');
@@ -2870,7 +3219,20 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const company = companies.find((c) => c.id === input.companyId) || companies[0];
-    const account = baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
+    const nextKind: ExpenseKind = existing.expenseKind || 'gasto';
+    const nextFundedLoanId =
+      nextKind === 'gasto'
+        ? input.fundedByLoanId !== undefined
+          ? input.fundedByLoanId || undefined
+          : existing.fundedByLoanId
+        : undefined;
+    const fundedLoan = nextFundedLoanId
+      ? loansCredits.find((l) => l.id === nextFundedLoanId)
+      : undefined;
+    const isDirectCardCharge = nextKind === 'gasto' && !input.accountId && Boolean(fundedLoan);
+    const account = isDirectCardCharge
+      ? undefined
+      : baseAccounts.find((a) => a.id === input.accountId) || baseAccounts[0];
     const project = input.projectId ? costCenters.find((p) => p.id === input.projectId) : undefined;
     const client = input.clientId
       ? clients.find((c) => c.id === input.clientId)
@@ -2891,8 +3253,6 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       input.retentionPct !== undefined
         ? round2(Math.min(100, Math.max(0, Number(input.retentionPct) || 0)))
         : existing.retentionPct ?? 0;
-    // Preserve classification on edit so linked Préstamos / Créditos never become orphaned or missing
-    const nextKind: ExpenseKind = existing.expenseKind || 'gasto';
     const nextLinkedLoanId =
       nextKind === 'abono_prestamo'
         ? input.linkedLoanId ?? existing.linkedLoanId
@@ -2909,13 +3269,15 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       concept: input.concept.trim(),
       date: input.date,
       projectId: project?.id || '',
-      projectName: project?.name || 'Gasto General / Oficina',
+      projectName: project?.name || 'Operación General / Oficina',
       clientId: client?.id,
       clientName: client?.name,
       companyId: company?.id || input.companyId,
       companyName: company?.name || existing.companyName,
-      accountId: account?.id || input.accountId,
-      accountName: account?.name || existing.accountName,
+      accountId: isDirectCardCharge ? '' : account?.id || input.accountId,
+      accountName: isDirectCardCharge
+        ? `Tarjeta: ${fundedLoan!.title}${fundedLoan!.cardLast4 ? ` •••• ${fundedLoan!.cardLast4}` : ''}`
+        : account?.name || existing.accountName,
       subtotal,
       iva,
       total,
@@ -2935,6 +3297,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? Boolean(input.retentionOverridden)
           : existing.retentionOverridden,
       linkedLoanId: nextLinkedLoanId,
+      fundedByLoanId: fundedLoan?.id,
+      fundedByLoanName: fundedLoan?.title,
       invoiceFolio:
         input.invoiceFolio !== undefined
           ? input.invoiceFolio.trim() || undefined
@@ -3027,8 +3391,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             paidDelta += updated.total;
           }
           if (paidDelta === 0) return loan;
+          const computedTarget = loansCredits.find((l) => l.id === loan.id);
+          const totalDebt = computedTarget?.totalDebt ?? loan.originalAmount;
           const nextPaid = round2(Math.max(0, loan.paidAmount + paidDelta));
-          const nextRem = round2(Math.max(0, loan.originalAmount - nextPaid));
+          const nextRem = round2(Math.max(0, totalDebt - nextPaid));
           const nextLoan: CDOLoanCredit = {
             ...loan,
             paidAmount: nextPaid,
@@ -3036,7 +3402,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status:
               loan.status === 'pendiente_autorizacion' || loan.status === 'rechazado'
                 ? loan.status
-                : nextRem <= 0
+                : totalDebt > 0 && nextRem <= 0
                 ? 'liquidado'
                 : 'activo',
           };
@@ -3139,9 +3505,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           existing.expenseKind === 'abono_prestamo' &&
           existing.approvalStatus === 'autorizado'
         ) {
+          const computedTarget = loansCredits.find((l) => l.id === targetLoan.id);
+          const totalDebt = computedTarget?.totalDebt ?? targetLoan.originalAmount;
           const delta = nextActive ? existing.total : -existing.total;
           const nextPaid = round2(Math.max(0, targetLoan.paidAmount + delta));
-          const nextRem = round2(Math.max(0, targetLoan.originalAmount - nextPaid));
+          const nextRem = round2(Math.max(0, totalDebt - nextPaid));
           const syncedLoan: CDOLoanCredit = {
             ...targetLoan,
             paidAmount: nextPaid,
@@ -3149,7 +3517,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status:
               targetLoan.status === 'pendiente_autorizacion' || targetLoan.status === 'rechazado'
                 ? targetLoan.status
-                : nextRem <= 0
+                : totalDebt > 0 && nextRem <= 0
                 ? 'liquidado'
                 : 'activo',
           };
@@ -3210,8 +3578,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           existing.approvalStatus === 'autorizado' &&
           existing.isActive !== false
         ) {
+          const computedTarget = loansCredits.find((l) => l.id === targetLoan.id);
+          const totalDebt = computedTarget?.totalDebt ?? targetLoan.originalAmount;
           const nextPaid = round2(Math.max(0, targetLoan.paidAmount - existing.total));
-          const nextRem = round2(Math.max(0, targetLoan.originalAmount - nextPaid));
+          const nextRem = round2(Math.max(0, totalDebt - nextPaid));
           const syncedLoan: CDOLoanCredit = {
             ...targetLoan,
             paidAmount: nextPaid,
@@ -3219,7 +3589,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status:
               targetLoan.status === 'pendiente_autorizacion' || targetLoan.status === 'rechazado'
                 ? targetLoan.status
-                : nextRem <= 0
+                : totalDebt > 0 && nextRem <= 0
                 ? 'liquidado'
                 : 'activo',
           };
@@ -3274,6 +3644,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const originalAmount = round2(Math.max(0, input.originalAmount));
     const paidAmount = round2(Math.max(0, input.paidAmount || 0));
     const remainingAmount = round2(Math.max(0, originalAmount - paidAmount));
+    const shouldDepositToAccount =
+      Boolean(account?.id) &&
+      (input.depositToAccount !== undefined ? input.depositToAccount : input.kind === 'prestamo');
 
     const record: CDOLoanCredit = {
       id: makeId('loan'),
@@ -3291,11 +3664,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       projectName: project?.name,
       accountId: account?.id,
       accountName: account?.name,
+      depositToAccount: shouldDepositToAccount,
       originalAmount,
       paidAmount,
       remainingAmount,
       status: isAdmin
-        ? remainingAmount <= 0
+        ? originalAmount > 0 && remainingAmount <= 0
           ? 'liquidado'
           : 'activo'
         : 'pendiente_autorizacion',
@@ -3352,7 +3726,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : 'Solicitud enviada al Admin para autorización',
       detail: `${record.title} · $${originalAmount.toLocaleString('es-MX', {
         minimumFractionDigits: 2,
-      })}`,
+      })}${
+        shouldDepositToAccount && record.accountName
+          ? ` · Sumado al saldo de ${record.accountName}`
+          : ''
+      }`,
       timestamp: now,
     });
 
@@ -3387,11 +3765,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         e.approvalStatus === 'autorizado' &&
         e.isActive !== false
     );
+    const computedExisting = loansCredits.find((l) => l.id === id);
+    const directCharges = computedExisting?.directCardCharges ?? 0;
+    const totalDebt = round2(orig + directCharges);
     const paid =
       data.paidAmount !== undefined && !hasLinkedAbonoExpenses
         ? round2(Math.max(0, data.paidAmount))
         : existing.paidAmount;
-    const rem = round2(Math.max(0, orig - paid));
+    const rem = round2(Math.max(0, totalDebt - paid));
 
     // If Administración edits a rejected loan, automatically re-submit it for Admin approval
     const isResubmitting = !isAdmin && existing.status === 'rechazado';
@@ -3404,12 +3785,22 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (existing.status === 'pendiente_autorizacion' || existing.status === 'rechazado') {
       nextStatus = isAdmin && data.status ? data.status : existing.status;
     } else {
-      nextStatus = data.status || (rem <= 0 ? 'liquidado' : 'activo');
+      nextStatus = data.status || (totalDebt > 0 && rem <= 0 ? 'liquidado' : 'activo');
     }
+
+    const nextAccountId = data.accountId !== undefined ? data.accountId || undefined : existing.accountId;
+    const nextDepositToAccount =
+      !nextAccountId
+        ? false
+        : data.depositToAccount !== undefined
+        ? data.depositToAccount
+        : existing.depositToAccount;
 
     const updated: CDOLoanCredit = {
       ...existing,
       ...data,
+      accountId: nextAccountId,
+      depositToAccount: nextDepositToAccount,
       originalAmount: orig,
       paidAmount: paid,
       remainingAmount: rem,
@@ -3500,7 +3891,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const registerLoanPayment = (
     loanId: string,
     amount: number,
-    options?: { deductFromAccountId?: string; date?: string; notes?: string }
+    options?: { deductFromAccountId?: string; date?: string; notes?: string; projectId?: string }
   ) => {
     const loan = loansCredits.find((l) => l.id === loanId);
     if (!loan || amount <= 0) return;
@@ -3510,9 +3901,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (options?.deductFromAccountId) {
       addExpense({
-        concept: `Abono a ${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito'}: ${loan.title}`,
+        concept: `Abono a ${loan.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito'}: ${loan.title}`,
         date: options.date || new Date().toISOString().split('T')[0],
-        projectId: loan.projectId || undefined,
+        projectId: options.projectId !== undefined ? options.projectId || undefined : loan.projectId || undefined,
         clientId: loan.clientId,
         companyId: loan.companyId,
         accountId: options.deductFromAccountId,
@@ -3530,7 +3921,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLastSync({
         id: makeId('sync-err'),
         kind: 'prestamo',
-        title: 'Selecciona una cuenta bancaria',
+        title: 'Selecciona una cuenta (Banco o Efectivo)',
         detail:
           'Para registrar un abono como Administración debes seleccionar la cuenta de origen para enviar solicitud de autorización al Admin.',
         isError: true,
@@ -3541,13 +3932,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const rawTarget = rawLoans.find((l) => l.id === loanId);
     if (!rawTarget) return;
+    const totalDebt = loan.totalDebt ?? rawTarget.originalAmount;
     const nextPaid = round2(rawTarget.paidAmount + exactAmount);
-    const nextRem = round2(Math.max(0, rawTarget.originalAmount - nextPaid));
+    const nextRem = round2(Math.max(0, totalDebt - nextPaid));
     const updatedLoan: CDOLoanCredit = {
       ...rawTarget,
       paidAmount: nextPaid,
       remainingAmount: nextRem,
-      status: nextRem <= 0 ? 'liquidado' : 'activo',
+      status: totalDebt > 0 && nextRem <= 0 ? 'liquidado' : 'activo',
       notes: options?.notes ? `${rawTarget.notes ? rawTarget.notes + ' · ' : ''}${options.notes}` : rawTarget.notes,
     };
     setRawLoans((prev) => prev.map((l) => (l.id === loanId ? updatedLoan : l)));
@@ -3555,7 +3947,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLastSync({
       id: makeId('sync'),
       kind: 'prestamo',
-      title: 'Abono registrado sin cargo bancario',
+      title: 'Abono registrado sin cargo a cuenta',
       detail: `$${exactAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} aplicado a "${rawTarget.title}"`,
       timestamp: Date.now(),
     });
@@ -3829,7 +4221,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistToSupabase(dbDeleteNotification(id), 'Error al eliminar notificación en Supabase');
   };
 
-  // COMPANIES (UNIDADES DE NEGOCIO) CRUD
+  // COMPANIES (EMPRESAS) CRUD
   const addCompany = (name: string, shortName?: string, rfc?: string): CODCompany => {
     const trimmed = name.trim();
     const newCo: CODCompany = {
@@ -3840,13 +4232,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isActive: true,
     };
     setCompanies((prev) => [...prev, newCo]);
-    persistToSupabase(dbUpsertCompany(newCo), 'Error al guardar Unidad de Negocio en Supabase', () => {
+    persistToSupabase(dbUpsertCompany(newCo), 'Error al guardar Empresa en Supabase', () => {
       setCompanies((prev) => prev.filter((c) => c.id !== newCo.id));
     });
     setLastSync({
       id: makeId('sync'),
       kind: 'catalogo',
-      title: `Unidad de Negocio "${newCo.name}" agregada`,
+      title: `Empresa "${newCo.name}" agregada`,
       detail: 'Columna añadida automáticamente al Resumen Consolidado',
       timestamp: Date.now(),
     });
@@ -3858,11 +4250,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!existing) return;
     const updated: CODCompany = { ...existing, ...data };
     setCompanies((prev) => prev.map((c) => (c.id === id ? updated : c)));
-    persistToSupabase(dbUpsertCompany(updated), 'Error al actualizar Unidad de Negocio en Supabase');
+    persistToSupabase(dbUpsertCompany(updated), 'Error al actualizar Empresa en Supabase');
     if (data.name && data.name.trim() && data.name.trim() !== existing.name) {
       persistToSupabase(
         dbPropagateCompanyName(id, data.name.trim()),
-        'Error al propagar nombre de Unidad de Negocio en Supabase'
+        'Error al propagar nombre de Empresa en Supabase'
       );
     }
   };
@@ -3872,7 +4264,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!existing) return;
     const updated: CODCompany = { ...existing, isActive: existing.isActive === false };
     setCompanies((prev) => prev.map((c) => (c.id === id ? updated : c)));
-    persistToSupabase(dbUpsertCompany(updated), 'Error al cambiar estado de Unidad de Negocio en Supabase');
+    persistToSupabase(dbUpsertCompany(updated), 'Error al cambiar estado de Empresa en Supabase');
   };
 
   const deleteCompany = (id: string): boolean => {
@@ -3881,7 +4273,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: makeId('sync-err'),
         kind: 'catalogo',
         title: 'Acción restringida al Admin',
-        detail: 'Solo un usuario Admin puede eliminar Unidades de Negocio.',
+        detail: 'Solo un usuario Admin puede eliminar Empresas.',
         isError: true,
         timestamp: Date.now(),
       });
@@ -3893,13 +4285,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.companies, next);
       return next;
     });
-    persistToSupabase(dbDeleteCompany(id), 'Error al eliminar Unidad de Negocio en Supabase');
+    persistToSupabase(dbDeleteCompany(id), 'Error al eliminar Empresa en Supabase');
     if (selectedCompanyFilter === id) setSelectedCompanyFilter('ALL');
     if (existing) {
       setLastSync({
         id: makeId('sync'),
         kind: 'catalogo',
-        title: `Unidad de Negocio "${existing.name}" eliminada de Supabase`,
+        title: `Empresa "${existing.name}" eliminada de Supabase`,
         detail: 'Borrado sincronizado con la base de datos y caché local',
         timestamp: Date.now(),
       });
@@ -4347,9 +4739,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const transferKind: BankTransferKind = input.transferKind || 'traspaso';
     const defaultConcept =
       transferKind === 'prestamo_interunidad'
-        ? `Préstamo entre Unidades: ${fromCoName} → ${toCoName}`
+        ? `Préstamo entre Empresas: ${fromCoName} → ${toCoName}`
         : transferKind === 'devolucion_interunidad'
-        ? `Devolución de préstamo: ${fromCoName} → ${toCoName}`
+        ? `Devolución entre Empresas: ${fromCoName} → ${toCoName}`
         : `Traspaso ${fromAcc.name} → ${toAcc.name}`;
     const now = Date.now();
     const record: CODBankTransfer = {
@@ -4392,9 +4784,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     const syncTitle =
       transferKind === 'prestamo_interunidad'
-        ? 'Préstamo entre Unidades de Negocio registrado'
+        ? 'Préstamo entre Empresas registrado'
         : transferKind === 'devolucion_interunidad'
-        ? 'Devolución entre Unidades de Negocio registrada'
+        ? 'Devolución entre Empresas registrada'
         : 'Traspaso entre cuentas registrado';
     setLastSync({
       id: makeId('sync'),
@@ -4508,16 +4900,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistToSupabase(dbDeleteConcept(id), 'Error al eliminar concepto en Supabase');
   };
 
-  // CONTRACTORS / BENEFICIARIES CRUD
+  // CONTRACTORS & SUPPLIERS CRUD
   const addContractor = (
     name: string,
     specialty?: string,
     rfc?: string,
-    contact?: string
+    contact?: string,
+    entityType: 'contratista' | 'proveedor' = 'contratista'
   ): CODContractor => {
     const newItem: CODContractor = {
       id: makeId('ctr'),
       name: name.trim(),
+      entityType,
       specialty: specialty?.trim() || undefined,
       rfc: rfc?.trim() || undefined,
       contact: contact?.trim() || undefined,
@@ -4528,18 +4922,22 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.contractors, next);
       return next;
     });
-    persistToSupabase(dbUpsertContractor(newItem), 'Error al guardar contratista en Supabase', () => {
-      setContractors((prev) => {
-        const next = prev.filter((c) => c.id !== newItem.id);
-        writeCacheSync(STORAGE_KEYS.contractors, next);
-        return next;
-      });
-    });
+    persistToSupabase(
+      dbUpsertContractor(newItem),
+      `Error al guardar ${entityType === 'proveedor' ? 'proveedor' : 'contratista'} en Supabase`,
+      () => {
+        setContractors((prev) => {
+          const next = prev.filter((c) => c.id !== newItem.id);
+          writeCacheSync(STORAGE_KEYS.contractors, next);
+          return next;
+        });
+      }
+    );
     setLastSync({
       id: makeId('sync'),
       kind: 'catalogo',
-      title: `Contratista "${newItem.name}" agregado`,
-      detail: 'Disponible en Egresos y en el Expediente de cada Obra',
+      title: `${entityType === 'proveedor' ? 'Proveedor' : 'Contratista'} "${newItem.name}" agregado`,
+      detail: 'Disponible en Egresos y en el Expediente de cada Proyecto',
       timestamp: Date.now(),
     });
     return newItem;
@@ -4974,7 +5372,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: `sync-${Date.now()}`,
         kind: 'catalogo',
         title: 'Base de datos limpiada completamente en Supabase',
-        detail: 'Todos los datos de muestra fueron eliminados. Da de alta tus Unidades de Negocio, Cuentas, Clientes y Proyectos reales.',
+        detail: 'Todos los datos de muestra fueron eliminados. Da de alta tus Empresas, Cuentas, Clientes y Proyectos reales.',
         timestamp: Date.now(),
       });
       return { ok: true };
@@ -5004,6 +5402,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         upsertTeamUser,
         deleteTeamUser,
         toggleTeamUserActive,
+        canAccessModule,
+        visibleCompanies,
+        canSeeConsolidated,
+        isReadOnlyUser,
         companies,
         clients,
         contractors,
@@ -5019,6 +5421,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         incomes,
         expenses,
         loansCredits,
+        loanAnalyticsById,
+        projectLoanExposuresByProjectId,
         notifications,
         unreadNotificationsCount,
         pendingApprovalsCount,

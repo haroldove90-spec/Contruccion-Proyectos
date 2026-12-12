@@ -37,6 +37,8 @@ import {
   Copy,
   Building2,
   RotateCcw,
+  HandCoins,
+  Lock,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -46,6 +48,7 @@ export const CODBancosView: React.FC = () => {
   const {
     currentUser,
     companies,
+    visibleCompanies,
     clients,
     costCenters,
     accounts,
@@ -56,6 +59,7 @@ export const CODBancosView: React.FC = () => {
     interUnitLoans,
     interUnitNetPairs,
     selectedCompanyFilter,
+    isReadOnlyUser,
     pendingAction,
     clearPendingAction,
     addAccount,
@@ -68,6 +72,7 @@ export const CODBancosView: React.FC = () => {
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
+  const isCompanyLocked = selectedCompanyFilter !== 'ALL';
 
   const [copiedFolioKey, setCopiedFolioKey] = useState<string | null>(null);
   const handleCopyFolio = (folio: string, key: string) => {
@@ -83,7 +88,7 @@ export const CODBancosView: React.FC = () => {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const [ledgerKindFilter, setLedgerKindFilter] = useState<
-    'ALL' | 'ingreso' | 'egreso' | 'traspaso' | 'interunidad'
+    'ALL' | 'ingreso' | 'egreso' | 'prestamo_deposito' | 'traspaso' | 'interunidad'
   >('ALL');
   const [ledgerFilter, setLedgerFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [showNewAccountForm, setShowNewAccountForm] = useState(false);
@@ -137,8 +142,8 @@ export const CODBancosView: React.FC = () => {
   const [confirmDeleteTransfer, setConfirmDeleteTransfer] = useState<CODBankTransfer | null>(null);
 
   const activeCompanies = useMemo(
-    () => companies.filter((c) => c.isActive !== false),
-    [companies]
+    () => visibleCompanies.filter((c) => c.isActive !== false),
+    [visibleCompanies]
   );
 
   const activeAccountsList = useMemo(
@@ -355,6 +360,7 @@ export const CODBancosView: React.FC = () => {
         (acc, item) => ({
           initialBalance: acc.initialBalance + item.initialBalance,
           totalIncomes: acc.totalIncomes + item.totalIncomes,
+          totalLoanDeposits: acc.totalLoanDeposits + (item.totalLoanDeposits || 0),
           totalExpenses: acc.totalExpenses + item.totalExpenses,
           netTransfers: acc.netTransfers + (item.totalTransfersIn - item.totalTransfersOut),
           currentBalance: acc.currentBalance + item.currentBalance,
@@ -363,6 +369,7 @@ export const CODBancosView: React.FC = () => {
         {
           initialBalance: 0,
           totalIncomes: 0,
+          totalLoanDeposits: 0,
           totalExpenses: 0,
           netTransfers: 0,
           currentBalance: 0,
@@ -375,7 +382,7 @@ export const CODBancosView: React.FC = () => {
     type LedgerRow = {
       id: string;
       date: string;
-      kind: 'ingreso' | 'egreso' | 'traspaso_salida' | 'traspaso_entrada';
+      kind: 'ingreso' | 'egreso' | 'prestamo_deposito' | 'traspaso_salida' | 'traspaso_entrada';
       concept: string;
       companyId: string;
       companyName: string;
@@ -431,15 +438,16 @@ export const CODBancosView: React.FC = () => {
       });
 
     const expRows: LedgerRow[] = expenses
-      .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
+      .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado' && Boolean(e.accountId))
       .map((e) => {
         const tf = getDisplayTrackingFolio('E', e);
         const extraParts = [
           tf,
           e.invoiceFolio ? `Fact: ${e.invoiceFolio}` : null,
-          e.projectId ? `Obra: ${e.projectName}` : 'Gasto General / Oficina',
+          e.projectId ? `Obra: ${e.projectName}` : 'Operación General / Oficina',
           e.category ? EXPENSE_CATEGORY_LABELS[e.category] : null,
           e.contractorName ? `Benef.: ${e.contractorName}` : null,
+          e.fundedByLoanName ? `Fondeado con: ${e.fundedByLoanName}` : null,
           e.capturedVia,
         ].filter(Boolean);
         return {
@@ -464,6 +472,40 @@ export const CODBancosView: React.FC = () => {
         };
       });
 
+    const loanDepositRows: LedgerRow[] = loansCredits
+      .filter(
+        (l) =>
+          l.isActive !== false &&
+          l.status !== 'rechazado' &&
+          l.status !== 'pendiente_autorizacion' &&
+          l.depositToAccount &&
+          !l.sourceExpenseId &&
+          Boolean(l.accountId) &&
+          l.originalAmount > 0
+      )
+      .map((l) => {
+        const acc = accounts.find((a) => a.id === l.accountId);
+        return {
+          id: `loan-dep-${l.id}`,
+          date: l.date,
+          kind: 'prestamo_deposito',
+          concept: `${l.kind === 'prestamo' ? 'Préstamo recibido' : 'Disposición crédito'}: ${l.title}`,
+          companyId: l.companyId,
+          companyName: l.companyName,
+          accountId: l.accountId || '',
+          accountName: acc?.name || l.accountName || 'Cuenta',
+          projectId: l.projectId,
+          clientId: l.clientId,
+          extra: [
+            `Acreedor: ${l.institution}`,
+            l.projectName ? `Obra: ${l.projectName}` : 'Fondo general',
+            'Depósito de préstamo (+)',
+          ].join(' · '),
+          amount: l.originalAmount,
+          timestamp: l.timestamp,
+        };
+      });
+
     const transferRows: LedgerRow[] = [];
     bankTransfers
       .filter((t) => t.isActive !== false)
@@ -478,12 +520,12 @@ export const CODBancosView: React.FC = () => {
           t.fromCompanyId !== t.toCompanyId;
         const kindLabel =
           t.transferKind === 'prestamo_interunidad'
-            ? `Préstamo entre Unidades (${fromCoName} → ${toCoName})`
+            ? `Préstamo entre Empresas (${fromCoName} → ${toCoName})`
             : t.transferKind === 'devolucion_interunidad'
-            ? `Devolución entre Unidades (${fromCoName} → ${toCoName})`
+            ? `Devolución entre Empresas (${fromCoName} → ${toCoName})`
             : isInterUnit
-            ? `Cruce entre Unidades (${fromCoName} → ${toCoName})`
-            : 'Traspaso interno (misma Unidad)';
+            ? `Cruce entre Empresas (${fromCoName} → ${toCoName})`
+            : 'Traspaso interno (misma Empresa)';
         const refPart = t.reference ? ` · Ref: ${t.reference}` : '';
 
         if (selectedAccountId === 'ALL') {
@@ -556,10 +598,11 @@ export const CODBancosView: React.FC = () => {
         }
       });
 
-    return [...incRows, ...expRows, ...transferRows]
+    return [...incRows, ...loanDepositRows, ...expRows, ...transferRows]
       .filter((m) => {
         if (ledgerKindFilter === 'ingreso' && m.kind !== 'ingreso') return false;
         if (ledgerKindFilter === 'egreso' && m.kind !== 'egreso') return false;
+        if (ledgerKindFilter === 'prestamo_deposito' && m.kind !== 'prestamo_deposito') return false;
         if (
           ledgerKindFilter === 'traspaso' &&
           (!m.transferRecord ||
@@ -607,6 +650,7 @@ export const CODBancosView: React.FC = () => {
   }, [
     incomes,
     expenses,
+    loansCredits,
     bankTransfers,
     accounts,
     selectedCompanyFilter,
@@ -617,22 +661,26 @@ export const CODBancosView: React.FC = () => {
 
   const buildAccountsExport = () => ({
     filename: 'CDO_Control_Bancario',
-    sheetName: 'Cuentas Bancarias',
-    title: 'Control y Conciliación Bancaria y Efectivo',
+    sheetName: 'Cuentas Bancos y Efectivo',
+    title: selectedFilterCompanyName
+      ? `Control Bancario y Efectivo · ${selectedFilterCompanyName}`
+      : 'Control y Conciliación Bancaria y Efectivo',
     subtitle: `${filteredAccounts.length} cuentas listadas (${totals.activeCount} activas)`,
     kpis: [
       { label: 'Saldo Inicial', value: `$${fmt(totals.initialBalance)}` },
       { label: 'Ingresos (+)', value: `+$${fmt(totals.totalIncomes)}` },
+      { label: 'Préstamos (+)', value: `+$${fmt(totals.totalLoanDeposits)}` },
       { label: 'Egresos (−)', value: `-$${fmt(totals.totalExpenses)}` },
       { label: 'Saldo Actual Activo', value: `$${fmt(totals.currentBalance)}` },
     ],
     columns: [
-      { header: 'Cuenta / Banco', key: 'name', width: 22 },
-      { header: 'No. Cuenta', key: 'accountNumber', width: 16 },
-      { header: 'Tipo', key: 'type', width: 12 },
-      { header: 'Unidad de Negocio', key: 'companyName', width: 20 },
+      { header: 'Cuenta (Banco o Efectivo)', key: 'name', width: 22 },
+      { header: 'No. Cuenta', key: 'accountNumber', width: 15 },
+      { header: 'Tipo', key: 'type', width: 11 },
+      { header: 'Empresa', key: 'companyName', width: 18 },
       { header: 'Saldo Inicial', key: 'initialBalance', format: 'currency' as const, width: 14 },
       { header: 'Ingresos (+)', key: 'totalIncomes', format: 'currency' as const, width: 14 },
+      { header: 'Préstamos (+)', key: 'totalLoanDeposits', format: 'currency' as const, width: 14 },
       { header: 'Egresos (−)', key: 'totalExpenses', format: 'currency' as const, width: 14 },
       { header: 'Traspasos / Cruces (±)', key: 'netTransfers', format: 'currency' as const, width: 16 },
       { header: 'Saldo Actual', key: 'currentBalance', format: 'currency' as const, width: 15 },
@@ -645,6 +693,7 @@ export const CODBancosView: React.FC = () => {
       companyName: a.companyName,
       initialBalance: a.initialBalance,
       totalIncomes: a.totalIncomes,
+      totalLoanDeposits: a.totalLoanDeposits || 0,
       totalExpenses: a.totalExpenses,
       netTransfers: a.totalTransfersIn - a.totalTransfersOut,
       currentBalance: a.currentBalance,
@@ -654,6 +703,7 @@ export const CODBancosView: React.FC = () => {
       name: `CONSOLIDADO ACTIVO (${totals.activeCount})`,
       initialBalance: totals.initialBalance,
       totalIncomes: totals.totalIncomes,
+      totalLoanDeposits: totals.totalLoanDeposits,
       totalExpenses: totals.totalExpenses,
       netTransfers: totals.netTransfers,
       currentBalance: totals.currentBalance,
@@ -663,8 +713,10 @@ export const CODBancosView: React.FC = () => {
 
   const buildLedgerExport = () => ({
     filename: 'CDO_Movimientos_Bancarios',
-    sheetName: 'Movimientos Bancos',
-    title: 'Movimientos Sincronizados de Bancos y Efectivo',
+    sheetName: 'Movimientos Cuentas',
+    title: selectedFilterCompanyName
+      ? `Movimientos de Bancos y Efectivo · ${selectedFilterCompanyName}`
+      : 'Movimientos Sincronizados de Bancos y Efectivo',
     subtitle: `${ledgerMovements.length} movimientos`,
     columns: [
       { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
@@ -673,7 +725,7 @@ export const CODBancosView: React.FC = () => {
       { header: 'Factura / Ref.', key: 'folio', width: 16 },
       { header: 'Concepto', key: 'concept', width: 28 },
       { header: 'Cuenta', key: 'accountName', width: 20 },
-      { header: 'Unidad de Negocio', key: 'companyName', width: 20 },
+      { header: 'Empresa', key: 'companyName', width: 20 },
       { header: 'Referencia / Rubro / Beneficiario', key: 'extra', width: 28 },
       { header: 'Monto', key: 'amount', format: 'currency' as const, width: 16 },
     ],
@@ -683,12 +735,14 @@ export const CODBancosView: React.FC = () => {
       tipo:
         m.kind === 'ingreso'
           ? 'Ingreso (+)'
+          : m.kind === 'prestamo_deposito'
+          ? 'Préstamo Recibido (+)'
           : m.kind === 'egreso'
           ? 'Egreso (−)'
           : m.transferRecord?.transferKind === 'prestamo_interunidad'
-          ? 'Préstamo Inter-Unidad'
+          ? 'Préstamo Inter-Empresa'
           : m.transferRecord?.transferKind === 'devolucion_interunidad'
-          ? 'Devolución Inter-Unidad'
+          ? 'Devolución Inter-Empresa'
           : m.kind === 'traspaso_entrada'
           ? 'Traspaso (+)'
           : 'Traspaso (⇄)',
@@ -697,14 +751,20 @@ export const CODBancosView: React.FC = () => {
       accountName: m.accountName,
       companyName: m.companyName,
       extra: m.extra,
-      amount: m.kind === 'ingreso' || m.kind === 'traspaso_entrada' ? m.amount : -m.amount,
+      amount:
+        m.kind === 'ingreso' || m.kind === 'prestamo_deposito' || m.kind === 'traspaso_entrada'
+          ? m.amount
+          : -m.amount,
     })),
     orientation: 'landscape' as const,
   });
 
   const handleCreateAccount = (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedCompanyId = newAccCompanyId || activeCompanies[0]?.id || '';
+    if (isReadOnlyUser) return;
+    const resolvedCompanyId = isCompanyLocked
+      ? selectedCompanyFilter
+      : newAccCompanyId || activeCompanies[0]?.id || '';
     if (!newAccName.trim() || !resolvedCompanyId) return;
     const initialNum = parseFloat(newAccInitial);
     const created = addAccount({
@@ -725,18 +785,19 @@ export const CODBancosView: React.FC = () => {
 
   const handleCreateTransfer = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnlyUser) return;
     setTransferError(null);
     const amt = parseFloat(trAmount);
     if (!trFromCompanyId || !trFromAccountId) {
-      setTransferError('Selecciona la Unidad de Negocio y Cuenta de origen.');
+      setTransferError('Selecciona la Empresa y Cuenta de origen.');
       return;
     }
     if (transferMode === 'prestamo_interunidad' && (!trToCompanyId || trToCompanyId === trFromCompanyId)) {
-      setTransferError('Selecciona una Unidad de Negocio destino distinta a la de origen.');
+      setTransferError('Selecciona una Empresa destino distinta a la de origen.');
       return;
     }
     if (!trToAccountId) {
-      setTransferError('Selecciona la cuenta destino dentro de la Unidad de Negocio receptora.');
+      setTransferError('Selecciona la cuenta destino dentro de la Empresa receptora.');
       return;
     }
     if (trFromAccountId === trToAccountId) {
@@ -756,14 +817,14 @@ export const CODBancosView: React.FC = () => {
       concept:
         trConcept.trim() ||
         (transferMode === 'prestamo_interunidad'
-          ? `Préstamo entre Unidades: ${trFromAcc?.companyName || ''} → ${trToAcc?.companyName || ''}`
+          ? `Préstamo entre Empresas: ${trFromAcc?.companyName || ''} → ${trToAcc?.companyName || ''}`
           : 'Traspaso interno entre cuentas propias'),
       reference: trReference.trim() || undefined,
     });
     if (created) {
       setFeedback(
         transferMode === 'prestamo_interunidad'
-          ? `Préstamo entre Unidades guardado: ${created.fromCompanyName} (${created.fromAccountName}) prestó $${fmt(created.amount)} → ${created.toCompanyName} (${created.toAccountName}). Saldos y deuda interna actualizados.`
+          ? `Préstamo entre Empresas guardado: ${created.fromCompanyName} (${created.fromAccountName}) prestó $${fmt(created.amount)} → ${created.toCompanyName} (${created.toAccountName}). Saldos y deuda interna actualizados.`
           : `Traspaso interno guardado: $${fmt(created.amount)} movidos de ${created.fromAccountName} → ${created.toAccountName}. Saldos actualizados sin alterar Ingresos ni Egresos.`
       );
       setTrAmount('');
@@ -838,71 +899,73 @@ export const CODBancosView: React.FC = () => {
             Control Bancario y Efectivo
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Administra cuentas bancarias, cajas y cruces por Unidad de Negocio · Saldo Actual = Inicial + Ingresos (+) − Egresos (−) ± Traspasos y Cruces
+            Administra cuentas bancarias, cajas y cruces por Empresa · Saldo Actual = Inicial + Ingresos (+) + Préstamos (+) − Egresos (−) ± Traspasos y Cruces
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          <button
-            type="button"
-            onClick={() => {
-              if (showTransferForm && transferMode === 'prestamo_interunidad') {
-                setShowTransferForm(false);
-              } else {
-                setTransferMode('prestamo_interunidad');
-                setShowTransferForm(true);
-                setShowNewAccountForm(false);
-                setTransferError(null);
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <Building2 className="w-4 h-4 text-amber-300" />
-            <span>
-              {showTransferForm && transferMode === 'prestamo_interunidad'
-                ? 'Cerrar Cruce'
-                : 'Préstamo / Cruce entre Unidades'}
-            </span>
-          </button>
+        {!isReadOnlyUser && (
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={() => {
+                if (showTransferForm && transferMode === 'prestamo_interunidad') {
+                  setShowTransferForm(false);
+                } else {
+                  setTransferMode('prestamo_interunidad');
+                  setShowTransferForm(true);
+                  setShowNewAccountForm(false);
+                  setTransferError(null);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              <Building2 className="w-4 h-4 text-amber-300" />
+              <span>
+                {showTransferForm && transferMode === 'prestamo_interunidad'
+                  ? 'Cerrar Cruce'
+                  : 'Préstamo / Cruce entre Empresas'}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (showTransferForm && transferMode === 'traspaso') {
-                setShowTransferForm(false);
-              } else {
-                setTransferMode('traspaso');
-                setShowTransferForm(true);
-                setShowNewAccountForm(false);
-                setTransferError(null);
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <ArrowLeftRight className="w-4 h-4 text-amber-300" />
-            <span>
-              {showTransferForm && transferMode === 'traspaso'
-                ? 'Cerrar Traspaso'
-                : 'Traspaso Interno'}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (showTransferForm && transferMode === 'traspaso') {
+                  setShowTransferForm(false);
+                } else {
+                  setTransferMode('traspaso');
+                  setShowTransferForm(true);
+                  setShowNewAccountForm(false);
+                  setTransferError(null);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              <ArrowLeftRight className="w-4 h-4 text-amber-300" />
+              <span>
+                {showTransferForm && transferMode === 'traspaso'
+                  ? 'Cerrar Traspaso'
+                  : 'Traspaso Interno'}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowNewAccountForm((v) => !v);
-              setShowTransferForm(false);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
-          >
-            <PlusCircle className="w-4 h-4 text-amber-400" />
-            <span>{showNewAccountForm ? 'Cerrar Formulario' : '+ Nueva Cuenta'}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewAccountForm((v) => !v);
+                setShowTransferForm(false);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4 text-amber-400" />
+              <span>{showNewAccountForm ? 'Cerrar Formulario' : '+ Nueva Cuenta'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Transfer / Inter-Unit Loan Form with Explicit Origin & Destination Business Unit + Account */}
-      {showTransferForm && (
+      {/* Transfer / Inter-Company Loan Form with Explicit Origin & Destination Empresa + Account */}
+      {showTransferForm && !isReadOnlyUser && (
         <form
           onSubmit={handleCreateTransfer}
           className={`bg-white border-2 rounded-2xl p-5 shadow-2xs space-y-4 ${
@@ -918,8 +981,8 @@ export const CODBancosView: React.FC = () => {
               )}
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide">
                 {transferMode === 'prestamo_interunidad'
-                  ? 'Préstamo / Cruce entre Unidades de Negocio'
-                  : 'Traspaso Interno (Misma Unidad de Negocio)'}
+                  ? 'Préstamo / Cruce entre Empresas'
+                  : 'Traspaso Interno (Misma Empresa)'}
               </h2>
             </div>
 
@@ -950,18 +1013,18 @@ export const CODBancosView: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Préstamo entre Unidades
+                Préstamo entre Empresas
               </button>
             </div>
           </div>
 
           {transferMode === 'prestamo_interunidad' && activeCompanies.length < 2 && (
             <div className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl">
-              Necesitas al menos <strong>2 Unidades de Negocio activas</strong> (ej. Zapino y Exar) en Catálogos para registrar un préstamo o cruce entre unidades.
+              Necesitas al menos <strong>2 Empresas activas</strong> (ej. Zapino y Exar) en Catálogos para registrar un préstamo o cruce entre empresas.
             </div>
           )}
 
-          {/* Two explicit side-by-side blocks: ORIGIN (Unit + Account) and DESTINATION (Unit + Account) */}
+          {/* Two explicit side-by-side blocks: ORIGIN (Empresa + Account) and DESTINATION (Empresa + Account) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* ORIGIN BLOCK */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
@@ -970,13 +1033,13 @@ export const CODBancosView: React.FC = () => {
                   1. Origen (Sale dinero)
                 </span>
                 <span className="text-[10px] font-semibold text-slate-500">
-                  {transferMode === 'prestamo_interunidad' ? 'Unidad que presta' : 'Cuenta que envía'}
+                  {transferMode === 'prestamo_interunidad' ? 'Empresa que presta' : 'Cuenta que envía'}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Unidad de Negocio Origen *
+                    Empresa Origen *
                   </label>
                   <select
                     required
@@ -985,7 +1048,7 @@ export const CODBancosView: React.FC = () => {
                     className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl cursor-pointer"
                   >
                     {activeCompanies.length === 0 && (
-                      <option value="">-- Sin Unidades de Negocio --</option>
+                      <option value="">-- Sin Empresas --</option>
                     )}
                     {activeCompanies.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1005,7 +1068,7 @@ export const CODBancosView: React.FC = () => {
                     className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl cursor-pointer"
                   >
                     {originUnitAccounts.length === 0 && (
-                      <option value="">-- Sin cuentas en esta Unidad --</option>
+                      <option value="">-- Sin cuentas en esta Empresa --</option>
                     )}
                     {originUnitAccounts.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -1031,14 +1094,14 @@ export const CODBancosView: React.FC = () => {
                 </span>
                 <span className="text-[10px] font-semibold text-slate-500">
                   {transferMode === 'prestamo_interunidad'
-                    ? 'Unidad receptora'
-                    : 'Misma Unidad de Negocio'}
+                    ? 'Empresa receptora'
+                    : 'Misma Empresa'}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Unidad de Negocio Destino *
+                    Empresa Destino *
                   </label>
                   <select
                     required
@@ -1048,7 +1111,7 @@ export const CODBancosView: React.FC = () => {
                     className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl cursor-pointer disabled:bg-slate-100 disabled:text-slate-600"
                   >
                     {destCompanyOptions.length === 0 && (
-                      <option value="">-- Sin otra Unidad activa --</option>
+                      <option value="">-- Sin otra Empresa activa --</option>
                     )}
                     {destCompanyOptions.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1187,7 +1250,7 @@ export const CODBancosView: React.FC = () => {
               }`}
             >
               {transferMode === 'prestamo_interunidad'
-                ? 'Registrar Préstamo entre Unidades'
+                ? 'Registrar Préstamo entre Empresas'
                 : 'Aplicar Traspaso Interno'}
             </button>
           </div>
@@ -1195,19 +1258,19 @@ export const CODBancosView: React.FC = () => {
       )}
 
       {/* Add New Bank / Cash Account Form */}
-      {showNewAccountForm && (
+      {showNewAccountForm && !isReadOnlyUser && (
         <form
           onSubmit={handleCreateAccount}
           className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4"
         >
           <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide border-b border-slate-100 pb-2.5">
-            Alta de Cuenta Bancaria o Caja de Efectivo
+            Alta de Cuenta (Banco o Efectivo)
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Banco o Cuenta *
+                Nombre de Cuenta *
               </label>
               <input
                 type="text"
@@ -1246,23 +1309,33 @@ export const CODBancosView: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Unidad de Negocio *
+                Empresa *
               </label>
-              <select
-                required
-                value={newAccCompanyId}
-                onChange={(e) => setNewAccCompanyId(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
-              >
-                {activeCompanies.length === 0 && (
-                  <option value="">-- Da de alta una Unidad de Negocio en Catálogos --</option>
-                )}
-                {activeCompanies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              {isCompanyLocked && selectedFilterCompanyName ? (
+                <div className="w-full px-3 py-2 text-xs font-bold bg-slate-100 border border-slate-300 text-slate-800 rounded-xl flex items-center justify-between gap-2">
+                  <span className="truncate">{selectedFilterCompanyName}</span>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-200 text-[10px] font-bold text-slate-600 shrink-0">
+                    <Lock className="w-2.5 h-2.5" />
+                    Activa
+                  </span>
+                </div>
+              ) : (
+                <select
+                  required
+                  value={newAccCompanyId}
+                  onChange={(e) => setNewAccCompanyId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                >
+                  {activeCompanies.length === 0 && (
+                    <option value="">-- Da de alta una Empresa en Catálogos --</option>
+                  )}
+                  {activeCompanies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>
@@ -1286,14 +1359,14 @@ export const CODBancosView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2">
             {activeCompanies.length === 0 ? (
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
-                Primero registra una Unidad de Negocio en Catálogos y Clientes.
+                Primero registra una Empresa en Catálogos y Clientes.
               </span>
             ) : (
               <span />
             )}
             <button
               type="submit"
-              disabled={activeCompanies.length === 0 || !newAccCompanyId}
+              disabled={activeCompanies.length === 0 || (!isCompanyLocked && !newAccCompanyId)}
               className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-xl cursor-pointer"
             >
               Guardar Cuenta en Control Bancario
@@ -1353,14 +1426,15 @@ export const CODBancosView: React.FC = () => {
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-[#0B2545] text-white">
-                <th className="py-3 px-4 text-left font-bold min-w-[170px]">Cuenta / Banco</th>
+                <th className="py-3 px-4 text-left font-bold min-w-[165px]">Cuenta (Banco o Efectivo)</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">No. Cuenta</th>
                 <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Tipo</th>
-                <th className="py-3 px-4 text-left font-bold min-w-[150px]">Unidad de Negocio</th>
+                <th className="py-3 px-4 text-left font-bold min-w-[140px]">Empresa</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Saldo Inicial</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Ingresos (+)</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Préstamos (+)</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Egresos (−)</th>
-                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Traspasos / Cruces (±)</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Traspasos (±)</th>
                 <th className="py-3 px-4 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
                   Saldo Actual
                 </th>
@@ -1484,6 +1558,13 @@ export const CODBancosView: React.FC = () => {
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700">
                       +${fmt(acc.totalIncomes)}
                     </td>
+                    <td
+                      className={`py-3.5 px-3 text-right font-mono tabular-nums font-semibold ${
+                        (acc.totalLoanDeposits || 0) > 0 ? 'text-blue-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {(acc.totalLoanDeposits || 0) > 0 ? `+$${fmt(acc.totalLoanDeposits || 0)}` : '$0.00'}
+                    </td>
                     <td className="py-3.5 px-3 text-right font-mono tabular-nums font-semibold text-rose-700">
                       −${fmt(acc.totalExpenses)}
                     </td>
@@ -1545,44 +1626,48 @@ export const CODBancosView: React.FC = () => {
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingAccountId(acc.id);
-                                setEditForm({
-                                  name: acc.name,
-                                  accountNumber: acc.accountNumber || '',
-                                  type: acc.type,
-                                  companyId: acc.companyId,
-                                  initialBalance: String(acc.initialBalance),
-                                });
-                              }}
-                              title="Editar cuenta"
-                              className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleAccountActive(acc.id)}
-                              title={isAct ? 'Desactivar cuenta' : 'Reactivar cuenta'}
-                              className={`p-1 rounded cursor-pointer ${
-                                isAct
-                                  ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                  : 'text-emerald-600 hover:bg-emerald-50'
-                              }`}
-                            >
-                              <Power className="w-3.5 h-3.5" />
-                            </button>
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteAcc(acc)}
-                                title="Eliminar cuenta"
-                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            {!isReadOnlyUser && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingAccountId(acc.id);
+                                    setEditForm({
+                                      name: acc.name,
+                                      accountNumber: acc.accountNumber || '',
+                                      type: acc.type,
+                                      companyId: acc.companyId,
+                                      initialBalance: String(acc.initialBalance),
+                                    });
+                                  }}
+                                  title="Editar cuenta"
+                                  className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleAccountActive(acc.id)}
+                                  title={isAct ? 'Desactivar cuenta' : 'Reactivar cuenta'}
+                                  className={`p-1 rounded cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteAcc(acc)}
+                                    title="Eliminar cuenta"
+                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </>
                         )}
@@ -1593,8 +1678,8 @@ export const CODBancosView: React.FC = () => {
               })}
               {filteredAccounts.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-xs text-slate-400">
-                    No hay cuentas bancarias registradas. Usa "+ Nueva Cuenta Bancaria / Efectivo" para dar de alta la primera.
+                  <td colSpan={11} className="py-8 text-center text-xs text-slate-400">
+                    No hay cuentas registradas. Usa "+ Nueva Cuenta" para dar de alta la primera (banco o efectivo).
                   </td>
                 </tr>
               )}
@@ -1609,6 +1694,9 @@ export const CODBancosView: React.FC = () => {
                 </td>
                 <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-800">
                   +${fmt(totals.totalIncomes)}
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono tabular-nums text-blue-800">
+                  +${fmt(totals.totalLoanDeposits)}
                 </td>
                 <td className="py-3.5 px-3 text-right font-mono tabular-nums text-rose-800">
                   −${fmt(totals.totalExpenses)}
@@ -1636,7 +1724,7 @@ export const CODBancosView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-violet-700" />
                 <h3 className="text-xs font-black text-violet-950 uppercase tracking-wide">
-                  Préstamos y Saldos entre Unidades de Negocio
+                  Préstamos y Saldos entre Empresas
                 </h3>
                 {totalInterUnitPending > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-violet-700 text-white text-[10px] font-black font-mono">
@@ -1647,7 +1735,7 @@ export const CODBancosView: React.FC = () => {
               <p className="text-[11px] text-slate-600 mt-0.5">
                 {selectedFilterCompanyName
                   ? `Mostrando préstamos y cruces donde participa ${selectedFilterCompanyName}`
-                  : 'Control en tiempo real de cruces y préstamos internos entre todas las Unidades de Negocio'}
+                  : 'Control en tiempo real de cruces y préstamos internos entre todas las Empresas'}
               </p>
             </div>
 
@@ -1664,19 +1752,21 @@ export const CODBancosView: React.FC = () => {
                   <option value="ALL">Todos (pendientes y liquidados)</option>
                 </select>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setTransferMode('prestamo_interunidad');
-                  setShowTransferForm(true);
-                  setShowNewAccountForm(false);
-                  setTransferError(null);
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold rounded-lg cursor-pointer"
-              >
-                <PlusCircle className="w-3.5 h-3.5 text-amber-300" />
-                <span>+ Registrar Préstamo / Cruce</span>
-              </button>
+              {!isReadOnlyUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferMode('prestamo_interunidad');
+                    setShowTransferForm(true);
+                    setShowNewAccountForm(false);
+                    setTransferError(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5 text-amber-300" />
+                  <span>+ Registrar Préstamo / Cruce</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1938,7 +2028,7 @@ export const CODBancosView: React.FC = () => {
                     </div>
                   </div>
 
-                  {loan.status === 'pendiente' && (
+                  {loan.status === 'pendiente' && !isReadOnlyUser && (
                     <button
                       type="button"
                       onClick={() => openRepayLoan(loan)}
@@ -1949,11 +2039,11 @@ export const CODBancosView: React.FC = () => {
                     </button>
                   )}
 
-                  {isAdmin && (
+                  {isAdmin && !isReadOnlyUser && (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteTransfer(loan.transfer)}
-                      title="Eliminar préstamo entre unidades (Solo Admin)"
+                      title="Eliminar préstamo entre empresas (Solo Admin)"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1966,8 +2056,8 @@ export const CODBancosView: React.FC = () => {
             {visibleInterUnitLoans.length === 0 && (
               <div className="px-5 py-6 text-center text-xs text-slate-400">
                 {interUnitLoans.length === 0
-                  ? 'Aún no hay préstamos entre Unidades de Negocio registrados. Usa "+ Registrar Préstamo / Cruce" para mover fondos entre unidades (ej. Zapino → Exar).'
-                  : 'No hay préstamos entre unidades pendientes con los filtros actuales.'}
+                  ? 'Aún no hay préstamos entre Empresas registrados. Usa "+ Registrar Préstamo / Cruce" para mover fondos entre empresas (ej. Zapino → Exar).'
+                  : 'No hay préstamos entre empresas pendientes con los filtros actuales.'}
               </div>
             )}
           </div>
@@ -2022,23 +2112,30 @@ export const CODBancosView: React.FC = () => {
           projects={costCenters}
           clients={clients}
           includeUnassignedProject
-          unassignedProjectLabel="Gasto General / Oficina (Indirectos)"
-          placeholder="Buscar movimiento, contratista, rubro, cuenta, obra, Unidad de Negocio..."
+          unassignedProjectLabel="Operación General / Oficina (Sin obra)"
+          placeholder="Buscar movimiento, contratista/proveedor, rubro, cuenta, obra, Empresa..."
           extraSlot={
             <select
               value={ledgerKindFilter}
               onChange={(e) =>
                 setLedgerKindFilter(
-                  e.target.value as 'ALL' | 'ingreso' | 'egreso' | 'traspaso' | 'interunidad'
+                  e.target.value as
+                    | 'ALL'
+                    | 'ingreso'
+                    | 'egreso'
+                    | 'prestamo_deposito'
+                    | 'traspaso'
+                    | 'interunidad'
                 )
               }
               className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
             >
               <option value="ALL">Todos los movimientos</option>
               <option value="ingreso">Solo Ingresos (+)</option>
+              <option value="prestamo_deposito">Solo Préstamos Recibidos (+)</option>
               <option value="egreso">Solo Egresos (−)</option>
               <option value="traspaso">Solo Traspasos Internos (⇄)</option>
-              <option value="interunidad">Préstamos / Cruces entre Unidades</option>
+              <option value="interunidad">Préstamos / Cruces entre Empresas</option>
             </select>
           }
         />
@@ -2047,6 +2144,7 @@ export const CODBancosView: React.FC = () => {
           {ledgerMovements.map((mov) => {
             const isTransfer =
               mov.kind === 'traspaso_salida' || mov.kind === 'traspaso_entrada';
+            const isLoanDep = mov.kind === 'prestamo_deposito';
             return (
               <div
                 key={`${mov.kind}-${mov.id}`}
@@ -2057,6 +2155,8 @@ export const CODBancosView: React.FC = () => {
                     className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                       mov.kind === 'ingreso'
                         ? 'bg-emerald-50 text-emerald-700'
+                        : isLoanDep
+                        ? 'bg-blue-50 text-blue-700'
                         : isTransfer
                         ? 'bg-indigo-50 text-indigo-700'
                         : 'bg-rose-50 text-rose-700'
@@ -2064,6 +2164,8 @@ export const CODBancosView: React.FC = () => {
                   >
                     {mov.kind === 'ingreso' ? (
                       <ArrowDownLeft className="w-4 h-4" />
+                    ) : isLoanDep ? (
+                      <HandCoins className="w-4 h-4" />
                     ) : isTransfer ? (
                       <ArrowLeftRight className="w-4 h-4" />
                     ) : (
@@ -2099,6 +2201,11 @@ export const CODBancosView: React.FC = () => {
                           Ref: {mov.folio || mov.transferRecord?.reference}
                         </span>
                       )}
+                      {isLoanDep && (
+                        <span className="px-1.5 py-0.2 rounded border bg-blue-50 text-blue-800 border-blue-200 text-[10px] font-bold">
+                          Préstamo Recibido (+)
+                        </span>
+                      )}
                       {isTransfer && (
                         <span
                           className={`px-1.5 py-0.2 rounded border text-[10px] font-bold ${
@@ -2110,9 +2217,9 @@ export const CODBancosView: React.FC = () => {
                           }`}
                         >
                           {mov.transferRecord?.transferKind === 'prestamo_interunidad'
-                            ? 'Préstamo Inter-Unidad'
+                            ? 'Préstamo Inter-Empresa'
                             : mov.transferRecord?.transferKind === 'devolucion_interunidad'
-                            ? 'Devolución Inter-Unidad'
+                            ? 'Devolución Inter-Empresa'
                             : 'Traspaso'}
                         </span>
                       )}
@@ -2128,6 +2235,8 @@ export const CODBancosView: React.FC = () => {
                     className={`text-sm font-mono tabular-nums font-black ${
                       mov.kind === 'ingreso'
                         ? 'text-emerald-700'
+                        : isLoanDep
+                        ? 'text-blue-700'
                         : mov.kind === 'traspaso_entrada'
                         ? 'text-indigo-700'
                         : mov.kind === 'traspaso_salida'
@@ -2135,7 +2244,7 @@ export const CODBancosView: React.FC = () => {
                         : 'text-rose-700'
                     }`}
                   >
-                    {mov.kind === 'ingreso' || mov.kind === 'traspaso_entrada'
+                    {mov.kind === 'ingreso' || isLoanDep || mov.kind === 'traspaso_entrada'
                       ? '+'
                       : mov.kind === 'traspaso_salida' && selectedAccountId === 'ALL'
                       ? '⇄'
@@ -2165,10 +2274,12 @@ export const CODBancosView: React.FC = () => {
                         title:
                           mov.kind === 'ingreso'
                             ? 'Movimiento de Ingreso'
+                            : isLoanDep
+                            ? 'Préstamo Depositado en Cuenta'
                             : mov.transferRecord?.transferKind === 'prestamo_interunidad'
-                            ? 'Préstamo entre Unidades de Negocio'
+                            ? 'Préstamo entre Empresas'
                             : mov.transferRecord?.transferKind === 'devolucion_interunidad'
-                            ? 'Devolución entre Unidades de Negocio'
+                            ? 'Devolución entre Empresas'
                             : isTransfer
                             ? 'Traspaso entre Cuentas Propias'
                             : 'Movimiento de Egreso',
@@ -2183,10 +2294,12 @@ export const CODBancosView: React.FC = () => {
                             value:
                               mov.kind === 'ingreso'
                                 ? 'Ingreso (+)'
+                                : isLoanDep
+                                ? 'Préstamo Recibido (+)'
                                 : mov.transferRecord?.transferKind === 'prestamo_interunidad'
-                                ? 'Préstamo entre Unidades de Negocio'
+                                ? 'Préstamo entre Empresas'
                                 : mov.transferRecord?.transferKind === 'devolucion_interunidad'
-                                ? 'Devolución entre Unidades de Negocio'
+                                ? 'Devolución entre Empresas'
                                 : mov.kind === 'traspaso_entrada'
                                 ? 'Traspaso Entrada (+)'
                                 : mov.kind === 'traspaso_salida'
@@ -2200,7 +2313,7 @@ export const CODBancosView: React.FC = () => {
                           },
                           { label: 'Concepto', value: mov.concept },
                           { label: 'Cuenta(s)', value: mov.accountName },
-                          { label: 'Unidad de Negocio', value: mov.companyName },
+                          { label: 'Empresa', value: mov.companyName },
                           { label: 'Detalle / Referencia', value: mov.extra },
                           {
                             label: 'Monto',
@@ -2215,7 +2328,7 @@ export const CODBancosView: React.FC = () => {
                   >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
-                  {mov.transferRecord && isAdmin && (
+                  {mov.transferRecord && isAdmin && !isReadOnlyUser && (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteTransfer(mov.transferRecord!)}
@@ -2250,26 +2363,34 @@ export const CODBancosView: React.FC = () => {
             { label: 'Nombre de Cuenta', value: viewingAccount.name },
             { label: 'No. Cuenta / CLABE', value: viewingAccount.accountNumber || '—' },
             { label: 'Tipo', value: viewingAccount.type === 'banco' ? 'Cuenta Bancaria' : 'Efectivo / Caja' },
-            { label: 'Unidad de Negocio', value: viewingAccount.companyName },
+            { label: 'Empresa', value: viewingAccount.companyName },
             { label: 'Saldo Inicial', value: `$${fmt(viewingAccount.initialBalance)}` },
             { label: 'Total Ingresos (+)', value: `+$${fmt(viewingAccount.totalIncomes)}` },
+            {
+              label: 'Préstamos Depositados (+)',
+              value: `+$${fmt(viewingAccount.totalLoanDeposits || 0)}`,
+            },
             { label: 'Total Egresos (−)', value: `-$${fmt(viewingAccount.totalExpenses)}` },
             { label: 'Traspasos / Cruces Recibidos (+)', value: `+$${fmt(viewingAccount.totalTransfersIn)}` },
             { label: 'Traspasos / Cruces Enviados (−)', value: `-$${fmt(viewingAccount.totalTransfersOut)}` },
             { label: 'Saldo Actual', value: `$${fmt(viewingAccount.currentBalance)}`, highlight: true },
           ]}
-          onEdit={() => {
-            setEditingAccountId(viewingAccount.id);
-            setEditForm({
-              name: viewingAccount.name,
-              accountNumber: viewingAccount.accountNumber || '',
-              type: viewingAccount.type,
-              companyId: viewingAccount.companyId,
-              initialBalance: String(viewingAccount.initialBalance),
-            });
-          }}
-          onToggleActive={() => toggleAccountActive(viewingAccount.id)}
-          onDelete={isAdmin ? () => setConfirmDeleteAcc(viewingAccount) : undefined}
+          onEdit={
+            !isReadOnlyUser
+              ? () => {
+                  setEditingAccountId(viewingAccount.id);
+                  setEditForm({
+                    name: viewingAccount.name,
+                    accountNumber: viewingAccount.accountNumber || '',
+                    type: viewingAccount.type,
+                    companyId: viewingAccount.companyId,
+                    initialBalance: String(viewingAccount.initialBalance),
+                  });
+                }
+              : undefined
+          }
+          onToggleActive={!isReadOnlyUser ? () => toggleAccountActive(viewingAccount.id) : undefined}
+          onDelete={isAdmin && !isReadOnlyUser ? () => setConfirmDeleteAcc(viewingAccount) : undefined}
         />
       )}
 
@@ -2298,9 +2419,9 @@ export const CODBancosView: React.FC = () => {
         isOpen={Boolean(confirmDeleteTransfer)}
         title={
           confirmDeleteTransfer?.transferKind === 'prestamo_interunidad'
-            ? 'Eliminar Préstamo entre Unidades'
+            ? 'Eliminar Préstamo entre Empresas'
             : confirmDeleteTransfer?.transferKind === 'devolucion_interunidad'
-            ? 'Eliminar Devolución entre Unidades'
+            ? 'Eliminar Devolución entre Empresas'
             : 'Eliminar Traspaso entre Cuentas'
         }
         description={

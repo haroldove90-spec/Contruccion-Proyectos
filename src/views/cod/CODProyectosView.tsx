@@ -61,6 +61,7 @@ import {
   AlertTriangle,
   Plus,
   Minus,
+  RefreshCw,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -102,6 +103,8 @@ export const CODProyectosView: React.FC = () => {
   const {
     currentUser,
     companies,
+    visibleCompanies,
+    isReadOnlyUser,
     clients,
     contractors,
     projectContracts,
@@ -111,6 +114,7 @@ export const CODProyectosView: React.FC = () => {
     incomes,
     expenses,
     loansCredits,
+    projectLoanExposuresByProjectId,
     selectedCompanyFilter,
     selectedProjectId,
     setSelectedProjectId,
@@ -145,7 +149,14 @@ export const CODProyectosView: React.FC = () => {
     deleteContractAdjustment,
   } = useCOD();
 
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = currentUser?.role === 'admin' && !isReadOnlyUser;
+  const activeCompanyObj = useMemo(
+    () =>
+      selectedCompanyFilter !== 'ALL'
+        ? visibleCompanies.find((c) => c.id === selectedCompanyFilter) || null
+        : null,
+    [selectedCompanyFilter, visibleCompanies]
+  );
   const todayISO = new Date().toISOString().slice(0, 10);
 
   // Copy folio feedback
@@ -167,7 +178,9 @@ export const CODProyectosView: React.FC = () => {
   const [showNewForm, setShowNewForm] = useState(false);
   const [newProjName, setNewProjName] = useState('');
   const [newProjClientId, setNewProjClientId] = useState('');
-  const [newProjCompanyId, setNewProjCompanyId] = useState('');
+  const [newProjCompanyId, setNewProjCompanyId] = useState(
+    selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : ''
+  );
   const [newProjContractValue, setNewProjContractValue] = useState('');
   const [newProjCostBudget, setNewProjCostBudget] = useState('');
   const [showNewCatBudgets, setShowNewCatBudgets] = useState(false);
@@ -175,7 +188,10 @@ export const CODProyectosView: React.FC = () => {
 
   // Individual project view state
   const [detailTab, setDetailTab] = useState<ProjectDetailTab>('movimientos');
-  const [dossierCompanyFilter, setDossierCompanyFilter] = useState<string>('ALL');
+  const [dossierCompanyFilter, setDossierCompanyFilter] = useState<string>(
+    selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : 'ALL'
+  );
+  const [syncBudgetFeedback, setSyncBudgetFeedback] = useState<string | null>(null);
   const [movSearch, setMovSearch] = useState('');
   const [movMonth, setMovMonth] = useState('');
   const [movStatusFilter, setMovStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
@@ -218,6 +234,7 @@ export const CODProyectosView: React.FC = () => {
   const [contractNotes, setContractNotes] = useState('');
   const [showQuickContractor, setShowQuickContractor] = useState(false);
   const [quickContractorName, setQuickContractorName] = useState('');
+  const [quickContractorEntityType, setQuickContractorEntityType] = useState<'contratista' | 'proveedor'>('contratista');
   const [quickContractorSpecialty, setQuickContractorSpecialty] = useState('');
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [editContractData, setEditContractData] = useState<{
@@ -248,15 +265,22 @@ export const CODProyectosView: React.FC = () => {
   useEffect(() => {
     setExpCategoryFilter('ALL');
     setExpContractorFilter('ALL');
-    setDossierCompanyFilter('ALL');
+    setDossierCompanyFilter(selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : 'ALL');
     setEditingContractId(null);
     setAddingAdjContractId(null);
     setShowQuickContractor(false);
-  }, [selectedProjectId]);
+    setSyncBudgetFeedback(null);
+  }, [selectedProjectId, selectedCompanyFilter]);
+
+  useEffect(() => {
+    if (selectedCompanyFilter !== 'ALL') {
+      setNewProjCompanyId(selectedCompanyFilter);
+    }
+  }, [selectedCompanyFilter]);
 
   const activeCompanies = useMemo(
-    () => companies.filter((c) => c.isActive !== false),
-    [companies]
+    () => visibleCompanies.filter((c) => c.isActive !== false),
+    [visibleCompanies]
   );
   const activeClients = useMemo(
     () => clients.filter((c) => c.isActive !== false),
@@ -271,8 +295,8 @@ export const CODProyectosView: React.FC = () => {
   const projectSummaries = useMemo(() => {
     return costCenters.map((proj) => {
       const companyName = proj.companyId
-        ? companies.find((c) => c.id === proj.companyId)?.name || 'Sin Unidad fija'
-        : 'Sin Unidad fija (Multi-unidad)';
+        ? companies.find((c) => c.id === proj.companyId)?.name || 'Sin Empresa fija'
+        : 'Sin Empresa fija (Multi-empresa)';
       const clientObj = clients.find((c) => c.id === proj.clientId);
       const clientName = clientObj?.name || proj.clientName || 'Sin cliente asignado';
 
@@ -303,7 +327,11 @@ export const CODProyectosView: React.FC = () => {
       );
       const totalEgresosReal = authExpenses.reduce((s, e) => s + e.total, 0);
       const flujoNeto = totalIngresos - totalEgresos;
-      const deudaPrestamos = activeLoans.reduce((s, l) => s + l.remainingAmount, 0);
+      const projExposures = projectLoanExposuresByProjectId[proj.id] || [];
+      const deudaPrestamos =
+        projExposures.length > 0
+          ? projExposures.reduce((s, ex) => s + ex.remainingForProject, 0)
+          : activeLoans.reduce((s, l) => s + l.remainingAmount, 0);
 
       const projEffSummary = computeProjectEffectiveSummary(proj, projectAdjustments);
       const contractValue = projEffSummary.effectiveContractValue;
@@ -374,6 +402,7 @@ export const CODProyectosView: React.FC = () => {
     projectContracts,
     projectAdjustments,
     contractAdjustments,
+    projectLoanExposuresByProjectId,
     taxMode,
   ]);
 
@@ -462,9 +491,11 @@ export const CODProyectosView: React.FC = () => {
     const finalBudget =
       Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : sumCats;
 
+    const resolvedCompanyId =
+      selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : newProjCompanyId || undefined;
     const created = addCostCenter(
       newProjName.trim(),
-      newProjCompanyId || undefined,
+      resolvedCompanyId,
       newProjClientId || undefined,
       Number.isFinite(parsedSale) && parsedSale > 0 ? parsedSale : 0,
       finalBudget,
@@ -472,7 +503,7 @@ export const CODProyectosView: React.FC = () => {
     );
     setNewProjName('');
     setNewProjClientId('');
-    setNewProjCompanyId('');
+    setNewProjCompanyId(selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : '');
     setNewProjContractValue('');
     setNewProjCostBudget('');
     setNewProjCatBudgets({});
@@ -654,7 +685,7 @@ export const CODProyectosView: React.FC = () => {
       .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado' && !e.category)
       .reduce((s, e) => s + e.total, 0);
 
-    // Participating companies (S.A.) inside this project for optional quick filtering
+    // Participating companies inside this project for optional quick filtering (only when in Consolidated view)
     const participatingCompanyIds = Array.from(
       new Set([
         ...allProjIncomes.map((i) => i.companyId).filter(Boolean),
@@ -663,18 +694,21 @@ export const CODProyectosView: React.FC = () => {
       ])
     );
 
+    const effectiveCompanyFilter =
+      selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : dossierCompanyFilter;
+
     const projIncomes =
-      dossierCompanyFilter === 'ALL'
+      effectiveCompanyFilter === 'ALL'
         ? allProjIncomes
-        : allProjIncomes.filter((i) => i.companyId === dossierCompanyFilter);
+        : allProjIncomes.filter((i) => i.companyId === effectiveCompanyFilter);
     const projExpenses =
-      dossierCompanyFilter === 'ALL'
+      effectiveCompanyFilter === 'ALL'
         ? allProjExpenses
-        : allProjExpenses.filter((e) => e.companyId === dossierCompanyFilter);
+        : allProjExpenses.filter((e) => e.companyId === effectiveCompanyFilter);
     const projLoans =
-      dossierCompanyFilter === 'ALL'
+      effectiveCompanyFilter === 'ALL'
         ? allProjLoans
-        : allProjLoans.filter((l) => l.companyId === dossierCompanyFilter);
+        : allProjLoans.filter((l) => l.companyId === effectiveCompanyFilter);
 
     const activeIncomes = projIncomes.filter((i) => i.isActive !== false);
     const authActiveExpenses = projExpenses.filter(
@@ -683,13 +717,20 @@ export const CODProyectosView: React.FC = () => {
     const pendingExpensesCount = projExpenses.filter(
       (e) => e.isActive !== false && e.approvalStatus === 'pendiente'
     ).length;
-    const activeLoans = projLoans.filter(
-      (l) => l.isActive !== false && l.status !== 'rechazado' && l.status !== 'pendiente_autorizacion'
-    );
+
+    // Combined direct + shared/credit-card loan exposures for this project (v3.5)
+    const rawProjectExposures = projectLoanExposuresByProjectId[proj.id] || [];
+    const projExposures =
+      effectiveCompanyFilter === 'ALL'
+        ? rawProjectExposures
+        : rawProjectExposures.filter((ex) => ex.loan.companyId === effectiveCompanyFilter);
+
+    const exposureLoanIds = new Set(projExposures.map((ex) => ex.loan.id));
+    const extraDirectLoans = projLoans.filter((l) => !exposureLoanIds.has(l.id));
 
     const activeIncomesCount = activeIncomes.length;
     const authExpensesCount = authActiveExpenses.length;
-    const activeLoansCount = activeLoans.length;
+    const activeLoansCount = projExposures.length;
 
     const totalIngresos = activeIncomes.reduce(
       (s, i) => s + (taxMode === 'con_iva' ? i.total : i.subtotal),
@@ -700,7 +741,7 @@ export const CODProyectosView: React.FC = () => {
       0
     );
     const flujoNeto = totalIngresos - totalEgresos;
-    const deudaPrestamos = activeLoans.reduce((s, l) => s + l.remainingAmount, 0);
+    const deudaPrestamos = projExposures.reduce((s, ex) => s + ex.remainingForProject, 0);
 
     const isProjActive = proj.isActive !== false;
     const marginPct = totalIngresos > 0 ? (flujoNeto / totalIngresos) * 100 : 0;
@@ -773,6 +814,7 @@ export const CODProyectosView: React.FC = () => {
           return {
             contractorId: ctrId,
             contractorName,
+            entityType: (catalogCtr?.entityType || 'contratista') as 'contratista' | 'proveedor',
             specialty: catalogCtr?.specialty,
             contact: catalogCtr?.contact,
             contracts: contractsForCtr,
@@ -906,15 +948,60 @@ export const CODProyectosView: React.FC = () => {
     };
 
     const handleQuickCreateContractor = () => {
-      if (!quickContractorName.trim()) return;
+      if (isReadOnlyUser || !quickContractorName.trim()) return;
       const created = addContractor(
         quickContractorName.trim(),
-        quickContractorSpecialty.trim() || undefined
+        quickContractorSpecialty.trim() || undefined,
+        undefined,
+        undefined,
+        quickContractorEntityType
       );
       setContractContractorId(created.id);
       setQuickContractorName('');
       setQuickContractorSpecialty('');
+      setQuickContractorEntityType('contratista');
       setShowQuickContractor(false);
+    };
+
+    const handleSyncCommitmentsToBudget = () => {
+      if (isReadOnlyUser) return;
+      const activeContracts = projContracts.filter((pc) => pc.isActive !== false);
+      if (activeContracts.length === 0) return;
+
+      const sumByCategory: Partial<Record<ExpenseCategory, number>> = {};
+      activeContracts.forEach((pc) => {
+        const eff = computeContractEffectiveSummary(pc, contractAdjustments).effectiveAmount;
+        sumByCategory[pc.category] = (sumByCategory[pc.category] || 0) + eff;
+      });
+
+      const nextCategoryBudgets: Partial<Record<ExpenseCategory, number>> = {
+        ...(proj.categoryBudgets || {}),
+      };
+      let updatedCats = 0;
+      (Object.entries(sumByCategory) as [ExpenseCategory, number][]).forEach(([cat, total]) => {
+        const rounded = Math.round(total * 100) / 100;
+        const current = nextCategoryBudgets[cat] || 0;
+        if (rounded > current) {
+          nextCategoryBudgets[cat] = rounded;
+          updatedCats += 1;
+        }
+      });
+
+      const cleanCats = sanitizeCategoryBudgets(nextCategoryBudgets);
+      const sumCats = Object.values(cleanCats).reduce((s, v) => s + (v || 0), 0);
+      const nextCostBudget = Math.max(proj.estimatedCostBudget || 0, Math.round(sumCats * 100) / 100);
+
+      updateCostCenter(proj.id, {
+        categoryBudgets: cleanCats,
+        estimatedCostBudget: nextCostBudget,
+      });
+
+      setSyncBudgetFeedback(
+        updatedCats > 0
+          ? `Presupuesto actualizado en ${updatedCats} rubro(s) con los compromisos vigentes de contratistas y proveedores.`
+          : 'Los presupuestos por rubro ya cubren o superan todos los compromisos vigentes.'
+      );
+      window.setTimeout(() => setSyncBudgetFeedback(null), 5000);
     };
 
     const filterMov = (date: string, text: string, isActive?: boolean) => {
@@ -974,6 +1061,42 @@ export const CODProyectosView: React.FC = () => {
         )
       )
       .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
+
+    type DossierLoanRow = {
+      loan: CDOLoanCredit;
+      isDirectProjectLoan: boolean;
+      usedInProject: number;
+      allocatedPaid: number;
+      remainingForProject: number;
+      expenseCount: number;
+    };
+
+    const filteredDossierLoanRows: DossierLoanRow[] = [
+      ...projExposures.map((ex) => ({
+        loan: ex.loan,
+        isDirectProjectLoan: ex.isDirectProjectLoan,
+        usedInProject: ex.usedInProject,
+        allocatedPaid: ex.allocatedPaid,
+        remainingForProject: ex.remainingForProject,
+        expenseCount: ex.expenseCount,
+      })),
+      ...extraDirectLoans.map((l) => ({
+        loan: l,
+        isDirectProjectLoan: true,
+        usedInProject: l.originalAmount,
+        allocatedPaid: l.paidAmount,
+        remainingForProject: l.remainingAmount,
+        expenseCount: 0,
+      })),
+    ]
+      .filter((row) =>
+        filterMov(
+          row.loan.date,
+          `${row.loan.title} ${row.loan.institution} ${row.loan.clientName || ''} ${row.loan.accountName || ''} ${row.loan.status}`,
+          row.loan.isActive
+        )
+      )
+      .sort((a, b) => b.loan.date.localeCompare(a.loan.date) || b.loan.timestamp - a.loan.timestamp);
 
     const filteredIncomesTotals = filteredIncomes
       .filter((i) => i.isActive !== false)
@@ -1051,11 +1174,11 @@ export const CODProyectosView: React.FC = () => {
       return {
         filename: safeFile,
         projectName: proj.name,
-        subtitle: `Cliente: ${clientName} · Unidad de Negocio: ${companyName} · Base: ${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'}`,
+        subtitle: `Cliente: ${clientName} · Empresa: ${companyName} · Base: ${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'}`,
         statusLabel: isProjActive ? 'Activo' : 'Inactivo',
         infoFields: [
           { label: 'Proyecto / Obra', value: proj.name },
-          { label: 'Unidad de Negocio', value: companyName },
+          { label: 'Empresa', value: companyName },
           { label: 'Cliente Asociado', value: clientName },
           { label: 'RFC Cliente', value: clientObj?.rfc || '—' },
           { label: 'Valor Obra Vigente (Cliente)', value: contractValue > 0 ? `$${fmt(contractValue)}` : '—' },
@@ -1247,39 +1370,41 @@ export const CODProyectosView: React.FC = () => {
             },
           },
           {
-            sheetName: 'Prestamos y Creditos',
-            title: 'Préstamos y Tarjetas del Proyecto',
+            sheetName: 'Prestamos y Tarjetas',
+            title: 'Préstamos y Tarjetas Atribuibles al Proyecto',
             columns: [
               { header: 'Fecha', key: 'date', width: 12 },
-              { header: 'Tipo', key: 'kind', width: 16 },
-              { header: 'Concepto', key: 'title', width: 26 },
-              { header: 'Banco / Acreedor', key: 'institution', width: 20 },
-              { header: 'Original', key: 'original', format: 'currency' as const, width: 15 },
+              { header: 'Origen', key: 'origin', width: 18 },
+              { header: 'Concepto', key: 'title', width: 24 },
+              { header: 'Banco / Acreedor', key: 'institution', width: 18 },
+              { header: 'Usado en Obra', key: 'used', format: 'currency' as const, width: 15 },
               { header: 'Abonado', key: 'paid', format: 'currency' as const, width: 15 },
-              { header: 'Saldo Pendiente', key: 'remaining', format: 'currency' as const, width: 15 },
-              { header: 'Estatus', key: 'loanStatus', width: 14 },
+              { header: 'Saldo que Debe Obra', key: 'remaining', format: 'currency' as const, width: 16 },
+              { header: 'Estatus', key: 'loanStatus', width: 13 },
             ],
-            rows: filteredLoans.map((l) => ({
-              date: l.date,
-              kind: l.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta',
-              title: l.title,
-              institution: l.institution,
-              original: l.originalAmount,
-              paid: l.paidAmount,
-              remaining: l.remainingAmount,
-              loanStatus: l.status,
+            rows: filteredDossierLoanRows.map((row) => ({
+              date: row.loan.date,
+              origin: row.isDirectProjectLoan
+                ? 'Directo en Obra'
+                : `Compartido (${row.expenseCount} egreso${row.expenseCount === 1 ? '' : 's'})`,
+              title: row.loan.title,
+              institution: row.loan.institution,
+              used: row.usedInProject,
+              paid: row.allocatedPaid,
+              remaining: row.remainingForProject,
+              loanStatus: row.loan.status,
             })),
             summaryRow: {
-              title: 'TOTAL PENDIENTE ACTIVO',
-              original: filteredLoans
-                .filter((l) => l.isActive !== false && l.status !== 'rechazado')
-                .reduce((s, l) => s + l.originalAmount, 0),
-              paid: filteredLoans
-                .filter((l) => l.isActive !== false && l.status !== 'rechazado')
-                .reduce((s, l) => s + l.paidAmount, 0),
-              remaining: filteredLoans
-                .filter((l) => l.isActive !== false && l.status !== 'rechazado')
-                .reduce((s, l) => s + l.remainingAmount, 0),
+              title: 'TOTAL DEUDA DE ESTA OBRA',
+              used: filteredDossierLoanRows
+                .filter((r) => r.loan.isActive !== false && r.loan.status !== 'rechazado')
+                .reduce((s, r) => s + r.usedInProject, 0),
+              paid: filteredDossierLoanRows
+                .filter((r) => r.loan.isActive !== false && r.loan.status !== 'rechazado')
+                .reduce((s, r) => s + r.allocatedPaid, 0),
+              remaining: filteredDossierLoanRows
+                .filter((r) => r.loan.isActive !== false && r.loan.status !== 'rechazado')
+                .reduce((s, r) => s + r.remainingForProject, 0),
             },
           },
         ],
@@ -1312,7 +1437,10 @@ export const CODProyectosView: React.FC = () => {
               className="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
               title="Cambiar rápidamente a otro proyecto"
             >
-              {costCenters.map((p) => (
+              {(selectedCompanyFilter !== 'ALL'
+                ? filteredDirectory.map((d) => d.proj)
+                : costCenters
+              ).map((p) => (
                 <option key={p.id} value={p.id}>
                   Proyecto: {p.name} {p.isActive === false ? '(Inactivo)' : ''}
                 </option>
@@ -1321,22 +1449,32 @@ export const CODProyectosView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Unidad de Negocio Filter inside Dossier so multi-unit vs single-unit view is always transparent */}
-            <select
-              value={dossierCompanyFilter}
-              onChange={(e) => setDossierCompanyFilter(e.target.value)}
-              title="Filtrar movimientos de esta obra por Unidad de Negocio"
-              className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
-            >
-              <option value="ALL">Vista Consolidada (Todas las Unidades)</option>
-              {companies
-                .filter((c) => participatingCompanyIds.includes(c.id) || c.id === proj.companyId)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Solo Unidad: {c.shortName || c.name}
-                  </option>
-                ))}
-            </select>
+            {/* Empresa scope badge (locked when an Empresa is selected in top bar; selectable only in Consolidated view) */}
+            {activeCompanyObj ? (
+              <div
+                title="Empresa activa bloqueada desde el filtro superior para evitar cruces accidentales"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-slate-900 text-amber-300 rounded-xl"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Empresa: {activeCompanyObj.shortName || activeCompanyObj.name}</span>
+              </div>
+            ) : (
+              <select
+                value={dossierCompanyFilter}
+                onChange={(e) => setDossierCompanyFilter(e.target.value)}
+                title="Filtrar movimientos de esta obra por Empresa"
+                className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
+              >
+                <option value="ALL">Vista Consolidada (Todas las Empresas)</option>
+                {visibleCompanies
+                  .filter((c) => participatingCompanyIds.includes(c.id) || c.id === proj.companyId)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Solo Empresa: {c.shortName || c.name}
+                    </option>
+                  ))}
+              </select>
+            )}
 
             <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 text-xs">
               <button
@@ -1379,24 +1517,9 @@ export const CODProyectosView: React.FC = () => {
           </div>
         </div>
 
-        {selectedCompanyFilter !== 'ALL' && dossierCompanyFilter === 'ALL' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
-            <span>
-              Este expediente muestra el <strong>consolidado multi-unidad</strong> de toda la obra (todas las Unidades de Negocio que han participado).
-            </span>
-            <button
-              type="button"
-              onClick={() => setDossierCompanyFilter(selectedCompanyFilter)}
-              className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold rounded-lg cursor-pointer"
-            >
-              Filtrar solo a {companies.find((c) => c.id === selectedCompanyFilter)?.shortName || 'Unidad activa'}
-            </button>
-          </div>
-        )}
-
         {/* Project Identity Hero Card */}
         <div className="bg-[#0B2545] text-white rounded-2xl p-5 shadow-sm">
-          {isEditingHeader ? (
+          {isEditingHeader && !isReadOnlyUser ? (
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
@@ -1426,20 +1549,27 @@ export const CODProyectosView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                  Unidad de Negocio Sugerida (Opcional)
+                  Empresa {activeCompanyObj ? '(Fija)' : '(Opcional)'}
                 </label>
-                <select
-                  value={editForm.companyId}
-                  onChange={(e) => setEditForm({ ...editForm, companyId: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-white text-slate-900 rounded-xl"
-                >
-                  <option value="">-- Sin Unidad fija --</option>
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                {activeCompanyObj ? (
+                  <div className="w-full px-3 py-2 text-xs font-bold bg-white/15 border border-white/25 text-amber-200 rounded-xl flex items-center gap-1.5">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{activeCompanyObj.name}</span>
+                  </div>
+                ) : (
+                  <select
+                    value={editForm.companyId}
+                    onChange={(e) => setEditForm({ ...editForm, companyId: e.target.value })}
+                    className="w-full px-3 py-2 text-xs bg-white text-slate-900 rounded-xl"
+                  >
+                    <option value="">-- Sin Empresa fija --</option>
+                    {visibleCompanies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-amber-300 mb-1">
@@ -1537,7 +1667,10 @@ export const CODProyectosView: React.FC = () => {
                       updateCostCenter(proj.id, {
                         name: editForm.name.trim(),
                         clientId: editForm.clientId || undefined,
-                        companyId: editForm.companyId || undefined,
+                        companyId:
+                          selectedCompanyFilter !== 'ALL'
+                            ? selectedCompanyFilter
+                            : editForm.companyId || undefined,
                         contractValue: Number.isFinite(saleNum) ? Math.max(0, saleNum) : 0,
                         estimatedCostBudget:
                           Number.isFinite(costNum) && costNum > 0
@@ -1587,7 +1720,7 @@ export const CODProyectosView: React.FC = () => {
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 text-amber-400" />
-                    Unidad de Negocio: <strong className="text-white">{companyName}</strong>
+                    Empresa: <strong className="text-white">{companyName}</strong>
                   </span>
                   {clientObj?.contact && (
                     <span className="text-slate-300">Contacto: {clientObj.contact}</span>
@@ -1595,75 +1728,77 @@ export const CODProyectosView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {isProjActive && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => jumpNewIncome(proj.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
-                    >
-                      <PlusCircle className="w-3.5 h-3.5" />
-                      <span>Nuevo Ingreso</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => jumpNewExpense(proj.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
-                    >
-                      <PlusCircle className="w-3.5 h-3.5" />
-                      <span>Nuevo Egreso</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDetailTab('presupuesto')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
-                    >
-                      <Sliders className="w-3.5 h-3.5" />
-                      <span>+ Adicional / Deductiva</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditForm({
-                      name: proj.name,
-                      clientId: proj.clientId || '',
-                      companyId: proj.companyId || '',
-                      contractValue: String(proj.contractValue || ''),
-                      estimatedCostBudget: String(proj.estimatedCostBudget || ''),
-                    });
-                    const initialCats: Partial<Record<ExpenseCategory, string>> = {};
-                    ALL_EXPENSE_CATEGORIES.forEach((cat) => {
-                      const v = proj.categoryBudgets?.[cat];
-                      if (v && v > 0) initialCats[cat] = String(v);
-                    });
-                    setEditCatBudgets(initialCats);
-                    setIsEditingHeader(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Editar / Presupuesto</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleCostCenterActive(proj.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-amber-400/20 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  <Power className="w-3.5 h-3.5" />
-                  <span>{isProjActive ? 'Desactivar' : 'Reactivar'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openDeleteProjectModal(proj)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Borrar</span>
-                </button>
-              </div>
+              {!isReadOnlyUser && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isProjActive && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => jumpNewIncome(proj.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Nuevo Ingreso</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => jumpNewExpense(proj.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Nuevo Egreso</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailTab('presupuesto')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        <span>+ Adicional / Deductiva</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditForm({
+                        name: proj.name,
+                        clientId: proj.clientId || '',
+                        companyId: proj.companyId || '',
+                        contractValue: String(proj.contractValue || ''),
+                        estimatedCostBudget: String(proj.estimatedCostBudget || ''),
+                      });
+                      const initialCats: Partial<Record<ExpenseCategory, string>> = {};
+                      ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+                        const v = proj.categoryBudgets?.[cat];
+                        if (v && v > 0) initialCats[cat] = String(v);
+                      });
+                      setEditCatBudgets(initialCats);
+                      setIsEditingHeader(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Editar / Presupuesto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleCostCenterActive(proj.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-amber-400/20 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>{isProjActive ? 'Desactivar' : 'Reactivar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDeleteProjectModal(proj)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-bold rounded-xl cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Borrar</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1734,14 +1869,14 @@ export const CODProyectosView: React.FC = () => {
             }`}
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
-              <span>POR PAGAR CONTRATISTAS</span>
+              <span>POR PAGAR CONTRAT. / PROV.</span>
               <Briefcase className="w-4 h-4 text-amber-600" />
             </div>
             <div className="mt-2 text-xl lg:text-2xl font-black text-amber-800 font-mono tabular-nums">
               ${fmt(porPagarContratistas)}
             </div>
             <div className="mt-1 text-[11px] text-slate-600">
-              {contractorLedger.length} contratista(s) · Ver saldos
+              {contractorLedger.length} contratista(s)/prov. · Ver saldos
             </div>
           </button>
 
@@ -1751,14 +1886,14 @@ export const CODProyectosView: React.FC = () => {
             className="text-left bg-slate-900 text-white hover:bg-slate-800 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
-              <span>PRÉSTAMOS / CRÉDITOS</span>
+              <span>DEUDA PRÉSTAMOS / TARJETAS</span>
               <CreditCard className="w-4 h-4 text-amber-400" />
             </div>
             <div className="mt-2 text-xl lg:text-2xl font-black text-amber-400 font-mono tabular-nums">
               ${fmt(deudaPrestamos)}
             </div>
             <div className="mt-1 text-[11px] text-slate-400">
-              {activeLoansCount} crédito(s) activo(s) en obra
+              {activeLoansCount} crédito(s) / tarjeta(s) en obra
             </div>
           </button>
         </div>
@@ -1987,8 +2122,8 @@ export const CODProyectosView: React.FC = () => {
                   },
                   { id: 'ingresos', label: 'Ingresos', count: filteredIncomes.length },
                   { id: 'egresos', label: 'Egresos por Rubro', count: filteredExpenses.length },
-                  { id: 'contratistas', label: 'Contratistas y Saldos', count: contractorLedger.length },
-                  { id: 'prestamos', label: 'Préstamos y Tarjetas', count: filteredLoans.length },
+                  { id: 'contratistas', label: 'Contratistas, Proveedores y Saldos', count: contractorLedger.length },
+                  { id: 'prestamos', label: 'Préstamos y Tarjetas', count: filteredDossierLoanRows.length },
                 ] as const
               ).map((tab) => (
                 <button
@@ -2073,31 +2208,53 @@ export const CODProyectosView: React.FC = () => {
                       Compara lo presupuestado (Base + Adicionales − Deductivas) contra los egresos autorizados en cada rubro. Al capturar egresos el sistema te avisará si estás por exceder el rubro.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditForm({
-                        name: proj.name,
-                        clientId: proj.clientId || '',
-                        companyId: proj.companyId || '',
-                        contractValue: String(proj.contractValue || ''),
-                        estimatedCostBudget: String(proj.estimatedCostBudget || ''),
-                      });
-                      const initialCats: Partial<Record<ExpenseCategory, string>> = {};
-                      ALL_EXPENSE_CATEGORIES.forEach((cat) => {
-                        const v = proj.categoryBudgets?.[cat];
-                        if (v && v > 0) initialCats[cat] = String(v);
-                      });
-                      setEditCatBudgets(initialCats);
-                      setIsEditingHeader(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Definir / Editar Presupuesto por Rubro</span>
-                  </button>
+                  {!isReadOnlyUser && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {projContracts.some((pc) => pc.isActive !== false) && (
+                        <button
+                          type="button"
+                          onClick={handleSyncCommitmentsToBudget}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                          title="Actualiza el presupuesto por rubro (incl. Materiales y Subcontratos) con los compromisos vigentes de Contratistas y Proveedores"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Sincronizar compromisos a Presupuesto</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditForm({
+                            name: proj.name,
+                            clientId: proj.clientId || '',
+                            companyId: proj.companyId || '',
+                            contractValue: String(proj.contractValue || ''),
+                            estimatedCostBudget: String(proj.estimatedCostBudget || ''),
+                          });
+                          const initialCats: Partial<Record<ExpenseCategory, string>> = {};
+                          ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+                            const v = proj.categoryBudgets?.[cat];
+                            if (v && v > 0) initialCats[cat] = String(v);
+                          });
+                          setEditCatBudgets(initialCats);
+                          setIsEditingHeader(true);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Definir / Editar Presupuesto por Rubro</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                {syncBudgetFeedback && (
+                  <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{syncBudgetFeedback}</span>
+                  </div>
+                )}
 
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
@@ -2268,6 +2425,7 @@ export const CODProyectosView: React.FC = () => {
                   </p>
                 </div>
 
+                {!isReadOnlyUser && (
                 <form
                   onSubmit={handleAddProjectAdjustment}
                   className="bg-slate-50/80 border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end"
@@ -2396,6 +2554,7 @@ export const CODProyectosView: React.FC = () => {
                     </button>
                   </div>
                 </form>
+                )}
 
                 {/* Project Adjustments Table */}
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -2665,14 +2824,14 @@ export const CODProyectosView: React.FC = () => {
                                       { label: 'Fecha', value: r.date },
                                       { label: 'Concepto', value: r.concept },
                                       { label: 'Cliente', value: r.clientName || '—' },
-                                      { label: 'Unidad de Negocio', value: r.companyName },
+                                      { label: 'Empresa', value: r.companyName },
                                       { label: 'Cuenta Depósito', value: r.accountName },
                                       { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
                                       { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
                                       { label: 'Total c/IVA', value: `$${fmt(r.total)}`, highlight: true },
                                     ],
-                                    onEdit: () => jumpEditIncome(r.id, proj.id),
-                                    onToggleActive: () => toggleIncomeActive(r.id),
+                                    onEdit: !isReadOnlyUser ? () => jumpEditIncome(r.id, proj.id) : undefined,
+                                    onToggleActive: !isReadOnlyUser ? () => toggleIncomeActive(r.id) : undefined,
                                     onDelete: isAdmin
                                       ? () =>
                                           setDeleteModal({
@@ -2687,7 +2846,7 @@ export const CODProyectosView: React.FC = () => {
                                   });
                                 } else {
                                   const r = item.raw;
-                                  const canModExp = isAdmin || r.approvalStatus !== 'autorizado';
+                                  const canModExp = !isReadOnlyUser && (isAdmin || r.approvalStatus !== 'autorizado');
                                   setDetailModal({
                                     title: 'Detalle de Egreso del Proyecto',
                                     subtitle: r.concept,
@@ -2706,12 +2865,12 @@ export const CODProyectosView: React.FC = () => {
                                           : 'Sin clasificar',
                                       },
                                       {
-                                        label: 'Contratista / Beneficiario',
+                                        label: 'Contratista / Proveedor',
                                         value: r.contractorName || 'Pago directo / Sin contratista',
                                       },
                                       { label: 'Concepto / Proveedor', value: r.concept },
                                       { label: 'Cliente', value: r.clientName || '—' },
-                                      { label: 'Unidad de Negocio', value: r.companyName },
+                                      { label: 'Empresa', value: r.companyName },
                                       { label: 'Cuenta Origen', value: r.accountName },
                                       { label: 'Subtotal s/IVA', value: `$${fmt(r.subtotal)}` },
                                       { label: 'IVA 16%', value: `$${fmt(r.iva)}` },
@@ -2875,8 +3034,8 @@ export const CODProyectosView: React.FC = () => {
                                     { label: 'IVA 16%', value: `$${fmt(inc.iva)}` },
                                     { label: 'Total c/IVA', value: `$${fmt(inc.total)}`, highlight: true },
                                   ],
-                                  onEdit: () => jumpEditIncome(inc.id, proj.id),
-                                  onToggleActive: () => toggleIncomeActive(inc.id),
+                                  onEdit: !isReadOnlyUser ? () => jumpEditIncome(inc.id, proj.id) : undefined,
+                                  onToggleActive: !isReadOnlyUser ? () => toggleIncomeActive(inc.id) : undefined,
                                   onDelete: isAdmin
                                     ? () =>
                                         setDeleteModal({
@@ -2895,26 +3054,30 @@ export const CODProyectosView: React.FC = () => {
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => jumpEditIncome(inc.id, proj.id)}
-                              className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                              title="Editar en Ingresos"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleIncomeActive(inc.id)}
-                              className={`p-1.5 rounded-lg cursor-pointer ${
-                                isAct
-                                  ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                  : 'text-emerald-600 hover:bg-emerald-50'
-                              }`}
-                              title={isAct ? 'Desactivar' : 'Reactivar'}
-                            >
-                              <Power className="w-3.5 h-3.5" />
-                            </button>
+                            {!isReadOnlyUser && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => jumpEditIncome(inc.id, proj.id)}
+                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                  title="Editar en Ingresos"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleIncomeActive(inc.id)}
+                                  className={`p-1.5 rounded-lg cursor-pointer ${
+                                    isAct
+                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                  title={isAct ? 'Desactivar' : 'Reactivar'}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                             {isAdmin && (
                               <button
                                 type="button"
@@ -3063,7 +3226,7 @@ export const CODProyectosView: React.FC = () => {
                   <tbody className="divide-y divide-slate-200">
                     {filteredExpenses.map((exp) => {
                       const isAct = exp.isActive !== false;
-                      const canModExp = isAdmin || exp.approvalStatus !== 'autorizado';
+                      const canModExp = !isReadOnlyUser && (isAdmin || exp.approvalStatus !== 'autorizado');
                       const tFolio = getDisplayTrackingFolio('E', exp);
                       const copyKey = `exp-${exp.id}`;
                       return (
@@ -3408,7 +3571,32 @@ export const CODProyectosView: React.FC = () => {
                 </div>
               )}
 
-              {/* Register New Contractor Agreement / Budget for this Project */}
+              {/* Sync commitments to budget banner/button */}
+              {!isReadOnlyUser && projContracts.some((pc) => pc.isActive !== false) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-amber-50/70 border border-amber-200 rounded-xl">
+                  <div className="text-[11px] text-amber-950">
+                    <strong>¿Cotizaste materiales o subcontratos aquí?</strong> Puedes pasar automáticamente los compromisos vigentes de Contratistas y Proveedores al <em>Presupuesto por Rubro</em> de esta obra.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSyncCommitmentsToBudget}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[11px] font-bold rounded-lg cursor-pointer shrink-0"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Sincronizar al Presupuesto por Rubro</span>
+                  </button>
+                </div>
+              )}
+
+              {syncBudgetFeedback && (
+                <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{syncBudgetFeedback}</span>
+                </div>
+              )}
+
+              {/* Register New Contractor / Supplier Agreement or Purchase Order for this Project */}
+              {!isReadOnlyUser && (
               <form
                 onSubmit={handleAddContract}
                 className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3"
@@ -3416,10 +3604,10 @@ export const CODProyectosView: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 uppercase tracking-wide">
                     <Briefcase className="w-4 h-4 text-[#0B2545]" />
-                    <span>Registrar Contrato / Presupuesto con Contratista en esta Obra</span>
+                    <span>Registrar Contrato / Pedido con Contratista o Proveedor en esta Obra</span>
                   </div>
                   <span className="text-[11px] text-slate-500">
-                    El saldo por pagar se calcula de forma fija según la base del contrato (no cambia al mover el botón de IVA).
+                    Sirve para contratos de mano de obra, subcontratos o pedidos de materiales con proveedores.
                   </span>
                 </div>
 
@@ -3427,17 +3615,32 @@ export const CODProyectosView: React.FC = () => {
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex flex-col sm:flex-row gap-2 items-end">
                     <div className="flex-1 w-full">
                       <label className="block text-[11px] font-bold text-amber-950 mb-1">
-                        Nombre del Nuevo Contratista *
+                        Nombre del Contratista o Proveedor *
                       </label>
                       <input
                         type="text"
                         value={quickContractorName}
                         onChange={(e) => setQuickContractorName(e.target.value)}
-                        placeholder="Ej. Instalaciones Eléctricas del Norte"
+                        placeholder="Ej. Aceros del Norte / Eléctrica del Norte"
                         className="w-full px-3 py-1.5 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden"
                       />
                     </div>
-                    <div className="w-full sm:w-48">
+                    <div className="w-full sm:w-40">
+                      <label className="block text-[11px] font-bold text-amber-950 mb-1">
+                        Tipo *
+                      </label>
+                      <select
+                        value={quickContractorEntityType}
+                        onChange={(e) =>
+                          setQuickContractorEntityType(e.target.value as 'contratista' | 'proveedor')
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-amber-300 rounded-lg cursor-pointer"
+                      >
+                        <option value="contratista">Contratista</option>
+                        <option value="proveedor">Proveedor</option>
+                      </select>
+                    </div>
+                    <div className="w-full sm:w-44">
                       <label className="block text-[11px] font-bold text-amber-950 mb-1">
                         Especialidad (Opcional)
                       </label>
@@ -3445,7 +3648,7 @@ export const CODProyectosView: React.FC = () => {
                         type="text"
                         value={quickContractorSpecialty}
                         onChange={(e) => setQuickContractorSpecialty(e.target.value)}
-                        placeholder="Ej. Eléctrico, Albañilería"
+                        placeholder="Ej. Concreto, Eléctrico"
                         className="w-full px-3 py-1.5 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden"
                       />
                     </div>
@@ -3471,7 +3674,7 @@ export const CODProyectosView: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-bold text-slate-700">Contratista *</label>
+                      <label className="text-[11px] font-bold text-slate-700">Contratista / Prov. *</label>
                       <button
                         type="button"
                         onClick={() => setShowQuickContractor(!showQuickContractor)}
@@ -3486,10 +3689,10 @@ export const CODProyectosView: React.FC = () => {
                       onChange={(e) => setContractContractorId(e.target.value)}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-amber-500"
                     >
-                      <option value="">-- Seleccionar contratista --</option>
+                      <option value="">-- Seleccionar --</option>
                       {activeContractors.map((ctr) => (
                         <option key={ctr.id} value={ctr.id}>
-                          {ctr.name}
+                          [{ctr.entityType === 'proveedor' ? 'Proveedor' : 'Contratista'}] {ctr.name}
                           {ctr.specialty ? ` (${ctr.specialty})` : ''}
                         </option>
                       ))}
@@ -3599,14 +3802,15 @@ export const CODProyectosView: React.FC = () => {
                   </div>
                 </div>
               </form>
+              )}
 
-              {/* Contractor Balances Table */}
+              {/* Contractor & Supplier Balances Table */}
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs border-collapse">
                     <thead>
                       <tr className="bg-[#0B2545] text-white">
-                        <th className="py-3 px-3 text-left font-bold">Contratista / Beneficiario</th>
+                        <th className="py-3 px-3 text-left font-bold">Contratista / Proveedor</th>
                         <th className="py-3 px-3 text-left font-bold">Rubro / Acuerdos</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Contratado</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Retenido (Real vs. Teórico)</th>
@@ -3622,7 +3826,18 @@ export const CODProyectosView: React.FC = () => {
                       {contractorLedger.map((row) => (
                         <tr key={row.contractorId} className="hover:bg-slate-50/70">
                           <td className="py-3 px-3">
-                            <div className="font-bold text-slate-900">{row.contractorName}</div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-slate-900">{row.contractorName}</span>
+                              <span
+                                className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                  row.entityType === 'proveedor'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                }`}
+                              >
+                                {row.entityType === 'proveedor' ? 'Proveedor' : 'Contratista'}
+                              </span>
+                            </div>
                             {(row.specialty || row.contact) && (
                               <div className="text-[10px] text-slate-500">
                                 {[row.specialty, row.contact].filter(Boolean).join(' · ')}
@@ -3764,7 +3979,7 @@ export const CODProyectosView: React.FC = () => {
                               >
                                 Ver Pagos ({row.paidCount})
                               </button>
-                              {isProjActive && (
+                              {isProjActive && !isReadOnlyUser && (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -4311,103 +4526,195 @@ export const CODProyectosView: React.FC = () => {
             </div>
           )}
 
-          {/* SUBTAB 4: PRÉSTAMOS Y TARJETAS */}
+          {/* SUBTAB 5: PRÉSTAMOS Y TARJETAS (DIRECTOS + COMPARTIDOS USADOS EN ESTA OBRA) */}
           {detailTab === 'prestamos' && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#0B2545] text-white">
-                    <th className="py-3 px-3 text-left font-bold">Fecha</th>
-                    <th className="py-3 px-3 text-left font-bold">Concepto / Banco</th>
-                    <th className="py-3 px-3 text-right font-bold">Original</th>
-                    <th className="py-3 px-3 text-right font-bold">Abonado</th>
-                    <th className="py-3 px-3 text-right font-black bg-[#061830] text-amber-300">
-                      Saldo Pendiente
-                    </th>
-                    <th className="py-3 px-3 text-center font-bold">Estatus</th>
-                    <th className="py-3 px-3 text-center font-bold">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredLoans.map((loan) => {
-                    const isAct = loan.isActive !== false;
-                    const canModLoan = isAdmin || (loan.status !== 'activo' && loan.status !== 'liquidado');
-                    return (
-                      <tr
-                        key={loan.id}
-                        className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
-                      >
-                        <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
-                          {loan.date}
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className={`font-bold text-slate-900 ${!isAct ? 'line-through' : ''}`}>
-                            {loan.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {loan.institution}
-                            {loan.cardLast4 ? ` · Tarjeta *${loan.cardLast4}` : ''}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono">${fmt(loan.originalAmount)}</td>
-                        <td className="py-3 px-3 text-right font-mono text-emerald-700">
-                          ${fmt(loan.paidAmount)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono font-black text-[#0B2545] bg-slate-50/70">
-                          ${fmt(loan.remainingAmount)}
-                        </td>
-                        <td className="py-3 px-3 text-center whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
-                            {loan.status.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-center whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            {isAdmin && loan.status === 'pendiente_autorizacion' && isAct && (
-                              <>
+            <div className="p-4 space-y-3">
+              <div className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Incluye tanto <strong>préstamos/tarjetas directos de esta obra</strong> como <strong>préstamos generales o tarjetas de crédito compartidas</strong> con los que se pagaron egresos de este proyecto.
+                </span>
+                <span className="font-mono font-black text-[#0B2545]">
+                  Deuda atribuible a esta obra: ${fmt(deudaPrestamos)}
+                </span>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-[#0B2545] text-white">
+                        <th className="py-3 px-3 text-left font-bold">Fecha / Origen</th>
+                        <th className="py-3 px-3 text-left font-bold">Concepto / Banco / Tarjeta</th>
+                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Usado en esta Obra</th>
+                        <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Abonado (Obra)</th>
+                        <th className="py-3 px-3 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
+                          Saldo que Debe Obra
+                        </th>
+                        <th className="py-3 px-3 text-center font-bold">Estatus</th>
+                        <th className="py-3 px-3 text-center font-bold">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredDossierLoanRows.map((row) => {
+                        const loan = row.loan;
+                        const isAct = loan.isActive !== false;
+                        const canModLoan =
+                          !isReadOnlyUser &&
+                          row.isDirectProjectLoan &&
+                          (isAdmin || (loan.status !== 'activo' && loan.status !== 'liquidado'));
+                        return (
+                          <tr
+                            key={`${loan.id}-${row.isDirectProjectLoan ? 'dir' : 'shr'}`}
+                            className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}
+                          >
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <div className="font-mono text-slate-600">{loan.date}</div>
+                              <span
+                                className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                  row.isDirectProjectLoan
+                                    ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                                    : 'bg-purple-50 text-purple-800 border border-purple-200'
+                                }`}
+                              >
+                                {row.isDirectProjectLoan
+                                  ? 'Directo en Obra'
+                                  : `Compartido (${row.expenseCount} mov.)`}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className={`font-bold text-slate-900 ${!isAct ? 'line-through' : ''}`}>
+                                {loan.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {loan.institution}
+                                {loan.cardLast4 ? ` · Tarjeta *${loan.cardLast4}` : ''}
+                                {!row.isDirectProjectLoan && (
+                                  <span className="ml-1 text-slate-400">
+                                    · Total préstamo: ${fmt(loan.originalAmount)}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900">
+                              ${fmt(row.usedInProject)}
+                            </td>
+                            <td className="py-3 px-3 text-right font-mono text-emerald-700 font-semibold">
+                              ${fmt(row.allocatedPaid)}
+                            </td>
+                            <td className="py-3 px-3 text-right font-mono font-black text-[#0B2545] bg-slate-50/70">
+                              ${fmt(row.remainingForProject)}
+                            </td>
+                            <td className="py-3 px-3 text-center whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
+                                {loan.status.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                {isAdmin && row.isDirectProjectLoan && loan.status === 'pendiente_autorizacion' && isAct && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => approveLoanDirect(loan.id)}
+                                      className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                                    >
+                                      Autorizar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => rejectLoanDirect(loan.id)}
+                                      className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                                    >
+                                      Rechazar
+                                    </button>
+                                  </>
+                                )}
+                                {!isReadOnlyUser && loan.status === 'activo' && row.remainingForProject > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReturnToProjectId(proj.id);
+                                      setActiveModule('cdo_prestamos');
+                                    }}
+                                    className="px-2 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-bold rounded-lg cursor-pointer"
+                                    title="Ir a Préstamos y Tarjetas para registrar un abono"
+                                  >
+                                    Abonar
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => approveLoanDirect(loan.id)}
-                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
+                                  onClick={() =>
+                                    setDetailModal({
+                                      title: 'Ficha de Préstamo / Tarjeta en Proyecto',
+                                      subtitle: loan.title,
+                                      filename: `CDO_Prestamo_${loan.id}`,
+                                      isActive: isAct,
+                                      extraBadge: row.isDirectProjectLoan ? 'DIRECTO' : 'COMPARTIDO',
+                                      fields: [
+                                        { label: 'Proyecto', value: proj.name },
+                                        { label: 'Empresa', value: loan.companyName },
+                                        { label: 'Banco / Acreedor', value: loan.institution },
+                                        { label: 'Fecha', value: loan.date },
+                                        { label: 'Vencimiento', value: loan.dueDate || '—' },
+                                        { label: 'Usado en esta Obra', value: `$${fmt(row.usedInProject)}`, highlight: true },
+                                        { label: 'Abonado atribuible', value: `$${fmt(row.allocatedPaid)}` },
+                                        {
+                                          label: 'Saldo que Debe esta Obra',
+                                          value: `$${fmt(row.remainingForProject)}`,
+                                          highlight: true,
+                                        },
+                                        { label: 'Saldo Global del Préstamo/Tarjeta', value: `$${fmt(loan.remainingAmount)}` },
+                                      ],
+                                      notes: loan.notes,
+                                      onEdit: canModLoan ? () => jumpEditLoan(loan.id, proj.id) : undefined,
+                                      onToggleActive: canModLoan ? () => toggleLoanCreditActive(loan.id) : undefined,
+                                      onDelete: canModLoan
+                                        ? () =>
+                                            setDeleteModal({
+                                              title: '¿Eliminar préstamo / crédito?',
+                                              description: `Se eliminará "${loan.title}" de Supabase.`,
+                                              warningNotice: loan.sourceExpenseId
+                                                ? 'Este préstamo se creó desde Egresos: al eliminarlo, también se eliminará el egreso de origen.'
+                                                : undefined,
+                                              onConfirm: () => {
+                                                deleteLoanCredit(loan.id);
+                                                setDeleteModal(null);
+                                              },
+                                            })
+                                        : undefined,
+                                    })
+                                  }
+                                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  title="Ver"
                                 >
-                                  Autorizar
+                                  <Eye className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => rejectLoanDirect(loan.id)}
-                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded-lg cursor-pointer"
-                                >
-                                  Rechazar
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDetailModal({
-                                  title: 'Ficha de Préstamo / Crédito',
-                                  subtitle: loan.title,
-                                  filename: `CDO_Prestamo_${loan.id}`,
-                                  isActive: isAct,
-                                  extraBadge: loan.status.toUpperCase(),
-                                  fields: [
-                                    { label: 'Proyecto', value: proj.name },
-                                    { label: 'Banco / Acreedor', value: loan.institution },
-                                    { label: 'Fecha', value: loan.date },
-                                    { label: 'Vencimiento', value: loan.dueDate || '—' },
-                                    { label: 'Original', value: `$${fmt(loan.originalAmount)}` },
-                                    { label: 'Abonado', value: `$${fmt(loan.paidAmount)}` },
-                                    {
-                                      label: 'Saldo Pendiente',
-                                      value: `$${fmt(loan.remainingAmount)}`,
-                                      highlight: true,
-                                    },
-                                  ],
-                                  notes: loan.notes,
-                                  onEdit: canModLoan ? () => jumpEditLoan(loan.id, proj.id) : undefined,
-                                  onToggleActive: canModLoan ? () => toggleLoanCreditActive(loan.id) : undefined,
-                                  onDelete: canModLoan
-                                    ? () =>
+                                {canModLoan && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => jumpEditLoan(loan.id, proj.id)}
+                                      className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
+                                      title="Editar en Préstamos"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleLoanCreditActive(loan.id)}
+                                      className={`p-1.5 rounded-lg cursor-pointer ${
+                                        isAct
+                                          ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                                          : 'text-emerald-600 hover:bg-emerald-50'
+                                      }`}
+                                      title={isAct ? 'Desactivar' : 'Reactivar'}
+                                    >
+                                      <Power className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
                                         setDeleteModal({
                                           title: '¿Eliminar préstamo / crédito?',
                                           description: `Se eliminará "${loan.title}" de Supabase.`,
@@ -4419,72 +4726,30 @@ export const CODProyectosView: React.FC = () => {
                                             setDeleteModal(null);
                                           },
                                         })
-                                    : undefined,
-                                })
-                              }
-                              className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
-                              title="Ver"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            {canModLoan && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => jumpEditLoan(loan.id, proj.id)}
-                                  className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
-                                  title="Editar en Préstamos"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleLoanCreditActive(loan.id)}
-                                  className={`p-1.5 rounded-lg cursor-pointer ${
-                                    isAct
-                                      ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                                      : 'text-emerald-600 hover:bg-emerald-50'
-                                  }`}
-                                  title={isAct ? 'Desactivar' : 'Reactivar'}
-                                >
-                                  <Power className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      title: '¿Eliminar préstamo / crédito?',
-                                      description: `Se eliminará "${loan.title}" de Supabase.`,
-                                      warningNotice: loan.sourceExpenseId
-                                        ? 'Este préstamo se creó desde Egresos: al eliminarlo, también se eliminará el egreso de origen.'
-                                        : undefined,
-                                      onConfirm: () => {
-                                        deleteLoanCredit(loan.id);
-                                        setDeleteModal(null);
-                                      },
-                                    })
-                                  }
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                  title="Eliminar"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {filteredLoans.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-slate-400">
-                        Sin préstamos o créditos bancarios asociados a este proyecto.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                                      }
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                      title="Eliminar"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredDossierLoanRows.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-10 text-center text-slate-400">
+                            Sin préstamos ni tarjetas vinculados a este proyecto. Al registrar un egreso de esta obra con tarjeta de crédito o financiado con un préstamo, aparecerá automáticamente aquí.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -4570,14 +4835,16 @@ export const CODProyectosView: React.FC = () => {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowNewForm(!showNewForm)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-            <span>Nuevo Proyecto</span>
-          </button>
+          {!isReadOnlyUser && (
+            <button
+              type="button"
+              onClick={() => setShowNewForm(!showNewForm)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
+              <span>Nuevo Proyecto</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -4600,7 +4867,7 @@ export const CODProyectosView: React.FC = () => {
       </div>
 
       {/* Optional Inline Quick Create Project Form */}
-      {showNewForm && (
+      {showNewForm && !isReadOnlyUser && (
         <form
           onSubmit={handleCreateProject}
           className="bg-white border border-amber-300 rounded-2xl p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
@@ -4634,19 +4901,28 @@ export const CODProyectosView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Unidad de Negocio (Opcional)</label>
-            <select
-              value={newProjCompanyId}
-              onChange={(e) => setNewProjCompanyId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
-            >
-              <option value="">-- Multi-unidad --</option>
-              {activeCompanies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Empresa {activeCompanyObj ? '(Fija)' : '(Opcional)'}
+            </label>
+            {activeCompanyObj ? (
+              <div className="w-full px-3 py-2 text-xs font-bold bg-slate-100 border border-slate-300 text-slate-800 rounded-xl flex items-center gap-1.5">
+                <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                <span className="truncate">{activeCompanyObj.name}</span>
+              </div>
+            ) : (
+              <select
+                value={newProjCompanyId}
+                onChange={(e) => setNewProjCompanyId(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl cursor-pointer"
+              >
+                <option value="">-- Multi-empresa --</option>
+                {activeCompanies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -4731,7 +5007,7 @@ export const CODProyectosView: React.FC = () => {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar proyecto por nombre, cliente o Unidad de Negocio..."
+            placeholder="Buscar proyecto por nombre, cliente o Empresa..."
             className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
           />
         </div>
@@ -4865,32 +5141,36 @@ export const CODProyectosView: React.FC = () => {
                   {item.totalMovsCount} movimiento(s)
                 </span>
                 <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleCostCenterActive(item.proj.id);
-                    }}
-                    title={isAct ? 'Desactivar proyecto' : 'Reactivar proyecto'}
-                    className={`p-1.5 rounded-lg cursor-pointer ${
-                      isAct
-                        ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
-                        : 'text-emerald-600 hover:bg-emerald-50'
-                    }`}
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openDeleteProjectModal(item.proj);
-                    }}
-                    title="Eliminar proyecto"
-                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {!isReadOnlyUser && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleCostCenterActive(item.proj.id);
+                        }}
+                        title={isAct ? 'Desactivar proyecto' : 'Reactivar proyecto'}
+                        className={`p-1.5 rounded-lg cursor-pointer ${
+                          isAct
+                            ? 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                            : 'text-emerald-600 hover:bg-emerald-50'
+                        }`}
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openDeleteProjectModal(item.proj);
+                        }}
+                        title="Eliminar proyecto"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] text-amber-300 text-[11px] font-bold rounded-lg ml-1">
                     Abrir Expediente →
                   </span>

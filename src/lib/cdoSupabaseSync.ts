@@ -70,7 +70,9 @@ function isMissingIsActiveError(error: { message?: string; code?: string } | nul
 }
 
 const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
+  cdo_users: ['allowed_modules', 'allowed_company_ids', 'access_level'],
   cdo_projects: ['contract_value', 'estimated_cost_budget', 'category_budgets'],
+  cdo_contractors: ['entity_type'],
   cdo_incomes: ['tracking_folio', 'invoice_folio', 'receipt_url', 'receipt_name'],
   cdo_expenses: [
     'tracking_folio',
@@ -78,6 +80,8 @@ const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
     'contractor_id',
     'contractor_name',
     'linked_contract_id',
+    'funded_by_loan_id',
+    'funded_by_loan_name',
     'retention_pct',
     'retention_amount',
     'retention_overridden',
@@ -87,6 +91,7 @@ const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
   ],
   cdo_project_contracts: ['includes_iva', 'retention_released', 'retention_released_at_ms'],
   cdo_bank_transfers: ['transfer_kind', 'linked_transfer_id'],
+  cdo_loans_credits: ['deposit_to_account'],
   cdo_notifications: ['tracking_folio'],
 };
 
@@ -211,6 +216,9 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               email: r.email || '',
               phone: r.phone || '',
               position: r.position || '',
+              allowedModules: Array.isArray(r.allowed_modules) ? r.allowed_modules : undefined,
+              allowedCompanyIds: Array.isArray(r.allowed_company_ids) ? r.allowed_company_ids : undefined,
+              accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
               isActive: r.is_active !== false,
             })),
       usersLoaded: !usrRes.error && Array.isArray(usrRes.data),
@@ -242,6 +250,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
           : contractorRes.data.map((r) => ({
               id: r.id,
               name: r.name,
+              entityType: r.entity_type === 'proveedor' ? 'proveedor' : 'contratista',
               specialty: r.specialty || undefined,
               rfc: r.rfc || undefined,
               contact: r.contact || undefined,
@@ -406,6 +415,8 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         capturedVia: r.captured_via as 'Manual' | 'WhatsApp OCR',
         expenseKind: (r.expense_kind || 'gasto') as ExpenseKind,
         linkedLoanId: r.linked_loan_id || undefined,
+        fundedByLoanId: r.funded_by_loan_id || undefined,
+        fundedByLoanName: r.funded_by_loan_name || undefined,
         approvalStatus: (r.approval_status || 'autorizado') as ExpenseApprovalStatus,
         requestedByUserId: r.requested_by_user_id || undefined,
         requestedByName: r.requested_by_name || undefined,
@@ -445,6 +456,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               projectName: r.project_name || undefined,
               accountId: r.account_id || undefined,
               accountName: r.account_name || undefined,
+              depositToAccount: Boolean(r.deposit_to_account),
               originalAmount: Number(r.original_amount) || 0,
               paidAmount: Number(r.paid_amount) || 0,
               remainingAmount: Number(r.remaining_amount) || 0,
@@ -500,13 +512,13 @@ export async function dbUpsertCompany(c: CODCompany) {
       rfc: c.rfc || null,
       is_active: c.isActive !== false,
     },
-    'Guardar Unidad de Negocio'
+    'Guardar Empresa'
   );
 }
 
 export async function dbDeleteCompany(id: string) {
   const res = await supabase.from('cdo_companies').delete().eq('id', id);
-  assertOk(res, 'Eliminar Unidad de Negocio');
+  assertOk(res, 'Eliminar Empresa');
 }
 
 export async function dbUpsertClient(c: CODClient) {
@@ -648,6 +660,8 @@ export async function dbUpsertExpense(e: CODExpense) {
       captured_via: e.capturedVia,
       expense_kind: e.expenseKind || 'gasto',
       linked_loan_id: e.linkedLoanId || null,
+      funded_by_loan_id: e.fundedByLoanId || null,
+      funded_by_loan_name: e.fundedByLoanName || null,
       approval_status: e.approvalStatus || 'autorizado',
       requested_by_user_id: e.requestedByUserId || null,
       requested_by_name: e.requestedByName || null,
@@ -683,12 +697,13 @@ export async function dbUpsertContractor(c: CODContractor) {
     {
       id: c.id,
       name: c.name,
+      entity_type: c.entityType || 'contratista',
       specialty: c.specialty || null,
       rfc: c.rfc || null,
       contact: c.contact || null,
       is_active: c.isActive !== false,
     },
-    'Guardar Contratista'
+    'Guardar Contratista / Proveedor'
   );
 }
 
@@ -829,6 +844,7 @@ export async function dbUpsertLoanCredit(l: CDOLoanCredit) {
       project_name: l.projectName || null,
       account_id: l.accountId || null,
       account_name: l.accountName || null,
+      deposit_to_account: Boolean(l.depositToAccount),
       original_amount: l.originalAmount,
       paid_amount: l.paidAmount,
       remaining_amount: l.remainingAmount,
@@ -884,7 +900,7 @@ export async function dbDeleteNotification(id: string) {
 }
 
 export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
-  const payload = {
+  const payload: Record<string, unknown> = {
     id: u.id,
     full_name: u.fullName,
     username: u.username,
@@ -893,6 +909,10 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     email: u.email || null,
     phone: u.phone || null,
     position: u.position || null,
+    allowed_modules: u.allowedModules && u.allowedModules.length > 0 ? u.allowedModules : null,
+    allowed_company_ids:
+      u.allowedCompanyIds && u.allowedCompanyIds.length > 0 ? u.allowedCompanyIds : null,
+    access_level: u.accessLevel || 'captura',
     is_active: u.isActive !== false,
   };
 
@@ -902,6 +922,18 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     .select()
     .single();
 
+  if (res.error && isMissingOptionalColumnError('cdo_users', res.error)) {
+    const legacyPayload = { ...payload };
+    (OPTIONAL_NEW_COLUMNS.cdo_users || []).forEach((col) => {
+      delete legacyPayload[col];
+    });
+    res = await supabase
+      .from('cdo_users')
+      .upsert(legacyPayload, { onConflict: 'id' })
+      .select()
+      .single();
+  }
+
   if (res.error && isMissingIsActiveError(res.error)) {
     if (payload.is_active === false) {
       throw new Error(
@@ -909,6 +941,9 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
       );
     }
     const { is_active: _omit, ...legacyPayload } = payload;
+    (OPTIONAL_NEW_COLUMNS.cdo_users || []).forEach((col) => {
+      delete legacyPayload[col];
+    });
     res = await supabase
       .from('cdo_users')
       .upsert(legacyPayload, { onConflict: 'id' })
@@ -927,6 +962,11 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     email: row.email || '',
     phone: row.phone || '',
     position: row.position || '',
+    allowedModules: Array.isArray(row.allowed_modules) ? row.allowed_modules : u.allowedModules,
+    allowedCompanyIds: Array.isArray(row.allowed_company_ids)
+      ? row.allowed_company_ids
+      : u.allowedCompanyIds,
+    accessLevel: row.access_level === 'consulta' ? 'consulta' : u.accessLevel || 'captura',
     isActive: row.is_active !== false,
   };
 }
@@ -1003,6 +1043,9 @@ export async function fetchCDOUsersFromSupabase(): Promise<CDOUser[] | null> {
       email: r.email || '',
       phone: r.phone || '',
       position: r.position || '',
+      allowedModules: Array.isArray(r.allowed_modules) ? r.allowed_modules : undefined,
+      allowedCompanyIds: Array.isArray(r.allowed_company_ids) ? r.allowed_company_ids : undefined,
+      accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
       isActive: r.is_active !== false,
     }));
   } catch {
@@ -1016,7 +1059,7 @@ export async function dbPropagateCompanyName(companyId: string, newName: string)
     supabase.from('cdo_expenses').update({ company_name: newName }).eq('company_id', companyId),
     supabase.from('cdo_loans_credits').update({ company_name: newName }).eq('company_id', companyId),
   ]);
-  results.forEach((r, idx) => assertOk(r, `Propagar nombre de Unidad de Negocio (${idx})`));
+  results.forEach((r, idx) => assertOk(r, `Propagar nombre de Empresa (${idx})`));
   await Promise.all([
     supabase.from('cdo_bank_transfers').update({ from_company_name: newName }).eq('from_company_id', companyId),
     supabase.from('cdo_bank_transfers').update({ to_company_name: newName }).eq('to_company_id', companyId),

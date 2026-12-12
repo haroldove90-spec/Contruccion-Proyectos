@@ -58,7 +58,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
           className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-lg transition-transform active:scale-95 cursor-pointer"
         >
           <FileText className="w-4 h-4" />
-          <span>Reporte Cambios v3.4 PDF</span>
+          <span>Reporte Cambios v3.5 PDF</span>
         </button>
 
         <button
@@ -122,7 +122,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             <div>
               <span className="text-slate-400 block font-medium">ESTRUCTURA ACTUAL:</span>
               <span className="font-bold text-slate-800">
-                {activeCompanies.length} Unidades · {activeAccounts.length} Cuentas · {activeProjects.length} Obras
+                {activeCompanies.length} Empresas · {activeAccounts.length} Cuentas · {activeProjects.length} Proyectos
               </span>
             </div>
             <div>
@@ -147,7 +147,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
 
           <div className="mt-3 text-xs sm:text-sm text-slate-700 leading-relaxed space-y-3">
             <p>
-              El sistema CDO centraliza toda la operación financiera de sus Unidades de Negocio bajo una sola base de datos en tiempo real, garantizando trazabilidad completa desde el registro hasta la conciliación bancaria.
+              El sistema CDO centraliza toda la operación financiera de sus Empresas bajo una sola base de datos en tiempo real, garantizando trazabilidad completa desde el registro hasta la conciliación bancaria.
             </p>
 
             <div className="p-4 bg-[#0B2545] text-white rounded-xl my-4 text-xs">
@@ -157,11 +157,11 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
                 <div className="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
                   <span className="text-amber-400 font-bold block">1. CAPTURA</span>
-                  <span>Administración registra egreso, préstamo o crédito ligado a Obra, Unidad de Negocio y Cuenta.</span>
+                  <span>Administración registra egreso, préstamo o crédito ligado a Empresa, Cuenta o Tarjeta y Proyecto opcional.</span>
                 </div>
                 <div className="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
                   <span className="text-amber-400 font-bold block">2. NOTIFICACIÓN</span>
-                  <span>El registro queda como Pendiente (sin afectar banco) y notifica en vivo al Admin.</span>
+                  <span>El registro queda como Pendiente (sin afectar cuenta) y notifica en vivo al Admin.</span>
                 </div>
                 <div className="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
                   <span className="text-amber-400 font-bold block">3. AUTORIZACIÓN</span>
@@ -169,7 +169,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 </div>
                 <div className="bg-emerald-900/60 p-2.5 rounded-lg border border-emerald-500">
                   <span className="text-emerald-300 font-bold block">4. SINCRONIZACIÓN</span>
-                  <span>Al autorizar, se descuenta el banco, se actualiza la Obra, el Resumen y se avisa de regreso.</span>
+                  <span>Al autorizar, se descuenta la cuenta o se carga a la tarjeta, se actualiza el Proyecto, el Resumen y se avisa de regreso.</span>
                 </div>
               </div>
             </div>
@@ -187,7 +187,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                   </li>
                   <li className="flex items-start gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Control exclusivo de usuarios, saldos iniciales, borrado de Unidades/cuentas y reinicios.</span>
+                    <span>Control exclusivo de usuarios, permisos por módulo/empresa, saldos iniciales y Zona Avanzada.</span>
                   </li>
                   <li className="flex items-start gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
@@ -234,7 +234,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 <span>1. Resumen Consolidado</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Matriz en vivo por cada Unidad de Negocio y Consolidado Global con alternador c/IVA y s/IVA.
+                Matriz en vivo por cada Empresa y Consolidado Global con alternador c/IVA y s/IVA.
               </p>
             </div>
 
@@ -244,7 +244,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 <span>2. Proyectos / Obras</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Expediente individual por obra: ingresos cobrados, egresos, margen neto, préstamos y exportación Excel/PDF.
+                Expediente individual por proyecto: ingresos cobrados, egresos, contratistas/proveedores, deuda en préstamos y exportación Excel/PDF.
               </p>
             </div>
 
@@ -254,7 +254,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 <span>3. Ingresos</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Registro de cobros con IVA 16% automático, cliente, obra, Unidad de Negocio y abono inmediato a cuenta bancaria.
+                Registro de cobros con IVA 16% automático, cliente, proyecto opcional, Empresa y abono inmediato a cuenta (banco o efectivo).
               </p>
             </div>
 
@@ -304,7 +304,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 <span>8. Catálogos y Clientes</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Alta, edición, desactivación segura (sin perder historial) y borrado de Clientes, Obras, Bancos, Unidades de Negocio y Conceptos.
+                Alta, edición, desactivación segura (sin perder historial) y borrado de Clientes, Proyectos, Cuentas, Empresas, Contratistas/Proveedores y Conceptos.
               </p>
             </div>
 
@@ -356,7 +356,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 • Contraseñas protegidas con hash SHA-256, validación en vivo contra Supabase y sesión persistente.
               </p>
               <p className="text-slate-600">
-                • Protección contra eliminación accidental de clientes, obras, cuentas y Unidades de Negocio con opción de desactivación segura.
+                • Protección contra eliminación accidental de clientes, proyectos, cuentas y Empresas con opción de desactivación segura y Zona Avanzada.
               </p>
             </div>
           </div>

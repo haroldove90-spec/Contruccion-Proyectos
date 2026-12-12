@@ -92,10 +92,10 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
 
   doc.setProperties({
-    title: 'Reporte de Actualizacion v3.4 y Guia Rapida - Proyectos Construcciones',
-    subject: 'Resumen de mejoras implementadas y guia sencilla paso a paso para el cliente',
+    title: 'Reporte de Actualizacion v3.5 y Guia Rapida - Proyectos Construcciones',
+    subject: 'Resumen de mejoras implementadas v3.5 y guia sencilla paso a paso para el cliente',
     author: 'Proyectos Construcciones',
-    creator: 'Plataforma CDO v3.4',
+    creator: 'Plataforma CDO v3.5',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -129,7 +129,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(251, 191, 36);
-    doc.text('REPORTE DE ACTUALIZACION · VERSION 3.4', marginX + 29, 32.5);
+    doc.text('REPORTE DE ACTUALIZACION · VERSION 3.5', marginX + 29, 32.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
@@ -155,12 +155,12 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     headerLabel: string
   ) => {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.6);
+    doc.setFontSize(8.5);
     const introLines = doc.splitTextToSize(whatChanged, contentWidth - 28);
-    doc.setFontSize(8.3);
+    doc.setFontSize(8.2);
     const stepLinesArr = steps.map((s) => doc.splitTextToSize(s, contentWidth - 46));
-    const stepsHeight = stepLinesArr.reduce((sum, ls) => sum + ls.length * 11.8 + 5, 0);
-    const boxH = 38 + introLines.length * 12 + 16 + stepsHeight + 10;
+    const stepsHeight = stepLinesArr.reduce((sum, ls) => sum + ls.length * 11.6 + 5, 0);
+    const boxH = 38 + introLines.length * 11.8 + 16 + stepsHeight + 10;
 
     ensureSpace(boxH + 12, headerLabel);
 
@@ -173,26 +173,26 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.roundedRect(marginX, y, 5, boxH, 2.5, 2.5, 'F');
 
     doc.setFillColor(...accent);
-    doc.roundedRect(marginX + 14, y + 10, 56, 16, 4, 4, 'F');
+    doc.roundedRect(marginX + 14, y + 10, 62, 16, 4, 4, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.3);
     doc.setTextColor(...COLORS.white);
-    doc.text(badge, marginX + 42, y + 20.5, { align: 'center' });
+    doc.text(badge, marginX + 45, y + 20.5, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.8);
+    doc.setFontSize(10.5);
     doc.setTextColor(...COLORS.navy);
-    doc.text(title, marginX + 78, y + 21.5);
+    doc.text(title, marginX + 84, y + 21.5);
 
     let cy = y + 38;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.6);
+    doc.setFontSize(8.5);
     doc.setTextColor(...COLORS.slate700);
     doc.text(introLines, marginX + 15, cy);
-    cy += introLines.length * 12 + 6;
+    cy += introLines.length * 11.8 + 6;
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.1);
+    doc.setFontSize(8);
     doc.setTextColor(...accent);
     doc.text('COMO USARLO EN PASOS SENCILLOS:', marginX + 15, cy);
     cy += 13;
@@ -206,17 +206,17 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
       doc.text(String(idx + 1), marginX + 22, cy, { align: 'center' });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.3);
+      doc.setFontSize(8.2);
       doc.setTextColor(...COLORS.slate900);
       doc.text(lines, marginX + 34, cy);
-      cy += lines.length * 11.8 + 5;
+      cy += lines.length * 11.6 + 5;
     });
 
     y += boxH + 12;
   };
 
   // =========================================================================
-  // PAGINA 1: ENCABEZADO EJECUTIVO + RESUMEN DE CAMBIOS Y CORRECCIONES
+  // PAGINA 1: ENCABEZADO EJECUTIVO + RESUMEN DE CAMBIOS v3.5
   // =========================================================================
   doc.setFillColor(...COLORS.navy);
   doc.rect(0, 0, pageWidth, 175, 'F');
@@ -253,18 +253,18 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...COLORS.navyDeep);
-  doc.text('ACTUALIZACION OFICIAL v3.4', pageWidth - marginX - 75, 44, { align: 'center' });
+  doc.text('ACTUALIZACION OFICIAL v3.5', pageWidth - marginX - 75, 44, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(19.5);
+  doc.setFontSize(19);
   doc.setTextColor(...COLORS.white);
-  doc.text('REPORTE DE MEJORAS Y GUIA RAPIDA', marginX, 102);
+  doc.text('REPORTE DE MEJORAS v3.5 Y GUIA RAPIDA', marginX, 102);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9.4);
   doc.setTextColor(226, 232, 240);
   const subtitleLines = doc.splitTextToSize(
-    'Resumen claro de todas las mejoras solicitadas (incluyendo Unidades de Negocio, Prestamos y Cruces entre Unidades con cuenta origen/destino, retenciones editables y control presupuestal) con guia sencilla.',
+    'Resumen completo de los 15 puntos revisados: Empresa fija en formularios, Zona Avanzada protegida, Prestamos depositados a cuenta y Tarjetas trazables por obra, Contratistas/Proveedores con sincronizacion de presupuesto y Permisos Granulares por usuario.',
     contentWidth
   );
   doc.text(subtitleLines, marginX, 122);
@@ -272,84 +272,57 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(251, 191, 36);
-  doc.text(`Emitido el ${today}   |   Sistema CDO v3.4   |   Manual PDF actualizado incluido`, marginX, 160);
+  doc.text(`Emitido el ${today}   |   Sistema CDO v3.5   |   Manual PDF actualizado incluido`, marginX, 160);
 
-  y = 200;
+  y = 196;
 
-  // Caja de Correccion Tecnica en lenguaje sencillo
-  doc.setFillColor(...COLORS.emeraldLight);
-  doc.setDrawColor(167, 243, 208);
+  // Nota importante sobre publicacion en produccion y logo pendiente
+  doc.setFillColor(...COLORS.amberLight);
+  doc.setDrawColor(252, 211, 77);
   doc.setLineWidth(0.8);
-  doc.roundedRect(marginX, y, contentWidth, 62, 6, 6, 'FD');
-  doc.setFillColor(...COLORS.emerald);
-  doc.roundedRect(marginX, y, 5, 62, 2.5, 2.5, 'F');
+  doc.roundedRect(marginX, y, contentWidth, 64, 6, 6, 'FD');
+  doc.setFillColor(...COLORS.amber);
+  doc.roundedRect(marginX, y, 5, 64, 2.5, 2.5, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(6, 95, 70);
-  doc.text('CORRECCION RESUELTA: ERROR AL GUARDAR Y SINCRONIZAR EN LA NUBE', marginX + 15, y + 18);
+  doc.setFontSize(9.2);
+  doc.setTextColor(146, 64, 14);
+  doc.text('NOTAS IMPORTANTES: FOLIOS MENSUALES (PUBLICACION v3.5) Y LOGOTIPO', marginX + 15, y + 17);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.4);
+  doc.setFontSize(8.2);
   doc.setTextColor(...COLORS.slate700);
-  const fixText = doc.splitTextToSize(
-    'Se corrigio el permiso en la base de datos que impedia guardar egresos y mostraba "No se pudo sincronizar con Supabase". A partir de esta version, todos tus ingresos, egresos, presupuestos, adicionales y contratos se guardan y sincronizan al instante en todos tus dispositivos.',
+  const noteText = doc.splitTextToSize(
+    '1) Folios 1, 2, 3 vs I2603-001: En tus capturas aparecia v2.7 porque tu enlace web aun no se habia republicado. Al publicar esta version v3.5 y ejecutar el SQL, veras automaticamente los folios mensuales (I2603-001 / E2603-001) y todas estas mejoras.\n2) Logotipo y Nombre Comercial (Punto 7): Se mantiene en pausa hasta que nos envies tu logo y nombre definitivo.',
     contentWidth - 28
   );
-  doc.text(fixText, marginX + 15, y + 32);
-  y += 76;
+  doc.text(noteText, marginX + 15, y + 30);
+  y += 78;
 
-  // Tabla Resumen de las 4 Mejoras
+  // Tabla Resumen de los puntos implementados en v3.5
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10.3);
   doc.setTextColor(...COLORS.navy);
-  doc.text('QUE SE IMPLEMENTO EN ESTA ACTUALIZACION (RESUMEN RAPIDO)', marginX, y);
+  doc.text('RESUMEN DE CAMBIOS IMPLEMENTADOS EN VERSION 3.5', marginX, y);
   y += 10;
 
   autoTable(doc, {
     startY: y,
-    head: [['No.', 'Solicitud del Cliente', 'Donde lo encuentras en la App']],
+    head: [['Punto', 'Mejora / Solicitud Implementada', 'Donde lo encuentras en la App']],
     body: [
-      [
-        '1',
-        'Presupuesto desglosado por rubro y alertas antes de gastar de mas',
-        'Proyectos > Editar / Presupuesto y pestana "Presupuesto y Adicionales" + Alerta en vivo al capturar Egresos.',
-      ],
-      [
-        '2',
-        'Agregar Adicionales (+) y Deductivas (-) al presupuesto del proyecto sin borrar el original',
-        'Proyectos > boton "+ Adicional / Deductiva" o pestana "Presupuesto y Adicionales".',
-      ],
-      [
-        '3',
-        'Modificar contratos de contratistas cuando haya trabajos extras o descuentos',
-        'Proyectos > pestana "Contratistas y Saldos" > boton "+ Adic./Ded." en cada contrato.',
-      ],
-      [
-        '4',
-        'Folio alfanumerico mensual para cruzar facil contra el estado de cuenta bancario',
-        'Se genera solo al guardar Ingresos (I2612-001) y Egresos (E2612-001). Visible y copiable en 1 clic en toda la App.',
-      ],
-      [
-        '5',
-        'Retencion editable en cada pago a contratista (incluye dejar en 0%) + Real vs. Teorica al cierre',
-        'Egresos (bloque Retencion de este pago) + Proyectos > Contratistas y Saldos + Catalogos > Edo. de Cuenta Global.',
-      ],
-      [
-        '6',
-        'Cuentas independientes y concepto unificado de "Unidad de Negocio" en toda la App',
-        'Selector superior (una Unidad o Consolidado Grupo), Catalogos > Unidades de Negocio, Ingresos, Egresos y Prestamos.',
-      ],
-      [
-        '7',
-        'Prestamos y Cruces entre Unidades de Negocio (eligiendo cuenta origen y destino + control de saldo y devolucion)',
-        'Control Bancario > boton "Prestamo / Cruce entre Unidades" y acceso directo "Cruce Unidades" en Resumen.',
-      ],
+      ['1', 'Boton Borrar Datos de Muestra oculto en Zona Avanzada (Solo Admin + escribir BORRAR)', 'Catalogos y Clientes > al final: "Zona Avanzada · Mantenimiento y Reinicio".'],
+      ['2, 3 y 4', 'Terminologia unificada "Empresa" + Empresa activa bloqueada en formularios', 'Selector superior, Proyectos, Ingresos, Egresos, Prestamos, Bancos y Catalogos.'],
+      ['5 y 11', 'Ingresos y Egresos sin obra (Operacion General) + campos Monto e IVA mas amplios', 'Ingresos y Egresos > "-- Sin obra / Operacion General --" y fila amplia Monto + IVA.'],
+      ['6', 'Etiqueta clara "Cuenta (Banco o Efectivo)" en lugar de solo cuenta bancaria', 'Catalogos, Ingresos, Egresos, Prestamos y Control Bancario.'],
+      ['9', 'Prestamos depositan saldo a Cuenta (Banco/Efectivo) + Tarjetas $0 + Trazabilidad por Obra', 'Prestamos y Tarjetas ("Depositar en cuenta" + "¿Hacia donde se fue?"), Egresos y Proyectos.'],
+      ['10 y 12', 'Contratistas y Proveedores ([Contratista]/[Proveedor]) + Sincronizar a Presupuesto por Rubro', 'Catalogos > Contratistas y Proveedores + Proyectos > boton "Sincronizar compromisos".'],
+      ['13 y 14', 'Clic en PROYECTOS regresa al Dashboard + Banner explicativo en Notificaciones', 'Menu lateral / superior PROYECTOS y modulo Notificaciones.'],
+      ['15', 'Permisos Granulares por usuario (modulos visibles, Empresas asignadas y Solo Consulta)', 'Mi Perfil > Gestion de Usuarios (Solo Admin).'],
     ],
     margin: { top: 64, left: marginX, right: marginX, bottom: 52 },
     styles: {
-      fontSize: 8.2,
-      cellPadding: 5.5,
+      fontSize: 8.1,
+      cellPadding: 5,
       textColor: COLORS.slate900,
       lineColor: COLORS.border,
       lineWidth: 0.5,
@@ -357,116 +330,85 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     headStyles: { fillColor: COLORS.navy, textColor: COLORS.white, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: COLORS.slate50 },
     columnStyles: {
-      0: { cellWidth: 28, halign: 'center', fontStyle: 'bold', textColor: COLORS.amber },
-      1: { cellWidth: 225, fontStyle: 'bold', textColor: COLORS.navy },
+      0: { cellWidth: 44, halign: 'center', fontStyle: 'bold', textColor: COLORS.amber },
+      1: { cellWidth: 235, fontStyle: 'bold', textColor: COLORS.navy },
       2: { cellWidth: 'auto' },
     },
   });
-  y = getFinalY(y + 200) + 18;
+  y = getFinalY(y + 210) + 16;
 
-  // Bloque 1
+  // Bloque 1: Empresa fija y Zona Avanzada
   drawFeatureBlock(
     'MEJORA 1',
-    'Presupuesto por Rubro y Alertas Antes de Gastar de Mas',
-    'Ahora puedes dividir el presupuesto de cada obra por categoria (Materiales, Mano de Obra, Subcontratos, Maquinaria, Fletes e Indirectos) y el sistema te avisa con semaforo de colores antes de pasarte.',
+    'Empresa Activa Bloqueada, Terminologia "Empresa" y Zona Avanzada',
+    'Todo el sistema usa ahora la palabra "Empresa" (sin "S.A." ni "Empresa Facturadora") y "Cuenta (Banco o Efectivo)". Al elegir Exar o Zapino arriba, los formularios se fijan a esa Empresa para evitar cruces por error. Los botones de reinicio pasaron a una Zona Avanzada oculta Solo Admin.',
     [
-      'Entra a Proyectos, abre la obra y haz clic en "Editar / Presupuesto".',
-      'Llena el monto que planeas gastar en cada rubro (puedes presionar "Sumar rubros" para que calcule el total automatico) y guarda.',
-      'Cuando entres a la pestana "Presupuesto y Adicionales" veras una barra de color por cada rubro: Verde (bien), Amarillo (llevas mas del 80%) y Rojo (te pasaste).',
-      'Al capturar un Egreso nuevo, apenas elijas la Obra y el Rubro, el sistema te mostrara un aviso inmediato con cuanto te queda disponible antes de guardar.',
-    ],
-    COLORS.amber,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
-  );
-
-  // Bloque 2
-  drawFeatureBlock(
-    'MEJORA 2',
-    'Adicionales (+) y Deductivas (-) al Proyecto',
-    'Ya no tienes que sobrescribir el precio original de la obra ni tu presupuesto base. Ahora queda el historial limpio de lo que se sumo o se resto con fecha y motivo.',
-    [
-      'Abre tu obra en Proyectos y pulsa el boton "+ Adicional / Deductiva" (o entra a la pestana "Presupuesto y Adicionales").',
-      'Elige si el ajuste afecta al "Valor Venta Cliente" (lo que cobras) o al "Presupuesto Costo Obra" (lo que gastas, eligiendo opcionalmente el rubro).',
-      'Selecciona Adicional (+) si suma dinero o Deductiva (-) si resta, escribe el concepto y el monto, y guarda.',
-      'El sistema conserva tu Monto Base intacto y te muestra en vivo el Monto Vigente actualizado.',
-    ],
-    COLORS.blue,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
-  );
-
-  // Bloque 3
-  drawFeatureBlock(
-    'MEJORA 3',
-    'Contratos de Contratistas Modificables (Sin Alterar Pagos Pasados)',
-    'Si un contratista realiza un trabajo extra o se le aplica un descuento, puedes ajustar su contrato en segundos sin borrar el contrato inicial y SIN que se cambie lo que ya le retuviste en pagos anteriores.',
-    [
-      'Abre la obra en Proyectos y entra a la pestana "Contratistas y Saldos".',
-      'Ubica al contratista y haz clic en el boton "+ Adic./Ded." de su contrato.',
-      'Elige si es Adicional (+) o Deductiva (-), escribe la descripcion del trabajo extra o descuento, captura el monto y guarda.',
-      'Se actualiza el Contrato Vigente y el Saldo Por Pagar respetando al centavo las retenciones reales que ya aplicaste antes.',
-    ],
-    COLORS.emerald,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
-  );
-
-  // Bloque 4
-  drawFeatureBlock(
-    'MEJORA 4',
-    'Folio Mensual para Cruzar Movimientos con tu Banco',
-    'Cada Ingreso y cada Egreso recibe un codigo corto automatico con letra, anio, mes y consecutivo mensual que se reinicia a 001 al iniciar cada mes. Ejemplo: E2612-001 (primer egreso de diciembre 2026) o I2612-001 (primer ingreso de diciembre 2026).',
-    [
-      'Registra normalmente tu Ingreso o Egreso. Al guardar, aparecera un cuadro con el Folio Mensual y un boton "Copiar Folio Banco".',
-      'Haz clic en ese boton para copiar el codigo (por ejemplo E2612-004).',
-      'Cuando hagas tu transferencia bancaria (SPEI), pega ese folio en el campo "Concepto" o "Referencia" de tu banco.',
-      'Al revisar tu estado de cuenta bancario, solo busca ese codigo en el buscador de Control Bancario, Ingresos, Egresos o Proyectos para ubicar el movimiento al instante.',
+      'Selecciona arriba tu Empresa (ej. Exar o Zapino). Al crear un Proyecto, Ingreso, Egreso, Prestamo o Cuenta veras la Empresa fijada automaticamente sin desplegable para no equivocarte.',
+      'Si quieres trabajar con ambas al mismo tiempo, selecciona "Consolidado Grupo" en el selector superior.',
+      'Cuando necesites limpiar datos de prueba como Admin, baja al final de "Catalogos y Clientes", abre "Zona Avanzada · Mantenimiento y Reinicio" y escribe BORRAR para confirmar.',
     ],
     COLORS.navy,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
+    'Guia Rapida v3.5 · Cambios Clave'
   );
 
-  // Bloque 5 (v3.2)
+  // Bloque 2: Prestamos a Cuenta, Tarjetas de Credito y Trazabilidad por Obra
   drawFeatureBlock(
-    'MEJORA 5',
-    'Retencion Editable en Cada Pago a Contratista (Real vs. Teorica)',
-    'Igual que en tu Excel, ahora cada pago a un contratista sugiere automaticamente el % de retencion del contrato (ej. 5%), pero puedes cambiarlo a otro porcentaje, monto fijo en pesos o dejarlo en 0% ($0) cuando no quieras retenerle ese pago. Del banco sale solo el monto neto y tus pagos pasados nunca se sobrescriben.',
+    'MEJORA 2',
+    'Prestamos con Saldo en Cuenta, Tarjetas en $0 y Trazabilidad por Obra',
+    'Ahora cuando alguien te presta dinero, el monto si suma a tu saldo de Efectivo o Banco. Y cuando gastas ese dinero o pagas con Tarjeta de Credito, puedes ligarlo al prestamo o tarjeta para saber exactamente cuanto se fue a cada obra y cuanto a oficina.',
     [
-      'Entra a Egresos, selecciona la Obra y el Contratista, y escribe el importe bruto de la estimacion (ej. $20,000).',
-      'Aparecera el recuadro "Retencion / Fondo de Garantia de este Pago" prellenado con el % del contrato (ej. 5% = -$1,000, y veras: Sale del Banco = $19,000).',
-      'Si en ese pago NO le quieres retener, haz clic en "Dejar en 0% ($0)" (o escribe otro % / monto manual). Si despues editas el pago o agregas Adicionales/Deductivas al contrato, lo que ya retuviste NO se borra ni se recalcula.',
-      'En Proyectos > Contratistas y Saldos veras siempre "Retenido Real" (suma exacta de lo que realmente le retuviste) comparado contra la "Retencion Teorica" del contrato. Si no coinciden, aparece una alerta amarilla indicando la diferencia exacta y cuantos pagos quedaron en 0% o manuales.',
+      'Prestamo recibido en Efectivo/Banco: Entra a "Prestamos y Tarjetas", registra el prestamo, elige la Cuenta (Banco o Efectivo) y deja marcada la casilla "Depositar monto en la cuenta seleccionada". Al instante sube tu saldo en Control Bancario (columna "Prestamos (+)").',
+      'Tarjeta de Credito: Registrala con saldo inicial en $0.00. Cuando hagas una compra con esa tarjeta, ve a Egresos, cambia el medio de pago a "Tarjeta de Credito" y eligela: el gasto entra a la obra o gastos de oficina, sube la deuda de la tarjeta y NO descuenta de tus bancos ni efectivo.',
+      'Gastar dinero de un Prestamo: En Egresos paga desde tu cuenta de Efectivo/Banco y elige el prestamo en el campo opcional "¿Financiado con Prestamo / Tarjeta?".',
+      'Ver a donde se fue y cuanto debe cada Proyecto: En Prestamos pulsa "¿Hacia donde se fue?" para ver el desglose por obra y oficina. Y dentro de cada Proyecto entra a "Prestamos y Tarjetas" para ver exactamente cuanto debe esa obra de cada prestamo o tarjeta (y abonar desde ahi).',
     ],
-    COLORS.rose,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
+    COLORS.amber,
+    'Guia Rapida v3.5 · Cambios Clave'
   );
 
-  // Bloque 6 (v3.3 -> v3.4)
+  // Bloque 3: Contratistas y Proveedores + Sincronizacion a Presupuesto
   drawFeatureBlock(
-    'MEJORA 6',
-    'Unidades de Negocio Independientes y Filtros de Analisis',
-    'Toda la plataforma utiliza ahora el concepto "Unidad de Negocio" (ej. Exar para construccion y Zapino para muebles). Cada Unidad opera con sus propias cuentas bancarias, personales o cajas de efectivo totalmente independientes.',
+    'MEJORA 3',
+    'Contratistas y Proveedores + Sincronizacion al Presupuesto por Rubro',
+    'El catalogo ahora distingue entre [Contratista] y [Proveedor] para llevar tus materiales y subcontratos en un mismo lugar, y con 1 clic sincronizas sus compromisos al Presupuesto por Rubro del proyecto.',
     [
-      'En Catalogos > Unidades de Negocio da de alta cada linea o giro que manejes (ej. Exar, Zapino), y en Control Bancario crea sus cuentas (bancos, efectivo o cuentas a tu nombre) asignandolas a su Unidad.',
-      'En el selector superior elige una Unidad especifica (para ver solo esa Unidad) o "Consolidado Grupo" (para ver todas juntas).',
-      'Al capturar un Ingreso, Egreso o Prestamo en una Unidad de Negocio, el menu de cuentas muestra UNICAMENTE las cuentas que pertenecen a esa Unidad.',
-      'En Resumen, Proyectos, Control Bancario y reportes Excel/PDF puedes analizar una sola Unidad o el Consolidado completo en 1 clic.',
-    ],
-    COLORS.blue,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
-  );
-
-  // Bloque 7 (NUEVO v3.4)
-  drawFeatureBlock(
-    'MEJORA 7',
-    'Prestamos y Cruces entre Unidades de Negocio (Ej. Zapino -> Exar)',
-    'Ahora puedes registrar prestamos o cruces de dinero entre distintas Unidades de Negocio eligiendo exactamente de que cuenta sale y a que cuenta entra, sin distorsionar tus Ingresos ni tus Gastos operativos, y llevando el saldo exacto de quien le debe a quien.',
-    [
-      'Entra a "Control Bancario y Efectivo" y pulsa el boton "Prestamo / Cruce entre Unidades" (o usa el acceso rapido "Cruce Unidades" desde Resumen).',
-      'En "1. Origen" elige la Unidad de Negocio que presta (ej. Zapino) y la cuenta exacta de donde sale (ej. Efectivo Zapino).',
-      'En "2. Destino" elige la Unidad que recibe (ej. Exar) y la cuenta exacta a donde entra (ej. Efectivo Exar, cuenta a tu nombre o cuenta de la constructora), captura el monto (ej. $30,000) y guarda.',
-      'Al instante se descuenta de la cuenta origen, se suma en la cuenta destino y aparece en "Prestamos y Saldos entre Unidades" (ej. Exar debe $30,000 a Zapino). Cuando se pague de regreso, pulsa "Devolver" para liquidarlo parcial o totalmente.',
+      'En "Catalogos > Contratistas y Proveedores" (o desde dentro de un Proyecto) elige si el registro es "Contratista" o "Proveedor".',
+      'En Proyectos > "Contratistas, Proveedores y Saldos", registra el contrato o pedido del proveedor (ej. Materiales) o del contratista (ej. Subcontratos).',
+      'Pulsa el boton "Sincronizar compromisos al Presupuesto por Rubro": el sistema suma automaticamente los montos vigentes por rubro al presupuesto del proyecto para evitar capturar dos veces.',
+      'Recuerda: tus retenciones por pago en Egresos siguen siendo 100% editables (puedes dejar cualquier pago en 0% o cambiar el %) sin alterar pagos anteriores.',
     ],
     COLORS.emerald,
-    'Guia Rapida v3.4 · Mejoras 1 a 7'
+    'Guia Rapida v3.5 · Cambios Clave'
+  );
+
+  // Bloque 4: Operacion General, Monto/IVA amplios, Navegacion y Notificaciones
+  drawFeatureBlock(
+    'MEJORA 4',
+    'Ingresos/Egresos Generales, Monto e IVA Amplios, Navegacion y Notificaciones',
+    'Se afinaron detalles de uso diario para capturar mas comodo, regresar rapido al tablero de proyectos y entender al instante cuando llegan alertas a Notificaciones.',
+    [
+      'Ingresos y Egresos sin obra: En ambos modulos elige "-- Sin obra / Operacion General --" cuando el movimiento sea de oficina, gastos generales o devoluciones que no corresponden a una obra.',
+      'Campos Monto e IVA amplios: Los recuadros de importe y selector s/IVA, c/IVA o 0% Efectivo ahora ocupan una fila completa para leer cantidades grandes sin recorte.',
+      'Regreso rapido a Proyectos: Al hacer clic en "PROYECTOS" en el menu siempre regresas al Dashboard de todos tus proyectos.',
+      'Notificaciones claras: Incluye un aviso explicando que cuando captura el Admin se auto-aprueba al instante (no genera pendiente), mientras que lo que captura Administracion aparece ahi para autorizar o rechazar.',
+    ],
+    COLORS.blue,
+    'Guia Rapida v3.5 · Cambios Clave'
+  );
+
+  // Bloque 5: Permisos Granulares por Usuario
+  drawFeatureBlock(
+    'MEJORA 5',
+    'Permisos Granulares por Usuario (Modulos, Empresas y Solo Consulta)',
+    'Ahora puedes dar acceso a nuevos empleados o socios definiendo exactamente que modulos pueden ver, en que Empresa trabajan y si pueden capturar o unicamente consultar.',
+    [
+      'Entra a "Mi Perfil" como Admin y baja a "Gestion de Usuarios".',
+      'Al crear o editar un usuario elige su Nivel de Acceso: "Captura / Operacion" o "Solo Consulta" (ve reportes y exporta pero no puede guardar ni borrar).',
+      'Marca las casillas de las Empresas autorizadas (ej. solo Exar o solo Zapino) y los modulos permitidos (puedes usar las plantillas rapidas: "Acceso Completo", "Operativo de Obra" o "Solo Consulta").',
+      'Cuando ese colaborador inicie sesion, solo vera las pestanas y Empresas que tu le asignaste.',
+    ],
+    COLORS.rose,
+    'Guia Rapida v3.5 · Cambios Clave'
   );
 
   // =========================================================================
@@ -477,7 +419,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFillColor(...COLORS.slate50);
   doc.setDrawColor(...COLORS.border);
   doc.setLineWidth(0.8);
-  doc.roundedRect(marginX, y, contentWidth, 124, 7, 7, 'FD');
+  doc.roundedRect(marginX, y, contentWidth, 128, 7, 7, 'FD');
 
   doc.setFillColor(...COLORS.navy);
   doc.roundedRect(marginX, y, contentWidth, 26, 7, 7, 'F');
@@ -486,23 +428,23 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.4);
   doc.setTextColor(251, 191, 36);
-  doc.text('TU RUTINA DIARIA EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
+  doc.text('TU RUTINA DIARIA v3.5 EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
 
   const quickTips = [
-    '1. Elige arriba tu Unidad de Negocio (ej. Exar o Zapino) o Consolidado Grupo: cada Unidad muestra solo sus propias cuentas.',
-    '2. Si una Unidad le presta a otra (ej. Zapino -> Exar): usa "Prestamo / Cruce entre Unidades" en Control Bancario y lleva el saldo.',
-    '3. Al iniciar una obra: llena su Presupuesto por Rubro una sola vez en Proyectos > Editar / Presupuesto.',
-    '4. Al pagar a un contratista: revisa o ajusta la retencion (o pon 0%) y guarda; copia el Folio Mensual para tu SPEI.',
-    '5. Si hay cambios en obra o contratistas: usa "+ Adicional / Deductiva" sin miedo, tus retenciones pasadas quedan intactas.',
+    '1. Elige arriba tu Empresa (Exar o Zapino): todos los formularios se fijan a esa Empresa para evitar errores.',
+    '2. Si recibes un prestamo: registralo con "Depositar en cuenta" para que sume a tu Efectivo o Banco de inmediato.',
+    '3. Al capturar Egresos: elige Cuenta (Banco/Efectivo) o Tarjeta de Credito, y vincula el Prestamo si aplica.',
+    '4. En Proyectos: registra tus Contratistas y Proveedores y pulsa "Sincronizar compromisos" al Presupuesto por Rubro.',
+    '5. Crea usuarios en Mi Perfil definiendo exactamente sus modulos, Empresas permitidas y si son Captura o Solo Consulta.',
   ];
 
   let ty = y + 42;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8.2);
   doc.setTextColor(...COLORS.slate900);
   quickTips.forEach((tip) => {
     doc.text(tip, marginX + 14, ty);
-    ty += 16;
+    ty += 16.5;
   });
 
   // Pie de pagina en todas las paginas
@@ -516,7 +458,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.navy);
-    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.4', marginX, pageHeight - 20);
+    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.5', marginX, pageHeight - 20);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
@@ -531,5 +473,5 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
 export function exportClientUpdateReportPDF(): void {
   const doc = buildClientUpdateReportPDFDocument();
-  doc.save('Reporte_Actualizacion_v3.4_Guia_Cliente.pdf');
+  doc.save('Reporte_Actualizacion_v3.5_Guia_Cliente.pdf');
 }

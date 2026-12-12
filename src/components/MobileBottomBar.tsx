@@ -28,6 +28,8 @@ export const MobileBottomBar: React.FC = () => {
   const {
     activeModule,
     setActiveModule,
+    setSelectedProjectId,
+    canAccessModule,
     currentUser,
     unreadNotificationsCount,
     pendingApprovalsCount,
@@ -44,7 +46,7 @@ export const MobileBottomBar: React.FC = () => {
       aria-label="Navegación móvil CDO"
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 flex items-center justify-start sm:justify-around gap-1 overflow-x-auto shadow-lg"
     >
-      {CDO_MOBILE_TABS.map((tab) => {
+      {CDO_MOBILE_TABS.filter((tab) => canAccessModule(tab.id)).map((tab) => {
         const Icon = tab.icon;
         const isActive = activeModule === tab.id;
         const isNotif = tab.id === 'cdo_notificaciones';
@@ -52,7 +54,12 @@ export const MobileBottomBar: React.FC = () => {
         return (
           <button
             key={tab.id}
-            onClick={() => setActiveModule(tab.id)}
+            onClick={() => {
+              if (tab.id === 'cdo_proyectos') {
+                setSelectedProjectId(null);
+              }
+              setActiveModule(tab.id);
+            }}
             className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-lg transition-colors cursor-pointer min-w-[58px] shrink-0 ${
               isActive
                 ? 'text-amber-600 font-bold'

@@ -24,10 +24,22 @@ import {
   FileText,
 } from 'lucide-react';
 
+const PERMISSION_MODULES = [
+  { id: 'cdo_resumen', label: 'Resumen' },
+  { id: 'cdo_proyectos', label: 'Proyectos' },
+  { id: 'cdo_ingresos', label: 'Ingresos' },
+  { id: 'cdo_egresos', label: 'Egresos' },
+  { id: 'cdo_bancos', label: 'Bancos y Efectivo' },
+  { id: 'cdo_prestamos', label: 'Préstamos y Tarjetas' },
+  { id: 'cdo_notificaciones', label: 'Notificaciones' },
+  { id: 'cdo_catalogos', label: 'Catálogos' },
+] as const;
+
 export const CODPerfilView: React.FC = () => {
   const {
     currentUser,
     users,
+    companies,
     updateCurrentUserProfile,
     changeCurrentUserPassword,
     upsertTeamUser,
@@ -60,11 +72,19 @@ export const CODPerfilView: React.FC = () => {
   const [teamRole, setTeamRole] = useState<'admin' | 'administracion'>('administracion');
   const [teamPassword, setTeamPassword] = useState('');
   const [teamPosition, setTeamPosition] = useState('');
+  const [teamAccessLevel, setTeamAccessLevel] = useState<'captura' | 'consulta'>('captura');
+  const [teamAllowedModules, setTeamAllowedModules] = useState<string[]>([]);
+  const [teamAllowedCompanyIds, setTeamAllowedCompanyIds] = useState<string[]>([]);
   const [teamFeedback, setTeamFeedback] = useState<{
     type: 'ok' | 'error';
     text: string;
   } | null>(null);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
+
+  const activeCompanies = useMemo(
+    () => companies.filter((c) => c.isActive !== false),
+    [companies]
+  );
 
   // Modals
   const [viewingUser, setViewingUser] = useState<CDOUser | null>(null);
@@ -149,6 +169,7 @@ export const CODPerfilView: React.FC = () => {
     e.preventDefault();
     setSavingTeam(true);
     setTeamFeedback(null);
+    const isAdminTarget = teamRole === 'admin';
     const res = await upsertTeamUser({
       id: editingUserId || undefined,
       fullName: teamFullName,
@@ -156,14 +177,19 @@ export const CODPerfilView: React.FC = () => {
       role: teamRole,
       password: teamPassword || undefined,
       position: teamPosition,
+      accessLevel: isAdminTarget ? 'captura' : teamAccessLevel,
+      allowedModules:
+        isAdminTarget || teamAllowedModules.length === 0 ? undefined : teamAllowedModules,
+      allowedCompanyIds:
+        isAdminTarget || teamAllowedCompanyIds.length === 0 ? undefined : teamAllowedCompanyIds,
     });
     setSavingTeam(false);
     if (res.ok) {
       setTeamFeedback({
         type: 'ok',
         text: editingUserId
-          ? `Usuario @${res.user.username} actualizado en Supabase.`
-          : `Usuario @${res.user.username} creado y guardado en Supabase.`,
+          ? `Usuario @${res.user.username} actualizado con sus permisos en Supabase.`
+          : `Usuario @${res.user.username} creado con sus permisos en Supabase.`,
       });
       setEditingUserId(null);
       setTeamFullName('');
@@ -171,6 +197,9 @@ export const CODPerfilView: React.FC = () => {
       setTeamRole('administracion');
       setTeamPassword('');
       setTeamPosition('');
+      setTeamAccessLevel('captura');
+      setTeamAllowedModules([]);
+      setTeamAllowedCompanyIds([]);
     } else {
       setTeamFeedback({ type: 'error', text: res.error });
     }
@@ -211,6 +240,9 @@ export const CODPerfilView: React.FC = () => {
     setTeamRole(u.role);
     setTeamPassword('');
     setTeamPosition(u.position || '');
+    setTeamAccessLevel(u.accessLevel === 'consulta' ? 'consulta' : 'captura');
+    setTeamAllowedModules(Array.isArray(u.allowedModules) ? [...u.allowedModules] : []);
+    setTeamAllowedCompanyIds(Array.isArray(u.allowedCompanyIds) ? [...u.allowedCompanyIds] : []);
     setTeamFeedback(null);
   };
 
@@ -221,6 +253,41 @@ export const CODPerfilView: React.FC = () => {
     setTeamRole('administracion');
     setTeamPassword('');
     setTeamPosition('');
+    setTeamAccessLevel('captura');
+    setTeamAllowedModules([]);
+    setTeamAllowedCompanyIds([]);
+  };
+
+  const toggleAllowedModule = (modId: string) => {
+    setTeamAllowedModules((prev) =>
+      prev.includes(modId) ? prev.filter((m) => m !== modId) : [...prev, modId]
+    );
+  };
+
+  const toggleAllowedCompany = (coId: string) => {
+    setTeamAllowedCompanyIds((prev) =>
+      prev.includes(coId) ? prev.filter((id) => id !== coId) : [...prev, coId]
+    );
+  };
+
+  const formatUserPermissionsSummary = (u: CDOUser): string => {
+    if (u.role === 'admin') return 'Acceso total (Admin)';
+    const parts: string[] = [];
+    parts.push(u.accessLevel === 'consulta' ? 'Solo Consulta' : 'Captura y Solicitudes');
+    if (u.allowedModules && u.allowedModules.length > 0) {
+      parts.push(`${u.allowedModules.length} módulo(s)`);
+    } else {
+      parts.push('Todos los módulos');
+    }
+    if (u.allowedCompanyIds && u.allowedCompanyIds.length > 0) {
+      const names = u.allowedCompanyIds
+        .map((id) => companies.find((c) => c.id === id)?.shortName || companies.find((c) => c.id === id)?.name)
+        .filter(Boolean);
+      parts.push(names.length > 0 ? names.join(', ') : `${u.allowedCompanyIds.length} Empresa(s)`);
+    } else {
+      parts.push('Todas las Empresas');
+    }
+    return parts.join(' · ');
   };
 
   const buildUsersExportConfig = () => ({
@@ -578,97 +645,250 @@ export const CODPerfilView: React.FC = () => {
 
             <form
               onSubmit={handleSaveTeamUser}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end bg-slate-50 border border-slate-200 rounded-xl p-4"
+              className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4"
             >
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Nombre Completo *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={teamFullName}
-                  onChange={(e) => setTeamFullName(e.target.value)}
-                  placeholder="Ej. María López"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Nombre Completo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={teamFullName}
+                    onChange={(e) => setTeamFullName(e.target.value)}
+                    placeholder="Ej. María López"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Usuario *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={teamUsername}
-                  onChange={(e) => setTeamUsername(e.target.value)}
-                  placeholder="Ej. maria_admin"
-                  className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
-                />
-              </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Usuario *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={teamUsername}
+                    onChange={(e) => setTeamUsername(e.target.value)}
+                    placeholder="Ej. maria_admin"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Rol *
-                </label>
-                <select
-                  value={teamRole}
-                  onChange={(e) => setTeamRole(e.target.value as 'admin' | 'administracion')}
-                  className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
-                >
-                  <option value="admin">Admin</option>
-                  <option value="administracion">Administración</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Puesto
-                </label>
-                <input
-                  type="text"
-                  value={teamPosition}
-                  onChange={(e) => setTeamPosition(e.target.value)}
-                  placeholder="Ej. Auxiliar Contable"
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {editingUserId ? 'Nueva Clave (Opcional)' : 'Contraseña *'}
-                </label>
-                <input
-                  type="password"
-                  required={!editingUserId}
-                  value={teamPassword}
-                  onChange={(e) => setTeamPassword(e.target.value)}
-                  placeholder={editingUserId ? 'Sin cambio' : 'Mín. 6 caracteres'}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
-                />
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={savingTeam}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl cursor-pointer disabled:cursor-not-allowed h-[34px]"
-                >
-                  <UserPlus className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{savingTeam ? 'Guardando...' : editingUserId ? 'Guardar' : 'Alta'}</span>
-                </button>
-                {editingUserId && (
-                  <button
-                    type="button"
-                    onClick={cancelEditUser}
-                    className="px-2.5 py-2 bg-white border border-slate-300 text-slate-600 rounded-xl cursor-pointer h-[34px]"
-                    title="Cancelar edición"
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Rol *
+                  </label>
+                  <select
+                    value={teamRole}
+                    onChange={(e) => setTeamRole(e.target.value as 'admin' | 'administracion')}
+                    className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <option value="admin">Admin (Acceso Total)</option>
+                    <option value="administracion">Administración (Con Permisos)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Puesto
+                  </label>
+                  <input
+                    type="text"
+                    value={teamPosition}
+                    onChange={(e) => setTeamPosition(e.target.value)}
+                    placeholder="Ej. Auxiliar Contable"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {editingUserId ? 'Nueva Clave (Opcional)' : 'Contraseña *'}
+                  </label>
+                  <input
+                    type="password"
+                    required={!editingUserId}
+                    value={teamPassword}
+                    onChange={(e) => setTeamPassword(e.target.value)}
+                    placeholder={editingUserId ? 'Sin cambio' : 'Mín. 6 caracteres'}
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={savingTeam}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl cursor-pointer disabled:cursor-not-allowed h-[34px]"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{savingTeam ? 'Guardando...' : editingUserId ? 'Guardar' : 'Alta'}</span>
                   </button>
-                )}
+                  {editingUserId && (
+                    <button
+                      type="button"
+                      onClick={cancelEditUser}
+                      className="px-2.5 py-2 bg-white border border-slate-300 text-slate-600 rounded-xl cursor-pointer h-[34px]"
+                      title="Cancelar edición"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {/* Granular Permissions Section (Administración role) */}
+              {teamRole === 'administracion' && (
+                <div className="pt-3 border-t border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-black text-[#0B2545] uppercase tracking-wide flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Permisos de Acceso por Módulo, Empresa y Nivel</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span className="text-slate-500 font-semibold">Plantillas rápidas:</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeamAccessLevel('captura');
+                          setTeamAllowedModules([]);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                      >
+                        Todos los módulos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeamAccessLevel('captura');
+                          setTeamAllowedModules(['cdo_proyectos', 'cdo_egresos', 'cdo_notificaciones']);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 font-bold cursor-pointer"
+                      >
+                        Solo Obra / Gastos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeamAccessLevel('consulta');
+                          setTeamAllowedModules(['cdo_resumen', 'cdo_proyectos', 'cdo_bancos']);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-800 font-bold cursor-pointer"
+                      >
+                        Solo Consulta Ejecutiva
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                    {/* Nivel de Acceso */}
+                    <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                      <div className="text-[11px] font-bold text-slate-700">1. Nivel de Operación</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setTeamAccessLevel('captura')}
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border text-left cursor-pointer ${
+                            teamAccessLevel === 'captura'
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div>Captura</div>
+                          <div className="text-[9px] font-normal opacity-80">Puede registrar y solicitar</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTeamAccessLevel('consulta')}
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-bold border text-left cursor-pointer ${
+                            teamAccessLevel === 'consulta'
+                              ? 'bg-indigo-700 text-white border-indigo-700'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div>Solo Consulta</div>
+                          <div className="text-[9px] font-normal opacity-80">Solo ver y exportar</div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Módulos permitidos */}
+                    <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700">2. Módulos Permitidos</span>
+                        <span className="text-[10px] text-slate-400">
+                          {teamAllowedModules.length === 0
+                            ? 'Todos activos'
+                            : `${teamAllowedModules.length} seleccionado(s)`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {PERMISSION_MODULES.map((m) => {
+                          const selected = teamAllowedModules.includes(m.id);
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => toggleAllowedModule(m.id)}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                                selected
+                                  ? 'bg-[#0B2545] text-amber-300 border-[#0B2545]'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {selected ? '✓ ' : ''}
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Si no marcas ninguno, tendrá acceso a todos los módulos.
+                      </p>
+                    </div>
+
+                    {/* Empresas permitidas */}
+                    <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700">3. Empresas Permitidas</span>
+                        <span className="text-[10px] text-slate-400">
+                          {teamAllowedCompanyIds.length === 0
+                            ? 'Todas'
+                            : `${teamAllowedCompanyIds.length} seleccionada(s)`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeCompanies.map((co) => {
+                          const selected = teamAllowedCompanyIds.includes(co.id);
+                          return (
+                            <button
+                              key={co.id}
+                              type="button"
+                              onClick={() => toggleAllowedCompany(co.id)}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                                selected
+                                  ? 'bg-emerald-700 text-white border-emerald-700'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {selected ? '✓ ' : ''}
+                              {co.name}
+                            </button>
+                          );
+                        })}
+                        {activeCompanies.length === 0 && (
+                          <span className="text-[10px] text-slate-400">Sin Empresas dadas de alta aún.</span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        Si no marcas ninguna, podrá ver todas las Empresas del grupo.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
             </form>
 
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -702,15 +922,27 @@ export const CODPerfilView: React.FC = () => {
                         </td>
                         <td className="py-2.5 px-4 font-mono text-slate-600">@{u.username}</td>
                         <td className="py-2.5 px-4">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${
-                              u.role === 'admin'
-                                ? 'bg-slate-900 text-amber-400'
-                                : 'bg-blue-50 text-blue-700 border border-blue-200'
-                            }`}
-                          >
-                            {u.role === 'admin' ? 'Admin' : 'Administración'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${
+                                u.role === 'admin'
+                                  ? 'bg-slate-900 text-amber-400'
+                                  : 'bg-blue-50 text-blue-700 border border-blue-200'
+                              }`}
+                            >
+                              {u.role === 'admin' ? 'Admin' : 'Administración'}
+                            </span>
+                            {u.role !== 'admin' && u.accessLevel === 'consulta' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Solo Consulta
+                              </span>
+                            )}
+                          </div>
+                          {u.role !== 'admin' && (
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              {formatUserPermissionsSummary(u)}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-4 text-slate-600">
                           {[u.position, u.email, u.phone].filter(Boolean).join(' · ') || '—'}
@@ -815,6 +1047,10 @@ export const CODPerfilView: React.FC = () => {
             { label: 'Puesto / Cargo', value: viewingUser.position || '—' },
             { label: 'Correo Electrónico', value: viewingUser.email || '—' },
             { label: 'Teléfono', value: viewingUser.phone || '—' },
+            {
+              label: 'Permisos de Acceso',
+              value: formatUserPermissionsSummary(viewingUser),
+            },
             {
               label: 'Estado de Acceso',
               value: viewingUser.isActive !== false ? 'Activo' : 'Inactivo (bloqueado)',

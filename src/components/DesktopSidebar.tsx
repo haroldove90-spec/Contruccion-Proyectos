@@ -28,42 +28,42 @@ const CDO_MODULES: CDOModuleItem[] = [
   {
     id: 'cdo_resumen',
     label: 'Resumen',
-    sublabel: 'Flujo y Saldos por Unidad de Negocio',
+    sublabel: 'Flujo y Saldos por Empresa',
     icon: PieChart,
     badge: 'Global',
   },
   {
     id: 'cdo_proyectos',
     label: 'Proyectos',
-    sublabel: 'Expediente individual por Obra',
+    sublabel: 'Dashboard y Expedientes',
     icon: HardHat,
     badge: 'Obras',
   },
   {
     id: 'cdo_ingresos',
     label: 'Ingresos',
-    sublabel: 's/IVA + 16% IVA · Cliente y Banco',
+    sublabel: 's/IVA + 16% IVA · Cliente y Cuenta',
     icon: TrendingUp,
     badge: 'Cobros',
   },
   {
     id: 'cdo_egresos',
     label: 'Egresos',
-    sublabel: 'Obra + Unidad + Cuenta + OCR',
+    sublabel: 'Empresa + Cuenta / Tarjeta + OCR',
     icon: Receipt,
     badge: 'Gastos',
   },
   {
     id: 'cdo_bancos',
     label: 'Control Bancario y Efectivo',
-    sublabel: 'Cuentas, Cajas y Cruces entre Unidades',
+    sublabel: 'Cuentas, Cajas y Cruces Empresas',
     icon: Landmark,
     badge: 'Tiempo Real',
   },
   {
     id: 'cdo_prestamos',
     label: 'Préstamos y Tarjetas',
-    sublabel: 'Créditos por Cliente / Proyecto',
+    sublabel: 'Créditos y Desglose por Proyecto',
     icon: CreditCard,
     badge: 'Deuda',
   },
@@ -76,7 +76,7 @@ const CDO_MODULES: CDOModuleItem[] = [
   {
     id: 'cdo_catalogos',
     label: 'Catálogos y Clientes',
-    sublabel: 'Clientes, Proyectos, Unidades y Conceptos',
+    sublabel: 'Clientes, Proyectos, Empresas y Prov.',
     icon: FolderCog,
     badge: 'Control',
   },
@@ -93,6 +93,8 @@ export const DesktopSidebar: React.FC = () => {
   const {
     activeModule,
     setActiveModule,
+    setSelectedProjectId,
+    canAccessModule,
     lastSync,
     currentUser,
     unreadNotificationsCount,
@@ -147,7 +149,7 @@ export const DesktopSidebar: React.FC = () => {
       </div>
 
       <div className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
-        {CDO_MODULES.map((mod) => {
+        {CDO_MODULES.filter((mod) => canAccessModule(mod.id)).map((mod) => {
           const Icon = mod.icon;
           const isActive = activeModule === mod.id;
           const isNotif = mod.id === 'cdo_notificaciones';
@@ -163,7 +165,12 @@ export const DesktopSidebar: React.FC = () => {
           return (
             <button
               key={mod.id}
-              onClick={() => setActiveModule(mod.id)}
+              onClick={() => {
+                if (mod.id === 'cdo_proyectos') {
+                  setSelectedProjectId(null);
+                }
+                setActiveModule(mod.id);
+              }}
               className={`w-full group flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer relative ${
                 isActive
                   ? 'bg-slate-900 text-white shadow-xs font-semibold'
@@ -266,7 +273,7 @@ export const DesktopSidebar: React.FC = () => {
       {!collapsed && (
         <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
           <span>CDO · {roleLabel}</span>
-          <span className="font-mono">v3.4</span>
+          <span className="font-mono">v3.5</span>
         </div>
       )}
     </aside>

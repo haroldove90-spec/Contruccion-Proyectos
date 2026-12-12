@@ -5,7 +5,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { ExecutivePDFModal } from './ExecutivePDFModal';
 import { exportUserManualToPDF } from '../lib/userManualPdf';
 import { exportClientUpdateReportPDF } from '../lib/clientUpdateReportPdf';
-import { LogOut, Building2, Printer, UserCircle2, Bell, RefreshCw, BookOpen, FileText } from 'lucide-react';
+import { LogOut, Building2, Printer, UserCircle2, Bell, RefreshCw, BookOpen, FileText, Lock } from 'lucide-react';
 import { UserRole } from '../types/erp';
 
 const ROLE_NAMES: Record<UserRole, { label: string; badgeClass: string }> = {
@@ -16,7 +16,9 @@ const ROLE_NAMES: Record<UserRole, { label: string; badgeClass: string }> = {
 export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = () => {
   const [showPDFModal, setShowPDFModal] = useState(false);
   const {
-    companies,
+    visibleCompanies,
+    canSeeConsolidated,
+    canAccessModule,
     selectedCompanyFilter,
     setSelectedCompanyFilter,
     currentUser,
@@ -29,7 +31,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
   } = useCOD();
 
   const currentRole = currentUser?.role ?? null;
-  const activeCompanies = companies.filter((c) => c.isActive !== false);
+  const activeCompanies = visibleCompanies.filter((c) => c.isActive !== false);
   const activeRoleData = currentRole ? ROLE_NAMES[currentRole] : null;
   const bellBadge =
     currentRole === 'admin'
@@ -43,34 +45,46 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
   return (
     <header className="sticky top-0 z-30 w-full bg-white border-b border-slate-200 shadow-2xs">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
-        {/* Left: Brand Logo & Unidad de Negocio Filter */}
+        {/* Left: Brand Logo & Empresa Filter */}
         <div className="flex items-center gap-3 sm:gap-6 min-w-0">
           <BrandLogo size="sm" showText={true} />
 
           <div className="hidden md:flex items-center gap-1.5 pl-4 border-l border-slate-200 text-xs">
             <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-            <select
-              value={selectedCompanyFilter}
-              onChange={(e) => setSelectedCompanyFilter(e.target.value)}
-              title="Filtrar vista por Unidad de Negocio o Consolidado Grupo"
-              className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
-            >
-              <option value="ALL">
-                Consolidado Grupo ({activeCompanies.length}{' '}
-                {activeCompanies.length === 1 ? 'Unidad' : 'Unidades'})
-              </option>
-              {activeCompanies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Unidad: {c.name}
-                </option>
-              ))}
-            </select>
+            {!canSeeConsolidated && activeCompanies.length === 1 ? (
+              <div
+                title="Tu cuenta tiene acceso exclusivo a esta Empresa"
+                className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800"
+              >
+                <Lock className="w-3 h-3 text-slate-500" />
+                <span>Empresa: {activeCompanies[0].name}</span>
+              </div>
+            ) : (
+              <select
+                value={selectedCompanyFilter}
+                onChange={(e) => setSelectedCompanyFilter(e.target.value)}
+                title="Filtrar vista por Empresa o Consolidado Grupo"
+                className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
+              >
+                {canSeeConsolidated && (
+                  <option value="ALL">
+                    Consolidado Grupo ({activeCompanies.length}{' '}
+                    {activeCompanies.length === 1 ? 'Empresa' : 'Empresas'})
+                  </option>
+                )}
+                {activeCompanies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Empresa: {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
         {/* Right: Notifications Bell, Active User + Role, PDF, PWA Install & Logout */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {currentUser && (
+          {currentUser && canAccessModule('cdo_notificaciones') && (
             <button
               type="button"
               onClick={() => setActiveModule('cdo_notificaciones')}
@@ -119,7 +133,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
           <button
             type="button"
             onClick={() => exportUserManualToPDF()}
-            title="Descargar Manual de Usuario completo v3.4 en PDF"
+            title="Descargar Manual de Usuario completo v3.5 en PDF"
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-[#0B2545] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
           >
             <BookOpen className="w-3.5 h-3.5 text-blue-700" />
@@ -129,11 +143,11 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
           <button
             type="button"
             onClick={() => exportClientUpdateReportPDF()}
-            title="Descargar Reporte de Cambios v3.4 y Guía Rápida para el Cliente (PDF)"
+            title="Descargar Reporte de Cambios v3.5 y Guía Rápida para el Cliente (PDF)"
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5 text-emerald-700" />
-            <span className="hidden sm:inline">Reporte v3.4 PDF</span>
+            <span className="hidden sm:inline">Reporte v3.5 PDF</span>
           </button>
 
           <button

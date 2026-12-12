@@ -156,7 +156,7 @@ export const CODNotificacionesView: React.FC = () => {
       { header: 'Mensaje', key: 'message', width: 40 },
       { header: 'Importe', key: 'amount', format: 'currency' as const, width: 15 },
       { header: 'Cuenta Origen', key: 'account', width: 20 },
-      { header: 'Unidad de Negocio', key: 'company', width: 20 },
+      { header: 'Empresa', key: 'company', width: 20 },
       { header: 'Proyecto', key: 'project', width: 20 },
       { header: 'Enviado Por', key: 'createdBy', width: 18 },
       { header: 'Motivo Rechazo', key: 'reason', width: 24 },
@@ -246,6 +246,25 @@ export const CODNotificacionesView: React.FC = () => {
             {item.label}
           </button>
         ))}
+      </div>
+
+      {/* Contextual Role Explanation Banner */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-[11px] text-slate-600 flex items-start gap-2">
+        <ShieldCheck className="w-4 h-4 text-[#0B2545] shrink-0 mt-0.5" />
+        <div>
+          {isAdmin ? (
+            <span>
+              <strong className="text-slate-800">¿Cómo funciona tu bandeja de Admin?</strong> Los egresos y préstamos que registras tú como Admin se{' '}
+              <strong>autorizan al instante</strong> sin generar solicitudes pendientes. Aquí únicamente aparecen las solicitudes que envía el equipo de{' '}
+              <strong>Administración</strong> para que tú las apruebes o rechaces (y en <em>"Enviadas por mí"</em> aparecen las respuestas que has enviado).
+            </span>
+          ) : (
+            <span>
+              <strong className="text-slate-800">¿Cómo funciona tu bandeja de Administración?</strong> Cuando registras un egreso o préstamo, queda en estatus{' '}
+              <strong>Por Autorizar</strong> y se envía al Admin. En <em>"Enviadas por mí"</em> ves el seguimiento de tus solicitudes y aquí recibes la confirmación o motivo de rechazo.
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Notification Cards */}
@@ -481,10 +500,18 @@ export const CODNotificacionesView: React.FC = () => {
           <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
             <Bell className="w-8 h-8 text-slate-300 mx-auto" />
             <div className="text-sm font-bold text-slate-700">
-              No hay notificaciones en esta bandeja
+              {tab === 'sent'
+                ? 'Aún no hay solicitudes ni respuestas enviadas por ti'
+                : tab === 'pending'
+                ? 'No hay autorizaciones pendientes en este momento'
+                : tab === 'unread'
+                ? 'Estás al día — no tienes notificaciones sin leer'
+                : 'No hay notificaciones en esta bandeja'}
             </div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Cuando Administración registre un egreso, préstamo o crédito bancario, llegará aquí automáticamente para autorización del Admin y posterior confirmación.
+              {isAdmin
+                ? 'Recuerda que tus propios registros como Admin se autorizan automáticamente. Esta bandeja se llenará en cuanto un usuario de Administración capture un egreso, abono o préstamo que requiera tu visto bueno.'
+                : 'En cuanto registres un egreso o préstamo para autorización del Admin, podrás seguir aquí su estatus y ver la respuesta en tiempo real.'}
             </p>
           </div>
         )}
@@ -518,7 +545,7 @@ export const CODNotificacionesView: React.FC = () => {
               highlight: viewingNotif.amount !== undefined,
             },
             { label: 'Cuenta Origen', value: viewingNotif.accountName || '—' },
-            { label: 'Unidad de Negocio', value: viewingNotif.companyName || '—' },
+            { label: 'Empresa', value: viewingNotif.companyName || '—' },
             { label: 'Proyecto / Obra', value: viewingNotif.projectName || '—' },
             { label: 'Cliente', value: viewingNotif.clientName || '—' },
             { label: 'Solicitó / Envió', value: viewingNotif.createdByName },

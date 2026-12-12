@@ -33,6 +33,9 @@ import {
   Bell,
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Layers,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -88,12 +91,15 @@ export const CODPrestamosView: React.FC = () => {
   const {
     currentUser,
     companies,
+    visibleCompanies,
     clients,
     costCenters,
     accounts,
     expenses,
     loansCredits,
+    loanAnalyticsById,
     selectedCompanyFilter,
+    isReadOnlyUser,
     pendingAction,
     clearPendingAction,
     returnToProjectId,
@@ -109,11 +115,23 @@ export const CODPrestamosView: React.FC = () => {
     deleteLoanCredit,
   } = useCOD();
 
+  // Form state (create / edit)
+  const [editingId, setEditingId] = useState<string | null>(null);
   const isAdmin = currentUser?.role === 'admin';
+  const isCompanyLocked = selectedCompanyFilter !== 'ALL' && !editingId;
+  const activeFilterCompany = useMemo(
+    () =>
+      selectedCompanyFilter !== 'ALL'
+        ? visibleCompanies.find((c) => c.id === selectedCompanyFilter) ||
+          companies.find((c) => c.id === selectedCompanyFilter) ||
+          null
+        : null,
+    [selectedCompanyFilter, visibleCompanies, companies]
+  );
 
   const activeCompanies = useMemo(
-    () => companies.filter((c) => c.isActive !== false),
-    [companies]
+    () => visibleCompanies.filter((c) => c.isActive !== false),
+    [visibleCompanies]
   );
   const activeClients = useMemo(
     () => clients.filter((c) => c.isActive !== false),
@@ -128,8 +146,6 @@ export const CODPrestamosView: React.FC = () => {
     [accounts]
   );
 
-  // Form state (create / edit)
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [kind, setKind] = useState<'prestamo' | 'credito_bancario'>('prestamo');
   const [title, setTitle] = useState('');
   const [institution, setInstitution] = useState('');
@@ -153,8 +169,10 @@ export const CODPrestamosView: React.FC = () => {
   });
   const [originalAmount, setOriginalAmount] = useState('');
   const [paidAmountInput, setPaidAmountInput] = useState('0');
+  const [depositToAccount, setDepositToAccount] = useState(true);
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [expandedBreakdownId, setExpandedBreakdownId] = useState<string | null>(null);
 
   // Sync form company with global top S.A. filter when not editing
   useEffect(() => {
@@ -231,6 +249,7 @@ export const CODPrestamosView: React.FC = () => {
       setAccountId(target.accountId || '');
       setOriginalAmount(String(target.originalAmount));
       setPaidAmountInput(String(target.paidAmount));
+      setDepositToAccount(Boolean(target.depositToAccount));
       setNotes(target.notes || '');
       setFeedback(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -260,6 +279,7 @@ export const CODPrestamosView: React.FC = () => {
   const [payingLoanId, setPayingLoanId] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentDeductAccountId, setPaymentDeductAccountId] = useState('');
+  const [paymentProjectId, setPaymentProjectId] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
 
   // Detail & Delete modals
@@ -316,6 +336,7 @@ export const CODPrestamosView: React.FC = () => {
     setAccountId(activeAccounts.find((a) => a.companyId === defaultCo)?.id || '');
     setOriginalAmount('');
     setPaidAmountInput('0');
+    setDepositToAccount(true);
     setNotes('');
   };
 
@@ -333,6 +354,7 @@ export const CODPrestamosView: React.FC = () => {
     setAccountId(row.accountId || '');
     setOriginalAmount(String(row.originalAmount));
     setPaidAmountInput(String(row.paidAmount));
+    setDepositToAccount(Boolean(row.depositToAccount));
     setNotes(row.notes || '');
     setFeedback(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -342,28 +364,39 @@ export const CODPrestamosView: React.FC = () => {
     setProjectId(newProjId);
     const proj = costCenters.find((p) => p.id === newProjId);
     if (proj?.clientId) setClientId(proj.clientId);
-    if (proj?.companyId) setCompanyId(proj.companyId);
+    if (proj?.companyId && !isCompanyLocked) setCompanyId(proj.companyId);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedAmount = parseFloat(originalAmount);
-    if (!title.trim() || !institution.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    if (isReadOnlyUser) return;
+    const rawNum = originalAmount.trim() === '' && kind === 'credito_bancario' ? 0 : parseFloat(originalAmount);
+    const isAmountValid =
+      kind === 'credito_bancario'
+        ? Number.isFinite(rawNum) && rawNum >= 0
+        : Number.isFinite(rawNum) && rawNum > 0;
+    if (!title.trim() || !institution.trim() || !isAmountValid) {
       return;
     }
 
-    const resolvedCompanyId = companyId || activeCompanies[0]?.id || companies[0]?.id || '';
+    const resolvedCompanyId = isCompanyLocked
+      ? selectedCompanyFilter
+      : companyId || activeCompanies[0]?.id || companies[0]?.id || '';
     if (!resolvedCompanyId) {
-      setFeedback('Primero da de alta al menos una Unidad de Negocio en Catálogos.');
+      setFeedback('Primero da de alta al menos una Empresa en Catálogos.');
       return;
     }
+
+    const effectiveDeposit = Boolean(depositToAccount && accountId && rawNum > 0);
 
     if (editingId) {
       const canEditPaidManually = isAdmin && !hasLinkedAbonoExpenses;
       const parsedPaid = canEditPaidManually
         ? Math.max(0, parseFloat(paidAmountInput) || 0)
         : editingLoan?.paidAmount ?? 0;
-      const remaining = Math.max(0, parsedAmount - parsedPaid);
+      const directCharges = editingLoan?.directCardCharges || 0;
+      const totalDebt = rawNum + directCharges;
+      const remaining = Math.max(0, totalDebt - parsedPaid);
       const companyObj = companies.find((c) => c.id === resolvedCompanyId);
       const clientObj = clients.find((c) => c.id === clientId);
       const projectObj = costCenters.find((p) => p.id === projectId);
@@ -377,21 +410,22 @@ export const CODPrestamosView: React.FC = () => {
         date,
         dueDate: dueDate || undefined,
         companyId: resolvedCompanyId,
-        companyName: companyObj?.name || 'Sin Unidad',
+        companyName: companyObj?.name || 'Sin Empresa',
         clientId: clientId || undefined,
         clientName: clientObj?.name,
         projectId: projectId || undefined,
         projectName: projectObj?.name,
         accountId: accountId || undefined,
         accountName: accountObj?.name,
-        originalAmount: parsedAmount,
+        originalAmount: rawNum,
+        depositToAccount: effectiveDeposit,
         ...(canEditPaidManually ? { paidAmount: parsedPaid, remainingAmount: remaining } : {}),
         notes: notes.trim() || undefined,
       });
       setFeedback(
         isResubmittingRejected
           ? `Solicitud "${title.trim()}" corregida y reenviada al Admin para autorización.`
-          : `Registro "${title.trim()}" actualizado correctamente en Supabase.`
+          : `Registro "${title.trim()}" actualizado correctamente.`
       );
       resetForm();
       return;
@@ -408,37 +442,44 @@ export const CODPrestamosView: React.FC = () => {
       clientId: clientId || undefined,
       projectId: projectId || undefined,
       accountId: accountId || undefined,
-      originalAmount: parsedAmount,
+      originalAmount: rawNum,
+      depositToAccount: effectiveDeposit,
       notes: notes || undefined,
     });
 
+    const accName = accounts.find((a) => a.id === accountId)?.name;
     setFeedback(
       isAdmin
-        ? `${created.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta Bancaria'} "${created.title}" registrado por $${fmt(created.originalAmount)}.`
+        ? `${created.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito'} "${created.title}" registrado por $${fmt(created.originalAmount)}${
+            effectiveDeposit && accName ? ` · Sumado al saldo disponible de ${accName}` : ''
+          }.`
         : `Solicitud de ${created.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'} "${created.title}" enviada al Admin para su autorización.`
     );
     resetForm();
   };
 
   const handleConfirmPayment = (loan: CDOLoanCredit) => {
+    if (isReadOnlyUser) return;
     const val = parseFloat(paymentAmount);
     if (!Number.isFinite(val) || val <= 0) return;
     if (!isAdmin && !paymentDeductAccountId) return;
 
     registerLoanPayment(loan.id, val, {
       deductFromAccountId: paymentDeductAccountId || undefined,
+      projectId: paymentProjectId || undefined,
       date: new Date().toISOString().split('T')[0],
       notes: paymentNotes || undefined,
     });
 
     setFeedback(
       paymentDeductAccountId && !isAdmin
-        ? `Solicitud de abono de $${fmt(val)} enviada al Admin para autorizar retiro bancario.`
+        ? `Solicitud de abono de $${fmt(val)} enviada al Admin para autorizar retiro de cuenta.`
         : `Abono de $${fmt(val)} registrado en "${loan.title}".`
     );
     setPayingLoanId(null);
     setPaymentAmount('');
     setPaymentDeductAccountId('');
+    setPaymentProjectId('');
     setPaymentNotes('');
   };
 
@@ -512,14 +553,19 @@ export const CODPrestamosView: React.FC = () => {
 
   const buildExportConfig = () => {
     const activeFiltered = filteredLoans.filter((r) => r.isActive !== false);
-    const sumOriginal = activeFiltered.reduce((s, r) => s + r.originalAmount, 0);
+    const sumTotalDebt = activeFiltered.reduce(
+      (s, r) => s + (r.totalDebt ?? r.originalAmount),
+      0
+    );
     const sumPaid = activeFiltered.reduce((s, r) => s + r.paidAmount, 0);
     const sumRemaining = activeFiltered.reduce((s, r) => s + r.remainingAmount, 0);
 
     return {
       filename: 'CDO_Prestamos_Tarjetas',
       sheetName: 'Prestamos y Tarjetas',
-      title: 'Préstamos y Tarjetas Bancarias',
+      title: activeFilterCompany
+        ? `Préstamos y Tarjetas · ${activeFilterCompany.name}`
+        : 'Préstamos y Tarjetas Bancarias',
       subtitle: `${filteredLoans.length} registro(s) · Activos incluidos en totales`,
       orientation: 'landscape' as const,
       kpis: [
@@ -530,39 +576,42 @@ export const CODPrestamosView: React.FC = () => {
       ],
       columns: [
         { header: 'Tipo', key: 'tipo', width: 18 },
-        { header: 'Concepto', key: 'title', width: 28 },
-        { header: 'Banco / Acreedor', key: 'institution', width: 22 },
+        { header: 'Concepto', key: 'title', width: 26 },
+        { header: 'Banco / Acreedor', key: 'institution', width: 20 },
         { header: 'Tarjeta', key: 'card', width: 10 },
         { header: 'Fecha', key: 'date', width: 12 },
         { header: 'Vencimiento', key: 'dueDate', width: 12 },
-        { header: 'Proyecto', key: 'project', width: 22 },
-        { header: 'Cliente', key: 'client', width: 20 },
-        { header: 'Unidad de Negocio', key: 'company', width: 20 },
-        { header: 'Original', key: 'originalAmount', format: 'currency' as const, width: 15 },
+        { header: 'Destino / Proyectos', key: 'project', width: 26 },
+        { header: 'Empresa', key: 'company', width: 18 },
+        { header: 'Deuda Total', key: 'totalDebt', format: 'currency' as const, width: 15 },
         { header: 'Abonado', key: 'paidAmount', format: 'currency' as const, width: 15 },
         { header: 'Saldo Pendiente', key: 'remainingAmount', format: 'currency' as const, width: 16 },
-        { header: 'Estatus', key: 'status', width: 14 },
-        { header: 'Estado', key: 'activeState', width: 11 },
+        { header: 'Estatus', key: 'status', width: 13 },
       ],
-      rows: filteredLoans.map((r) => ({
-        tipo: r.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito',
-        title: r.title,
-        institution: r.institution,
-        card: r.cardLast4 ? `*${r.cardLast4}` : '—',
-        date: r.date,
-        dueDate: r.dueDate || '—',
-        project: r.projectName || 'General',
-        client: r.clientName || '—',
-        company: r.companyName,
-        originalAmount: r.originalAmount,
-        paidAmount: r.paidAmount,
-        remainingAmount: r.remainingAmount,
-        status: statusLabel(r.status),
-        activeState: r.isActive !== false ? 'Activo' : 'Inactivo',
-      })),
+      rows: filteredLoans.map((r) => {
+        const analytics = loanAnalyticsById[r.id];
+        const destSummary =
+          analytics && analytics.projectShares.length > 0
+            ? analytics.projectShares.map((s) => `${s.projectName} ($${fmt(s.spentAmount)})`).join(', ')
+            : r.projectName || 'Operación General';
+        return {
+          tipo: r.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito',
+          title: r.title,
+          institution: r.institution,
+          card: r.cardLast4 ? `*${r.cardLast4}` : '—',
+          date: r.date,
+          dueDate: r.dueDate || '—',
+          project: destSummary,
+          company: r.companyName,
+          totalDebt: r.totalDebt ?? r.originalAmount,
+          paidAmount: r.paidAmount,
+          remainingAmount: r.remainingAmount,
+          status: statusLabel(r.status),
+        };
+      }),
       summaryRow: {
         tipo: 'TOTALES (ACTIVOS)',
-        originalAmount: sumOriginal,
+        totalDebt: sumTotalDebt,
         paidAmount: sumPaid,
         remainingAmount: sumRemaining,
       },
@@ -737,6 +786,7 @@ export const CODPrestamosView: React.FC = () => {
       </div>
 
       {/* Registration / Edit Form */}
+      {!isReadOnlyUser && (
       <form
         onSubmit={handleSubmit}
         className={`bg-white border rounded-2xl p-5 shadow-2xs space-y-4 ${
@@ -761,7 +811,10 @@ export const CODPrestamosView: React.FC = () => {
             <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
               <button
                 type="button"
-                onClick={() => setKind('prestamo')}
+                onClick={() => {
+                  setKind('prestamo');
+                  if (!editingId) setDepositToAccount(true);
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer ${
                   kind === 'prestamo'
                     ? 'bg-slate-900 text-white'
@@ -773,7 +826,10 @@ export const CODPrestamosView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setKind('credito_bancario')}
+                onClick={() => {
+                  setKind('credito_bancario');
+                  if (!editingId) setDepositToAccount(false);
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold cursor-pointer ${
                   kind === 'credito_bancario'
                     ? 'bg-indigo-700 text-white'
@@ -929,30 +985,40 @@ export const CODPrestamosView: React.FC = () => {
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Unidad de Negocio *</span>
+              <span>Empresa *</span>
             </label>
-            <select
-              required
-              value={companyId}
-              onChange={(e) => setCompanyId(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
-            >
-              {companyOptions.length === 0 && (
-                <option value="">-- Da de alta una Unidad de Negocio en Catálogos --</option>
-              )}
-              {companyOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.isActive === false ? ' (Inactiva)' : ''}
-                </option>
-              ))}
-            </select>
+            {isCompanyLocked && activeFilterCompany ? (
+              <div className="w-full px-3 py-2 text-xs font-bold bg-slate-100 border border-slate-300 text-slate-800 rounded-xl flex items-center justify-between gap-2">
+                <span className="truncate">{activeFilterCompany.name}</span>
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-200 text-[10px] font-bold text-slate-600 shrink-0">
+                  <Lock className="w-2.5 h-2.5" />
+                  Activa
+                </span>
+              </div>
+            ) : (
+              <select
+                required
+                value={companyId}
+                onChange={(e) => setCompanyId(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+              >
+                {companyOptions.length === 0 && (
+                  <option value="">-- Da de alta una Empresa en Catálogos --</option>
+                )}
+                {companyOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.isActive === false ? ' (Inactiva)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
               <Landmark className="w-3.5 h-3.5 text-slate-500" />
-              <span>Cuenta Bancaria Vinculada</span>
+              <span>Cuenta Vinculada (Banco o Efectivo)</span>
             </label>
             <select
               value={accountId}
@@ -961,14 +1027,14 @@ export const CODPrestamosView: React.FC = () => {
             >
               <option value="">
                 {accountOptions.length === 0
-                  ? '-- Esta Unidad de Negocio aún no tiene cuentas activas --'
+                  ? '-- Esta Empresa aún no tiene cuentas activas --'
                   : '-- Sin cuenta vinculada --'}
               </option>
               {accountOptions.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name}
+                  {a.name} [{a.type === 'banco' ? 'Banco' : 'Efectivo'}]
                   {a.isActive === false ? ' (Inactiva)' : ''}
-                  {a.companyId !== companyId ? ` [Otra Unidad: ${a.companyName}]` : ''}
+                  {a.companyId !== companyId ? ` [Otra Empresa: ${a.companyName}]` : ''}
                 </option>
               ))}
             </select>
@@ -976,16 +1042,18 @@ export const CODPrestamosView: React.FC = () => {
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              Monto Total Solicitado (MXN) *
+              {kind === 'prestamo'
+                ? 'Monto Total del Préstamo (MXN) *'
+                : 'Saldo Inicial Adeudado (MXN · $0 si inicias en cero) *'}
             </label>
             <input
               type="number"
               step="0.01"
-              min="0.01"
-              required
+              min={kind === 'credito_bancario' ? '0' : '0.01'}
+              required={kind === 'prestamo'}
               value={originalAmount}
               onChange={(e) => setOriginalAmount(e.target.value)}
-              placeholder="Ej. 50000"
+              placeholder={kind === 'prestamo' ? 'Ej. 50000' : '0.00 (los cargos se suman en Egresos)'}
               className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border-2 border-amber-400 rounded-xl focus:outline-hidden focus:border-amber-500"
             />
           </div>
@@ -1051,6 +1119,29 @@ export const CODPrestamosView: React.FC = () => {
           </div>
         </div>
 
+        {/* Deposit-to-account real balance checkbox */}
+        {accountId && (
+          <label className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-blue-50/70 border border-blue-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={depositToAccount}
+              onChange={(e) => setDepositToAccount(e.target.checked)}
+              className="mt-0.5 rounded border-blue-400 text-[#0B2545] focus:ring-blue-500"
+            />
+            <div className="text-xs text-blue-950 leading-snug">
+              <span className="font-bold">
+                Sumar el monto de este {kind === 'prestamo' ? 'préstamo' : 'crédito'} al saldo disponible de{' '}
+                {accounts.find((a) => a.id === accountId)?.name || 'la cuenta seleccionada'}
+              </span>
+              <div className="text-[11px] text-blue-800/80 mt-0.5">
+                {kind === 'prestamo'
+                  ? 'Actívalo cuando te depositan o entregan el efectivo en esa cuenta para poder gastar desde ahí (sin inflar tus Ingresos operativos).'
+                  : 'Déjalo desmarcado si es una Tarjeta de Crédito donde vas a ir cargando gastos directo desde Egresos (cada gasto con tarjeta sumará automáticamente a tu deuda).'}
+              </div>
+            </div>
+          </label>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           {feedback ? (
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
@@ -1101,6 +1192,7 @@ export const CODPrestamosView: React.FC = () => {
           </button>
         </div>
       </form>
+      )}
 
       {/* Loans & Credit Cards Table with Advanced Multi-Criteria Search */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
@@ -1192,9 +1284,9 @@ export const CODPrestamosView: React.FC = () => {
                 <th className="py-3 px-3 text-left font-bold">Tipo</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[190px]">Concepto / Banco</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[160px]">Proyecto / Cliente</th>
-                <th className="py-3 px-3 text-left font-bold">Unidad / Cuenta</th>
-                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Original</th>
+                <th className="py-3 px-3 text-left font-bold min-w-[170px]">Destino / Proyecto</th>
+                <th className="py-3 px-3 text-left font-bold">Empresa / Cuenta</th>
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Deuda Total</th>
                 <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Abonado</th>
                 <th className="py-3 px-3 text-right font-black bg-[#061830] text-amber-300 whitespace-nowrap">
                   Saldo Pendiente
@@ -1206,7 +1298,12 @@ export const CODPrestamosView: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {filteredLoans.map((row) => {
                 const isAct = row.isActive !== false;
-                const canModifyLoan = isAdmin || (row.status !== 'activo' && row.status !== 'liquidado');
+                const canModifyLoan =
+                  !isReadOnlyUser && (isAdmin || (row.status !== 'activo' && row.status !== 'liquidado'));
+                const analytics = loanAnalyticsById[row.id];
+                const shares = analytics?.projectShares || [];
+                const isExpanded = expandedBreakdownId === row.id;
+                const totalDebtVal = row.totalDebt ?? row.originalAmount;
                 return (
                   <React.Fragment key={row.id}>
                     <tr className={isAct ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-60'}>
@@ -1232,6 +1329,11 @@ export const CODPrestamosView: React.FC = () => {
                           <span className={`font-bold text-slate-900 ${!isAct ? 'line-through' : ''}`}>
                             {row.title}
                           </span>
+                          {row.depositToAccount && row.accountName && (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              + Sumado a cuenta
+                            </span>
+                          )}
                           {!isAct && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700">
                               Inactivo
@@ -1272,11 +1374,28 @@ export const CODPrestamosView: React.FC = () => {
 
                       <td className="py-3 px-3">
                         <div className="font-semibold text-amber-800">
-                          {row.projectName || 'General'}
+                          {row.projectName || (shares.length > 1 ? `Múltiples (${shares.length})` : shares[0]?.projectName || 'Operación General')}
                         </div>
                         <div className="text-[11px] text-slate-500">
                           {row.clientName || 'Sin cliente asignado'}
                         </div>
+                        {shares.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedBreakdownId(isExpanded ? null : row.id)}
+                            className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[10px] font-bold text-indigo-800 cursor-pointer"
+                          >
+                            <Layers className="w-3 h-3" />
+                            <span>
+                              ¿Hacia dónde se fue? ({shares.length})
+                            </span>
+                            {isExpanded ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
                       </td>
 
                       <td className="py-3 px-3">
@@ -1285,7 +1404,12 @@ export const CODPrestamosView: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
-                        ${fmt(row.originalAmount)}
+                        <div>${fmt(totalDebtVal)}</div>
+                        {(row.directCardCharges || 0) > 0 && (
+                          <div className="text-[10px] text-indigo-700 font-semibold">
+                            +${fmt(row.directCardCharges || 0)} en gastos
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700">
@@ -1324,7 +1448,7 @@ export const CODPrestamosView: React.FC = () => {
 
                       <td className="py-3 px-3 text-center whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          {row.status === 'pendiente_autorizacion' && isAdmin && isAct && (
+                          {row.status === 'pendiente_autorizacion' && isAdmin && isAct && !isReadOnlyUser && (
                             <>
                               <button
                                 type="button"
@@ -1345,12 +1469,13 @@ export const CODPrestamosView: React.FC = () => {
                             </>
                           )}
 
-                          {row.status === 'activo' && row.remainingAmount > 0 && isAct && (
+                          {row.status === 'activo' && row.remainingAmount > 0 && isAct && !isReadOnlyUser && (
                             <button
                               type="button"
                               onClick={() => {
                                 setPayingLoanId(payingLoanId === row.id ? null : row.id);
                                 setPaymentAmount(String(row.remainingAmount));
+                                setPaymentProjectId(row.projectId || '');
                                 const loanCompanyAccounts = activeAccounts.filter(
                                   (a) => a.companyId === row.companyId
                                 );
@@ -1416,7 +1541,11 @@ export const CODPrestamosView: React.FC = () => {
                             </>
                           ) : (
                             <span
-                              title="Autorizado por Admin: solo el rol Admin puede editar, desactivar o eliminar este préstamo."
+                              title={
+                                isReadOnlyUser
+                                  ? 'Usuario en modo Solo Consulta.'
+                                  : 'Autorizado por Admin: solo el rol Admin puede editar, desactivar o eliminar este préstamo.'
+                              }
                               className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-slate-400 bg-slate-100 text-[10px] font-semibold"
                             >
                               <Lock className="w-3 h-3" />
@@ -1426,7 +1555,58 @@ export const CODPrestamosView: React.FC = () => {
                       </td>
                     </tr>
 
-                    {payingLoanId === row.id && (
+                    {/* Expandable "¿Hacia dónde se fue?" Breakdown */}
+                    {isExpanded && analytics && (
+                      <tr className="bg-indigo-50/50">
+                        <td colSpan={10} className="px-5 py-3.5">
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px] font-black text-indigo-950 uppercase tracking-wide flex items-center gap-1.5">
+                                <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>
+                                  Desglose de destino · ¿En qué obras / gastos se usó "{row.title}"?
+                                </span>
+                              </div>
+                              {analytics.unallocatedCash > 0.01 && (
+                                <span className="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-slate-700 font-mono">
+                                  Sin asignar en gastos aún: ${fmt(analytics.unallocatedCash)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                              {shares.map((sh) => (
+                                <div
+                                  key={sh.projectId || 'GENERAL'}
+                                  className="bg-white border border-indigo-200/80 rounded-xl px-3 py-2.5 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-black text-slate-900 truncate">
+                                      {sh.projectName}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 mt-0.5">
+                                      Usado: <strong className="font-mono">${fmt(sh.spentAmount)}</strong> · Abonado:{' '}
+                                      <strong className="font-mono text-emerald-700">${fmt(sh.allocatedPaid)}</strong>
+                                      {sh.expenseCount > 0 ? ` · ${sh.expenseCount} mov.` : ''}
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <div className="text-xs font-mono font-black text-indigo-900">
+                                      ${fmt(sh.remainingOwed)}
+                                    </div>
+                                    <div className="text-[10px] font-bold text-slate-400">
+                                      Debe obra
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+
+                    {payingLoanId === row.id && !isReadOnlyUser && (
                       <tr className="bg-amber-50/70">
                         <td colSpan={10} className="px-4 py-3">
                           <div className="flex flex-wrap items-end gap-3">
@@ -1456,7 +1636,7 @@ export const CODPrestamosView: React.FC = () => {
                                 className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg cursor-pointer"
                               >
                                 {isAdmin ? (
-                                  <option value="">-- Solo registrar abono sin descontar banco --</option>
+                                  <option value="">-- Solo registrar abono sin descontar cuenta --</option>
                                 ) : (
                                   <option value="">-- Selecciona cuenta de {row.companyName} --</option>
                                 )}
@@ -1464,13 +1644,31 @@ export const CODPrestamosView: React.FC = () => {
                                   .filter((a) => a.companyId === row.companyId)
                                   .map((a) => (
                                     <option key={a.id} value={a.id}>
-                                      {a.name} (Saldo ${fmt(a.currentBalance)})
+                                      {a.name} [{a.type === 'banco' ? 'Banco' : 'Efectivo'}] (Saldo ${fmt(a.currentBalance)})
                                     </option>
                                   ))}
                               </select>
                             </div>
 
-                            <div className="flex-1 min-w-[180px]">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                                Aplicar abono a Obra (Opcional)
+                              </label>
+                              <select
+                                value={paymentProjectId}
+                                onChange={(e) => setPaymentProjectId(e.target.value)}
+                                className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg cursor-pointer"
+                              >
+                                <option value="">-- General / Proporcional --</option>
+                                {activeProjects.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex-1 min-w-[160px]">
                               <label className="block text-[10px] font-bold text-slate-700 mb-1">
                                 Nota / Referencia
                               </label>
@@ -1542,13 +1740,39 @@ export const CODPrestamosView: React.FC = () => {
             { label: 'Tarjeta (4 dígitos)', value: viewingLoan.cardLast4 ? `*${viewingLoan.cardLast4}` : '—' },
             { label: 'Fecha de Solicitud', value: viewingLoan.date },
             { label: 'Fecha de Vencimiento', value: viewingLoan.dueDate || '—' },
-            { label: 'Unidad de Negocio', value: viewingLoan.companyName },
-            { label: 'Proyecto / Obra', value: viewingLoan.projectName || 'General' },
+            { label: 'Empresa', value: viewingLoan.companyName },
+            { label: 'Proyecto / Obra', value: viewingLoan.projectName || 'Operación General' },
             { label: 'Cliente Asociado', value: viewingLoan.clientName || '—' },
-            { label: 'Cuenta Bancaria', value: viewingLoan.accountName || '—' },
-            { label: 'Monto Original', value: `$${fmt(viewingLoan.originalAmount)}`, highlight: true },
+            {
+              label: 'Cuenta Vinculada (Banco o Efectivo)',
+              value: viewingLoan.accountName
+                ? `${viewingLoan.accountName}${viewingLoan.depositToAccount ? ' (Sumado a saldo)' : ''}`
+                : '—',
+            },
+            { label: 'Monto Inicial / Original', value: `$${fmt(viewingLoan.originalAmount)}` },
+            ...((viewingLoan.directCardCharges || 0) > 0
+              ? [{ label: 'Cargos Directos en Egresos', value: `+$${fmt(viewingLoan.directCardCharges || 0)}` }]
+              : []),
+            {
+              label: 'Deuda Total Acumulada',
+              value: `$${fmt(viewingLoan.totalDebt ?? viewingLoan.originalAmount)}`,
+              highlight: true,
+            },
             { label: 'Total Abonado', value: `$${fmt(viewingLoan.paidAmount)}` },
             { label: 'Saldo Pendiente', value: `$${fmt(viewingLoan.remainingAmount)}`, highlight: true },
+            ...((loanAnalyticsById[viewingLoan.id]?.projectShares || []).length > 0
+              ? [
+                  {
+                    label: '¿Hacia dónde se fue?',
+                    value: loanAnalyticsById[viewingLoan.id].projectShares
+                      .map(
+                        (s) =>
+                          `${s.projectName}: Usado $${fmt(s.spentAmount)} · Pendiente $${fmt(s.remainingOwed)}`
+                      )
+                      .join(' | '),
+                  },
+                ]
+              : []),
             { label: 'Solicitado Por', value: viewingLoan.requestedByName || '—' },
             {
               label: 'Origen',
@@ -1557,17 +1781,20 @@ export const CODPrestamosView: React.FC = () => {
           ]}
           notes={viewingLoan.notes}
           onEdit={
-            isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado')
+            !isReadOnlyUser &&
+            (isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado'))
               ? () => handleStartEdit(viewingLoan)
               : undefined
           }
           onToggleActive={
-            isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado')
+            !isReadOnlyUser &&
+            (isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado'))
               ? () => toggleLoanCreditActive(viewingLoan.id)
               : undefined
           }
           onDelete={
-            isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado')
+            !isReadOnlyUser &&
+            (isAdmin || (viewingLoan.status !== 'activo' && viewingLoan.status !== 'liquidado'))
               ? () => setDeletingLoan(viewingLoan)
               : undefined
           }
