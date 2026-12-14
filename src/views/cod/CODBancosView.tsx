@@ -13,7 +13,12 @@ import {
   INITIAL_ADVANCED_FILTER,
   matchesAdvancedFilter,
 } from '../../components/AdvancedFilterBar';
-import { exportTableToExcel, exportTableToPDF, RecordDetailField } from '../../lib/exportUtils';
+import {
+  exportTableToExcel,
+  exportTableToPDF,
+  getCompanyReportBranding,
+  RecordDetailField,
+} from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import { ReceiptPreviewModal } from '../../components/ReceiptAttachmentControl';
@@ -189,13 +194,14 @@ export const CODBancosView: React.FC = () => {
     [destUnitAccounts, trToAccountId]
   );
 
-  const selectedFilterCompanyName = useMemo(
+  const selectedFilterCompanyObj = useMemo(
     () =>
       selectedCompanyFilter === 'ALL'
         ? null
-        : companies.find((c) => c.id === selectedCompanyFilter)?.name || null,
+        : companies.find((c) => c.id === selectedCompanyFilter) || null,
     [selectedCompanyFilter, companies]
   );
+  const selectedFilterCompanyName = selectedFilterCompanyObj?.name || null;
 
   // Filtered Inter-Unit Balances & Loans (respects top Unidad de Negocio filter)
   const visibleInterUnitPairs = useMemo(() => {
@@ -660,6 +666,7 @@ export const CODBancosView: React.FC = () => {
   ]);
 
   const buildAccountsExport = () => ({
+    ...getCompanyReportBranding(selectedFilterCompanyObj),
     filename: 'CDO_Control_Bancario',
     sheetName: 'Cuentas Bancos y Efectivo',
     title: selectedFilterCompanyName
@@ -712,6 +719,7 @@ export const CODBancosView: React.FC = () => {
   });
 
   const buildLedgerExport = () => ({
+    ...getCompanyReportBranding(selectedFilterCompanyObj),
     filename: 'CDO_Movimientos_Bancarios',
     sheetName: 'Movimientos Cuentas',
     title: selectedFilterCompanyName
@@ -1020,7 +1028,7 @@ export const CODBancosView: React.FC = () => {
 
           {transferMode === 'prestamo_interunidad' && activeCompanies.length < 2 && (
             <div className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl">
-              Necesitas al menos <strong>2 Empresas activas</strong> (ej. Zapino y Exar) en Catálogos para registrar un préstamo o cruce entre empresas.
+              Necesitas al menos <strong>2 Empresas activas</strong> (ej. Empresa A y Empresa B) en Catálogos para registrar un préstamo o cruce entre empresas.
             </div>
           )}
 
@@ -1181,7 +1189,7 @@ export const CODBancosView: React.FC = () => {
                 onChange={(e) => setTrConcept(e.target.value)}
                 placeholder={
                   transferMode === 'prestamo_interunidad'
-                    ? 'Ej. Préstamo de Zapino a Exar para liquidez de obra'
+                    ? 'Ej. Préstamo de Empresa A a Empresa B para liquidez de obra'
                     : 'Ej. Fondeo Caja Chica / Traspaso interbancario'
                 }
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white"
@@ -1277,7 +1285,7 @@ export const CODBancosView: React.FC = () => {
                 required
                 value={newAccName}
                 onChange={(e) => setNewAccName(e.target.value)}
-                placeholder="Ej. Efectivo Zapino / BBVA Exar"
+                placeholder="Ej. Efectivo Empresa A / BBVA Empresa B"
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
               />
             </div>
@@ -2056,7 +2064,7 @@ export const CODBancosView: React.FC = () => {
             {visibleInterUnitLoans.length === 0 && (
               <div className="px-5 py-6 text-center text-xs text-slate-400">
                 {interUnitLoans.length === 0
-                  ? 'Aún no hay préstamos entre Empresas registrados. Usa "+ Registrar Préstamo / Cruce" para mover fondos entre empresas (ej. Zapino → Exar).'
+                  ? 'Aún no hay préstamos entre Empresas registrados. Usa "+ Registrar Préstamo / Cruce" para mover fondos entre empresas (ej. Empresa A → Empresa B).'
                   : 'No hay préstamos entre empresas pendientes con los filtros actuales.'}
               </div>
             )}

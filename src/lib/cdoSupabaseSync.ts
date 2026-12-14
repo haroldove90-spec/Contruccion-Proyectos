@@ -70,8 +70,24 @@ function isMissingIsActiveError(error: { message?: string; code?: string } | nul
 }
 
 const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
-  cdo_users: ['allowed_modules', 'allowed_company_ids', 'access_level'],
-  cdo_projects: ['contract_value', 'estimated_cost_budget', 'category_budgets'],
+  cdo_users: [
+    'profile_label',
+    'allowed_modules',
+    'allowed_company_ids',
+    'allowed_project_ids',
+    'only_expenses_view',
+    'access_level',
+  ],
+  cdo_companies: ['logo_url'],
+  cdo_projects: [
+    'contract_value',
+    'estimated_cost_budget',
+    'category_budgets',
+    'forecast_fee_amount',
+    'forecast_fee_pct',
+    'fee_withdrawn_amount',
+  ],
+  cdo_concepts: ['company_id'],
   cdo_contractors: ['entity_type'],
   cdo_incomes: ['tracking_folio', 'invoice_folio', 'receipt_url', 'receipt_name'],
   cdo_expenses: [
@@ -216,8 +232,11 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               email: r.email || '',
               phone: r.phone || '',
               position: r.position || '',
+              profileLabel: r.profile_label || undefined,
               allowedModules: Array.isArray(r.allowed_modules) ? r.allowed_modules : undefined,
               allowedCompanyIds: Array.isArray(r.allowed_company_ids) ? r.allowed_company_ids : undefined,
+              allowedProjectIds: Array.isArray(r.allowed_project_ids) ? r.allowed_project_ids : undefined,
+              onlyExpensesView: Boolean(r.only_expenses_view),
               accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
               isActive: r.is_active !== false,
             })),
@@ -235,6 +254,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         name: r.name,
         shortName: r.short_name,
         rfc: r.rfc || undefined,
+        logoUrl: r.logo_url || undefined,
         isActive: r.is_active !== false,
       })),
       clients: (cliRes.data || []).map((r) => ({
@@ -355,6 +375,9 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         contractValue: Number(r.contract_value) || 0,
         estimatedCostBudget: Number(r.estimated_cost_budget) || 0,
         categoryBudgets: parseCategoryBudgets(r.category_budgets),
+        forecastFeeAmount: Number(r.forecast_fee_amount) || 0,
+        forecastFeePct: Number(r.forecast_fee_pct) || 0,
+        feeWithdrawnAmount: Number(r.fee_withdrawn_amount) || 0,
         isActive: r.is_active !== false,
       })),
       accounts: (accRes.data || []).map((r) => ({
@@ -370,6 +393,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
         id: r.id,
         name: r.name,
         kind: r.kind as 'ingreso' | 'egreso',
+        companyId: r.company_id || undefined,
         isActive: r.is_active !== false,
       })),
       incomes: (incRes.data || []).map((r) => ({
@@ -510,6 +534,7 @@ export async function dbUpsertCompany(c: CODCompany) {
       name: c.name,
       short_name: c.shortName,
       rfc: c.rfc || null,
+      logo_url: c.logoUrl || null,
       is_active: c.isActive !== false,
     },
     'Guardar Empresa'
@@ -552,6 +577,9 @@ export async function dbUpsertProject(p: CODCostCenter) {
       contract_value: p.contractValue ?? 0,
       estimated_cost_budget: p.estimatedCostBudget ?? 0,
       category_budgets: p.categoryBudgets || {},
+      forecast_fee_amount: p.forecastFeeAmount ?? 0,
+      forecast_fee_pct: p.forecastFeePct ?? 0,
+      fee_withdrawn_amount: p.feeWithdrawnAmount ?? 0,
       is_active: p.isActive !== false,
     },
     'Guardar Proyecto'
@@ -591,6 +619,7 @@ export async function dbUpsertConcept(c: CODConceptItem) {
       id: c.id,
       name: c.name,
       kind: c.kind,
+      company_id: c.companyId || null,
       is_active: c.isActive !== false,
     },
     'Guardar Concepto'
@@ -909,9 +938,13 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     email: u.email || null,
     phone: u.phone || null,
     position: u.position || null,
+    profile_label: u.profileLabel || null,
     allowed_modules: u.allowedModules && u.allowedModules.length > 0 ? u.allowedModules : null,
     allowed_company_ids:
       u.allowedCompanyIds && u.allowedCompanyIds.length > 0 ? u.allowedCompanyIds : null,
+    allowed_project_ids:
+      u.allowedProjectIds && u.allowedProjectIds.length > 0 ? u.allowedProjectIds : null,
+    only_expenses_view: Boolean(u.onlyExpensesView),
     access_level: u.accessLevel || 'captura',
     is_active: u.isActive !== false,
   };
@@ -962,10 +995,16 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     email: row.email || '',
     phone: row.phone || '',
     position: row.position || '',
+    profileLabel: row.profile_label || u.profileLabel,
     allowedModules: Array.isArray(row.allowed_modules) ? row.allowed_modules : u.allowedModules,
     allowedCompanyIds: Array.isArray(row.allowed_company_ids)
       ? row.allowed_company_ids
       : u.allowedCompanyIds,
+    allowedProjectIds: Array.isArray(row.allowed_project_ids)
+      ? row.allowed_project_ids
+      : u.allowedProjectIds,
+    onlyExpensesView:
+      row.only_expenses_view !== undefined ? Boolean(row.only_expenses_view) : Boolean(u.onlyExpensesView),
     accessLevel: row.access_level === 'consulta' ? 'consulta' : u.accessLevel || 'captura',
     isActive: row.is_active !== false,
   };
@@ -1043,8 +1082,11 @@ export async function fetchCDOUsersFromSupabase(): Promise<CDOUser[] | null> {
       email: r.email || '',
       phone: r.phone || '',
       position: r.position || '',
+      profileLabel: r.profile_label || undefined,
       allowedModules: Array.isArray(r.allowed_modules) ? r.allowed_modules : undefined,
       allowedCompanyIds: Array.isArray(r.allowed_company_ids) ? r.allowed_company_ids : undefined,
+      allowedProjectIds: Array.isArray(r.allowed_project_ids) ? r.allowed_project_ids : undefined,
+      onlyExpensesView: Boolean(r.only_expenses_view),
       accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
       isActive: r.is_active !== false,
     }));

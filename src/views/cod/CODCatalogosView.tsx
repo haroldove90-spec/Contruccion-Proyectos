@@ -16,6 +16,7 @@ import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
   exportTableToExcel,
   exportTableToPDF,
+  getCompanyReportBranding,
   RecordDetailField,
 } from '../../lib/exportUtils';
 import {
@@ -45,10 +46,53 @@ import {
   ChevronRight,
   ShieldAlert,
   Lock,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
   n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+async function compressLogoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagen inválido.'));
+      img.onload = () => {
+        const maxDim = 240;
+        let w = img.width || maxDim;
+        let h = img.height || maxDim;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.max(1, Math.round(w * ratio));
+          h = Math.max(1, Math.round(h * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('No se pudo procesar la imagen.'));
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        let dataUrl = canvas.toDataURL('image/png');
+        if (dataUrl.length > 90000) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 type CatalogTab = 'clientes' | 'contratistas' | 'proyectos' | 'bancos' | 'empresas' | 'conceptos';
 
@@ -248,23 +292,30 @@ export const CODCatalogosView: React.FC = () => {
   // Company form state
   const [compName, setCompName] = useState('');
   const [compRfc, setCompRfc] = useState('');
+  const [compLogoUrl, setCompLogoUrl] = useState('');
   const [editingCompId, setEditingCompId] = useState<string | null>(null);
-  const [editCompData, setEditCompData] = useState({ name: '', rfc: '' });
+  const [editCompData, setEditCompData] = useState({ name: '', rfc: '', logoUrl: '' });
 
   // Concept form state
   const [conceptName, setConceptName] = useState('');
   const [conceptKind, setConceptKind] = useState<'ingreso' | 'egreso'>('ingreso');
+  const [conceptCompanyId, setConceptCompanyId] = useState(
+    selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : ''
+  );
+  const [conceptScopeFilter, setConceptScopeFilter] = useState<string>('ALL');
   const [editingConceptId, setEditingConceptId] = useState<string | null>(null);
   const [editConceptData, setEditConceptData] = useState<{
     name: string;
     kind: 'ingreso' | 'egreso';
-  }>({ name: '', kind: 'ingreso' });
+    companyId: string;
+  }>({ name: '', kind: 'ingreso', companyId: '' });
 
   // Sync defaults and lock active Empresa when selectedCompanyFilter is active
   useEffect(() => {
     if (selectedCompanyFilter !== 'ALL') {
       setProjCompanyId(selectedCompanyFilter);
       setAccCompanyId(selectedCompanyFilter);
+      setConceptCompanyId(selectedCompanyFilter);
       return;
     }
     if (projCompanyId && !activeCompanies.some((c) => c.id === projCompanyId)) {
@@ -338,8 +389,17 @@ export const CODCatalogosView: React.FC = () => {
     [visibleCompanies, activeFilter]
   );
   const filteredConcepts = useMemo(
-    () => concepts.filter((c) => matchesStatus(c.isActive)),
-    [concepts, activeFilter]
+    () =>
+      concepts.filter((c) => {
+        if (!matchesStatus(c.isActive)) return false;
+        if (selectedCompanyFilter !== 'ALL' && c.companyId && c.companyId !== selectedCompanyFilter) {
+          return false;
+        }
+        if (conceptScopeFilter === 'UNIVERSAL') return !c.companyId;
+        if (conceptScopeFilter !== 'ALL') return c.companyId === conceptScopeFilter;
+        return true;
+      }),
+    [concepts, activeFilter, selectedCompanyFilter, conceptScopeFilter]
   );
 
   // Global Multi-Obra summary per contractor (Feature C + Real vs Theoretical Retentions v3.2)
@@ -497,6 +557,7 @@ export const CODCatalogosView: React.FC = () => {
     if (!statementContractor || !statementStats) return;
     const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
     fn({
+      ...getCompanyReportBranding(activeCompanyObj),
       filename: `CDO_EstadoCuenta_Contratista_${statementContractor.name.replace(/\s+/g, '_')}`,
       sheetName: 'Estado Contratista',
       title: `Estado de Cuenta Global · ${statementContractor.name}`,
@@ -621,18 +682,39 @@ export const CODCatalogosView: React.FC = () => {
     setAccInitial('0');
   };
 
+  const handleLogoFileSelected = async (
+    file: File | undefined,
+    onDone: (dataUrl: string) => void
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setBanner({ type: 'error', text: 'Selecciona un archivo de imagen válido (PNG, JPG o WEBP).' });
+      return;
+    }
+    try {
+      const dataUrl = await compressLogoFile(file);
+      onDone(dataUrl);
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo cargar el logotipo.',
+      });
+    }
+  };
+
   const handleAddCompany = (e: React.FormEvent) => {
     e.preventDefault();
     if (isReadOnlyUser || !compName.trim()) return;
-    addCompany(compName, compName, compRfc);
+    addCompany(compName, compName, compRfc, compLogoUrl || undefined);
     setCompName('');
     setCompRfc('');
+    setCompLogoUrl('');
   };
 
   const handleAddConcept = (e: React.FormEvent) => {
     e.preventDefault();
     if (isReadOnlyUser || !conceptName.trim()) return;
-    addConcept(conceptName, conceptKind);
+    addConcept(conceptName, conceptKind, conceptCompanyId || undefined);
     setConceptName('');
   };
 
@@ -975,12 +1057,16 @@ export const CODCatalogosView: React.FC = () => {
         { label: 'Empresa', value: co.name, highlight: true },
         { label: 'Nombre Corto', value: co.shortName || co.name },
         { label: 'RFC', value: co.rfc || '—' },
+        {
+          label: 'Logotipo en Reportes PDF',
+          value: co.logoUrl ? 'Configurado (se muestra en PDFs de esta Empresa)' : 'Sin logotipo',
+        },
         { label: 'Estado', value: co.isActive !== false ? 'Activa' : 'Inactiva' },
       ],
       onEdit: () => {
         if (isReadOnlyUser) return;
         setEditingCompId(co.id);
-        setEditCompData({ name: co.name, rfc: co.rfc || '' });
+        setEditCompData({ name: co.name, rfc: co.rfc || '', logoUrl: co.logoUrl || '' });
       },
       onToggleActive: () => {
         if (!isReadOnlyUser) toggleCompanyActive(co.id);
@@ -990,6 +1076,9 @@ export const CODCatalogosView: React.FC = () => {
   };
 
   const openConceptDetail = (c: CODConceptItem) => {
+    const scopeName = c.companyId
+      ? companies.find((co) => co.id === c.companyId)?.name || 'Empresa específica'
+      : 'Universal (Todas las Empresas)';
     setDetailModal({
       title: 'Ficha de Concepto',
       subtitle: c.name,
@@ -999,12 +1088,13 @@ export const CODCatalogosView: React.FC = () => {
       fields: [
         { label: 'Nombre del Concepto', value: c.name, highlight: true },
         { label: 'Tipo', value: c.kind === 'ingreso' ? 'Concepto de Ingreso' : 'Concepto de Egreso' },
+        { label: 'Alcance / Empresa', value: scopeName },
         { label: 'Estado', value: c.isActive !== false ? 'Activo' : 'Inactivo' },
       ],
       onEdit: () => {
         if (isReadOnlyUser) return;
         setEditingConceptId(c.id);
-        setEditConceptData({ name: c.name, kind: c.kind });
+        setEditConceptData({ name: c.name, kind: c.kind, companyId: c.companyId || '' });
       },
       onToggleActive: () => {
         if (!isReadOnlyUser) toggleConceptActive(c.id);
@@ -1023,8 +1113,10 @@ export const CODCatalogosView: React.FC = () => {
   // Export active tab
   const handleExportCurrentTab = (format: 'excel' | 'pdf') => {
     const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+    const brand = getCompanyReportBranding(activeCompanyObj);
     if (activeTab === 'clientes') {
       fn({
+        ...brand,
         filename: 'CDO_Catalogo_Clientes',
         sheetName: 'Clientes',
         title: 'Catálogo de Clientes',
@@ -1044,6 +1136,7 @@ export const CODCatalogosView: React.FC = () => {
       });
     } else if (activeTab === 'contratistas') {
       fn({
+        ...brand,
         filename: 'CDO_Catalogo_Contratistas_Proveedores',
         sheetName: 'Contratistas y Proveedores',
         title: 'Catálogo de Contratistas y Proveedores',
@@ -1067,6 +1160,7 @@ export const CODCatalogosView: React.FC = () => {
       });
     } else if (activeTab === 'proyectos') {
       fn({
+        ...brand,
         filename: 'CDO_Catalogo_Proyectos',
         sheetName: 'Proyectos',
         title: activeCompanyObj
@@ -1091,6 +1185,7 @@ export const CODCatalogosView: React.FC = () => {
     } else if (activeTab === 'bancos') {
       const activeAccs = filteredAccounts.filter((a) => a.isActive !== false);
       fn({
+        ...brand,
         filename: 'CDO_Catalogo_Cuentas',
         sheetName: 'Cuentas Bancos y Efectivo',
         title: activeCompanyObj
@@ -1124,6 +1219,7 @@ export const CODCatalogosView: React.FC = () => {
       });
     } else if (activeTab === 'empresas') {
       fn({
+        ...brand,
         filename: 'CDO_Catalogo_Empresas',
         sheetName: 'Empresas',
         title: 'Catálogo de Empresas',
@@ -1131,28 +1227,35 @@ export const CODCatalogosView: React.FC = () => {
         columns: [
           { header: 'Empresa', key: 'name', width: 32 },
           { header: 'RFC', key: 'rfc', width: 18 },
+          { header: 'Logotipo', key: 'logo', width: 14 },
           { header: 'Estado', key: 'status', width: 12 },
         ],
         rows: filteredCompanies.map((co) => ({
           name: co.name,
           rfc: co.rfc || '—',
+          logo: co.logoUrl ? 'Configurado' : 'Sin logo',
           status: co.isActive !== false ? 'Activa' : 'Inactiva',
         })),
       });
     } else {
       fn({
+        ...brand,
         filename: 'CDO_Catalogo_Conceptos',
         sheetName: 'Conceptos',
         title: 'Catálogo de Conceptos (Ingresos y Egresos)',
         subtitle: `${filteredConcepts.length} concepto(s)`,
         columns: [
-          { header: 'Concepto', key: 'name', width: 34 },
-          { header: 'Tipo', key: 'kind', width: 14 },
+          { header: 'Concepto', key: 'name', width: 32 },
+          { header: 'Tipo', key: 'kind', width: 12 },
+          { header: 'Empresa / Alcance', key: 'scope', width: 22 },
           { header: 'Estado', key: 'status', width: 12 },
         ],
         rows: filteredConcepts.map((c) => ({
           name: c.name,
           kind: c.kind === 'ingreso' ? 'Ingreso' : 'Egreso',
+          scope: c.companyId
+            ? companies.find((co) => co.id === c.companyId)?.name || 'Empresa específica'
+            : 'Universal (Todas)',
           status: c.isActive !== false ? 'Activo' : 'Inactivo',
         })),
       });
@@ -2544,23 +2647,23 @@ export const CODCatalogosView: React.FC = () => {
           {!isReadOnlyUser && (
             <form
               onSubmit={handleAddCompany}
-              className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+              className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3"
             >
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nombre de la Empresa *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={compName}
-                  onChange={(e) => setCompName(e.target.value)}
-                  placeholder="Ej. Exar (Construcción) / Zapino (Muebles)"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
-                />
-              </div>
-              <div className="flex gap-2">
-                <div className="flex-1">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-5">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nombre de la Empresa *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={compName}
+                    onChange={(e) => setCompName(e.target.value)}
+                    placeholder="Ej. Constructora A / Comercializadora B"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  />
+                </div>
+                <div className="md:col-span-3">
                   <label className="block text-xs font-bold text-slate-700 mb-1">RFC (Opcional)</label>
                   <input
                     type="text"
@@ -2570,14 +2673,49 @@ export const CODCatalogosView: React.FC = () => {
                     className="w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
                   />
                 </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
-                >
-                  <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Agregar Empresa</span>
-                </button>
+                <div className="md:col-span-4 flex items-center gap-2">
+                  <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-300 rounded-xl text-xs font-bold text-slate-700 cursor-pointer h-[34px]">
+                    <Upload className="w-3.5 h-3.5 text-amber-600" />
+                    <span className="truncate">{compLogoUrl ? 'Cambiar Logo' : 'Subir Logo (PDF)'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleLogoFileSelected(e.target.files?.[0], (url) => setCompLogoUrl(url));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {compLogoUrl && (
+                    <div className="relative shrink-0">
+                      <img
+                        src={compLogoUrl}
+                        alt="Vista previa logo"
+                        className="w-9 h-9 rounded-lg object-contain border border-slate-200 bg-white p-0.5"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setCompLogoUrl('')}
+                        title="Quitar logo"
+                        className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px]"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Agregar</span>
+                  </button>
+                </div>
               </div>
+              <p className="text-[11px] text-slate-500">
+                El logotipo opcional de cada Empresa se imprime automáticamente en los encabezados de sus reportes PDF (Expedientes de Proyecto, Estados de Cuenta, Ingresos, Egresos y Resumen).
+              </p>
             </form>
           )}
 
@@ -2589,6 +2727,7 @@ export const CODCatalogosView: React.FC = () => {
                     <th className="py-3 px-4 text-left font-bold">
                       Empresa (Columna en Resumen)
                     </th>
+                    <th className="py-3 px-4 text-left font-bold">Logotipo (PDF)</th>
                     <th className="py-3 px-4 text-left font-bold">RFC</th>
                     <th className="py-3 px-4 text-center font-bold">Estado</th>
                     <th className="py-3 px-4 text-center font-bold w-36">Acciones</th>
@@ -2615,6 +2754,61 @@ export const CODCatalogosView: React.FC = () => {
                             />
                           ) : (
                             <span className={!isAct ? 'line-through' : ''}>{co.name}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {isEditing ? (
+                            <div className="flex items-center gap-2">
+                              {editCompData.logoUrl ? (
+                                <img
+                                  src={editCompData.logoUrl}
+                                  alt={co.name}
+                                  className="w-8 h-8 rounded-lg object-contain border border-slate-200 bg-white p-0.5"
+                                />
+                              ) : (
+                                <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400">
+                                  <ImageIcon className="w-4 h-4" />
+                                </span>
+                              )}
+                              <label className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer">
+                                Subir
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleLogoFileSelected(e.target.files?.[0], (url) =>
+                                      setEditCompData((prev) => ({ ...prev, logoUrl: url }))
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              {editCompData.logoUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditCompData((prev) => ({ ...prev, logoUrl: '' }))
+                                  }
+                                  className="px-2 py-1 text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-bold cursor-pointer"
+                                >
+                                  Quitar
+                                </button>
+                              )}
+                            </div>
+                          ) : co.logoUrl ? (
+                            <div className="flex items-center gap-2">
+                              <img
+                                src={co.logoUrl}
+                                alt={co.name}
+                                className="w-8 h-8 rounded-lg object-contain border border-slate-200 bg-white p-0.5"
+                              />
+                              <span className="text-[11px] font-semibold text-emerald-700">
+                                Activo en PDF
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Sin logo</span>
                           )}
                         </td>
                         <td className="py-3 px-4 font-mono text-slate-600">
@@ -2654,6 +2848,7 @@ export const CODCatalogosView: React.FC = () => {
                                         name: editCompData.name.trim(),
                                         shortName: editCompData.name.trim(),
                                         rfc: editCompData.rfc.trim() || undefined,
+                                        logoUrl: editCompData.logoUrl || undefined,
                                       });
                                     }
                                     setEditingCompId(null);
@@ -2688,9 +2883,13 @@ export const CODCatalogosView: React.FC = () => {
                                       type="button"
                                       onClick={() => {
                                         setEditingCompId(co.id);
-                                        setEditCompData({ name: co.name, rfc: co.rfc || '' });
+                                        setEditCompData({
+                                          name: co.name,
+                                          rfc: co.rfc || '',
+                                          logoUrl: co.logoUrl || '',
+                                        });
                                       }}
-                                      title="Editar"
+                                      title="Editar nombre, RFC o logotipo"
                                       className="p-1.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer"
                                     >
                                       <Edit3 className="w-3.5 h-3.5" />
@@ -2728,7 +2927,7 @@ export const CODCatalogosView: React.FC = () => {
                   })}
                   {filteredCompanies.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="py-8 text-center text-slate-400">
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
                         No hay Empresas registradas con este filtro. Agrega la primera arriba.
                       </td>
                     </tr>
@@ -2746,37 +2945,77 @@ export const CODCatalogosView: React.FC = () => {
           {!isReadOnlyUser && (
             <form
               onSubmit={handleAddConcept}
-              className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+              className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3"
             >
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Concepto *</label>
-                <select
-                  value={conceptKind}
-                  onChange={(e) => setConceptKind(e.target.value as 'ingreso' | 'egreso')}
-                  className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
-                >
-                  <option value="ingreso">Concepto de Ingreso</option>
-                  <option value="egreso">Concepto de Egreso</option>
-                </select>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Concepto *</label>
+                  <select
+                    value={conceptKind}
+                    onChange={(e) => setConceptKind(e.target.value as 'ingreso' | 'egreso')}
+                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                  >
+                    <option value="ingreso">Concepto de Ingreso</option>
+                    <option value="egreso">Concepto de Egreso</option>
+                  </select>
+                </div>
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Concepto *</label>
+                  <input
+                    type="text"
+                    required
+                    value={conceptName}
+                    onChange={(e) => setConceptName(e.target.value)}
+                    placeholder="Ej. Pago de Permisos / Anticipo Proyecto"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Empresa / Alcance</label>
+                  <select
+                    value={conceptCompanyId}
+                    onChange={(e) => setConceptCompanyId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                  >
+                    <option value="">Universal (Todas las Empresas)</option>
+                    {activeCompanies.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        Solo {co.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <button
+                    type="submit"
+                    className="w-full px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 h-[34px]"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Agregar</span>
+                  </button>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nombre del Concepto *</label>
-                <input
-                  type="text"
-                  required
-                  value={conceptName}
-                  onChange={(e) => setConceptName(e.target.value)}
-                  placeholder="Ej. Pago de Permisos / Anticipo Proyecto"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                <p className="text-[11px] text-slate-500">
+                  Puedes dejar un concepto como <strong>Universal</strong> o asignarlo solo a una <strong>Empresa</strong>. También puedes editarlo, desactivarlo o eliminarlo aquí o directo desde los formularios de Ingresos/Egresos.
+                </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-500">Filtrar alcance:</span>
+                  <select
+                    value={conceptScopeFilter}
+                    onChange={(e) => setConceptScopeFilter(e.target.value)}
+                    className="px-2.5 py-1 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg cursor-pointer"
+                  >
+                    <option value="ALL">Todos</option>
+                    <option value="UNIVERSAL">Solo Universales</option>
+                    {activeCompanies.map((co) => (
+                      <option key={co.id} value={co.id}>
+                        Solo {co.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 h-[34px]"
-              >
-                <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
-                <span>Agregar Concepto</span>
-              </button>
             </form>
           )}
 
@@ -2795,6 +3034,9 @@ export const CODCatalogosView: React.FC = () => {
                     {list.map((c) => {
                       const isEditing = editingConceptId === c.id;
                       const isAct = c.isActive !== false;
+                      const compScopeName = c.companyId
+                        ? companies.find((co) => co.id === c.companyId)?.name
+                        : null;
                       return (
                         <div
                           key={c.id}
@@ -2803,14 +3045,14 @@ export const CODCatalogosView: React.FC = () => {
                           }`}
                         >
                           {isEditing ? (
-                            <div className="flex-1 flex items-center gap-2">
+                            <div className="flex-1 flex flex-wrap items-center gap-1.5">
                               <input
                                 type="text"
                                 value={editConceptData.name}
                                 onChange={(e) =>
                                   setEditConceptData({ ...editConceptData, name: e.target.value })
                                 }
-                                className="flex-1 px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                                className="flex-1 min-w-[120px] px-2 py-1 border border-amber-400 rounded-lg text-xs"
                               />
                               <select
                                 value={editConceptData.kind}
@@ -2825,6 +3067,23 @@ export const CODCatalogosView: React.FC = () => {
                                 <option value="ingreso">Ingreso</option>
                                 <option value="egreso">Egreso</option>
                               </select>
+                              <select
+                                value={editConceptData.companyId}
+                                onChange={(e) =>
+                                  setEditConceptData({
+                                    ...editConceptData,
+                                    companyId: e.target.value,
+                                  })
+                                }
+                                className="px-2 py-1 border border-amber-400 rounded-lg text-xs"
+                              >
+                                <option value="">Universal</option>
+                                {activeCompanies.map((co) => (
+                                  <option key={co.id} value={co.id}>
+                                    {co.name}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                           ) : (
                             <div className="flex items-center gap-2 min-w-0">
@@ -2834,6 +3093,15 @@ export const CODCatalogosView: React.FC = () => {
                                 }`}
                               >
                                 {c.name}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                  compScopeName
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {compScopeName || 'Universal'}
                               </span>
                               {!isAct && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700 shrink-0">
@@ -2853,6 +3121,7 @@ export const CODCatalogosView: React.FC = () => {
                                       updateConcept(c.id, {
                                         name: editConceptData.name.trim(),
                                         kind: editConceptData.kind,
+                                        companyId: editConceptData.companyId || undefined,
                                       });
                                     }
                                     setEditingConceptId(null);
@@ -2887,7 +3156,11 @@ export const CODCatalogosView: React.FC = () => {
                                       type="button"
                                       onClick={() => {
                                         setEditingConceptId(c.id);
-                                        setEditConceptData({ name: c.name, kind: c.kind });
+                                        setEditConceptData({
+                                          name: c.name,
+                                          kind: c.kind,
+                                          companyId: c.companyId || '',
+                                        });
                                       }}
                                       title="Editar concepto"
                                       className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"

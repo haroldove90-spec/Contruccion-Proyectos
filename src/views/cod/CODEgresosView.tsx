@@ -15,7 +15,11 @@ import {
   INITIAL_ADVANCED_FILTER,
   matchesAdvancedFilter,
 } from '../../components/AdvancedFilterBar';
-import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
+import {
+  exportTableToExcel,
+  exportTableToPDF,
+  getCompanyReportBranding,
+} from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
@@ -110,6 +114,9 @@ export const CODEgresosView: React.FC = () => {
     clients,
     contractors,
     costCenters,
+    visibleCostCenters,
+    canAccessProject,
+    hasRestrictedProjects,
     projectContracts,
     projectAdjustments,
     accounts,
@@ -118,6 +125,7 @@ export const CODEgresosView: React.FC = () => {
     loansCredits,
     selectedCompanyFilter,
     pendingAction,
+    setPendingAction,
     clearPendingAction,
     returnToProjectId,
     setReturnToProjectId,
@@ -134,15 +142,13 @@ export const CODEgresosView: React.FC = () => {
     addCostCenter,
     addAccount,
     addConcept,
+    deleteConcept,
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
   const companies = visibleCompanies;
 
-  const expenseConcepts = useMemo(
-    () => concepts.filter((c) => c.kind === 'egreso' && c.isActive !== false),
-    [concepts]
-  );
+  const [quickConceptScope, setQuickConceptScope] = useState<'company' | 'universal'>('company');
 
   const activeLoansForPayment = useMemo(
     () => loansCredits.filter((l) => l.isActive !== false && l.status === 'activo' && l.remainingAmount > 0),
@@ -294,15 +300,26 @@ export const CODEgresosView: React.FC = () => {
     () => contractors.filter((c) => c.isActive !== false || c.id === contractorId),
     [contractors, contractorId]
   );
+  const expenseConcepts = useMemo(
+    () =>
+      concepts.filter(
+        (c) =>
+          c.kind === 'egreso' &&
+          c.isActive !== false &&
+          (!c.companyId || !companyId || c.companyId === companyId)
+      ),
+    [concepts, companyId]
+  );
+
   const selectableProjects = useMemo(
     () =>
-      costCenters.filter((p) => {
+      visibleCostCenters.filter((p) => {
         if (p.id === projectId) return true;
         if (p.isActive === false) return false;
         if (isCompanyLocked && p.companyId && p.companyId !== selectedCompanyFilter) return false;
         return true;
       }),
-    [costCenters, projectId, isCompanyLocked, selectedCompanyFilter]
+    [visibleCostCenters, projectId, isCompanyLocked, selectedCompanyFilter]
   );
 
   const editingExpense = useMemo(
@@ -353,10 +370,13 @@ export const CODEgresosView: React.FC = () => {
   }, [accountId, accounts, companyId, editingId, paymentSourceMode, expenseKind]);
 
   useEffect(() => {
-    if (projectId && !costCenters.some((p) => p.id === projectId)) {
+    if (projectId && !visibleCostCenters.some((p) => p.id === projectId)) {
       setProjectId('');
     }
-  }, [projectId, costCenters]);
+    if (hasRestrictedProjects && !projectId && selectableProjects.length > 0) {
+      setProjectId(selectableProjects[0].id);
+    }
+  }, [projectId, visibleCostCenters, hasRestrictedProjects, selectableProjects]);
 
   useEffect(() => {
     if (clientId && !clients.some((c) => c.id === clientId)) {
@@ -709,7 +729,9 @@ export const CODEgresosView: React.FC = () => {
       });
       setAccountId(created.id);
     } else if (quickAdd === 'concept') {
-      const created = addConcept(quickText, 'egreso');
+      const targetCompanyId =
+        quickConceptScope === 'company' ? resolvedCompanyId || undefined : undefined;
+      const created = addConcept(quickText, 'egreso', targetCompanyId);
       setConcept((prev) => (prev ? prev : created.name));
     }
     setQuickText('');
@@ -828,6 +850,13 @@ export const CODEgresosView: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!concept.trim() || !companyId || grossSubtotal <= 0) return;
+    if (hasRestrictedProjects && (!projectId || !canAccessProject(projectId))) {
+      setFeedback({
+        kind: 'pending',
+        text: 'Tu perfil tiene proyectos asignados: debes seleccionar una de tus obras autorizadas.',
+      });
+      return;
+    }
     if (isUsingDirectCard) {
       if (!fundedByLoanId) {
         setFeedback({
@@ -938,6 +967,9 @@ export const CODEgresosView: React.FC = () => {
   const filteredExpenses = useMemo(() => {
     return expenses.filter((item) => {
       if (!allowedCompanyIdSet.has(item.companyId)) return false;
+      if (hasRestrictedProjects && (!item.projectId || !canAccessProject(item.projectId))) {
+        return false;
+      }
       if (selectedCompanyFilter !== 'ALL' && item.companyId !== selectedCompanyFilter) {
         return false;
       }
@@ -995,6 +1027,9 @@ export const CODEgresosView: React.FC = () => {
     });
   }, [
     expenses,
+    allowedCompanyIdSet,
+    hasRestrictedProjects,
+    canAccessProject,
     selectedCompanyFilter,
     statusFilter,
     kindFilter,
@@ -1035,12 +1070,21 @@ export const CODEgresosView: React.FC = () => {
     [expenses]
   );
 
+  const activeCompanyObj = useMemo(
+    () =>
+      selectedCompanyFilter !== 'ALL'
+        ? companies.find((c) => c.id === selectedCompanyFilter) || null
+        : null,
+    [selectedCompanyFilter, companies]
+  );
+
   const activeCompanyScopeLabel =
     selectedCompanyFilter === 'ALL'
       ? 'Consolidado Grupo'
-      : companies.find((c) => c.id === selectedCompanyFilter)?.name || 'Empresa';
+      : activeCompanyObj?.name || 'Empresa';
 
   const buildExportConfig = () => ({
+    ...getCompanyReportBranding(activeCompanyObj),
     filename: 'CDO_Egresos',
     sheetName: 'Egresos',
     title: `Registro Centralizado de Egresos · ${activeCompanyScopeLabel}`,
@@ -1279,18 +1323,33 @@ export const CODEgresosView: React.FC = () => {
           </div>
         </div>
 
-        {/* Concept Quick Suggestions */}
+        {/* Concept Quick Suggestions (v3.6: Empresa-scoped + inline delete + manage shortcut) */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-bold text-slate-500 mr-1">Conceptos rápidos:</span>
           {expenseConcepts.map((c) => (
-            <button
+            <span
               key={c.id}
-              type="button"
-              onClick={() => setConcept(c.name)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-rose-50 hover:text-rose-800 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+              className="inline-flex items-center rounded-lg bg-slate-100 border border-slate-200 overflow-hidden"
             >
-              {c.name}
-            </button>
+              <button
+                type="button"
+                onClick={() => setConcept(c.name)}
+                title={c.companyId ? 'Concepto exclusivo de esta Empresa' : 'Concepto Universal'}
+                className="px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-50 hover:text-rose-800 text-slate-700 transition-colors cursor-pointer"
+              >
+                {c.name}
+              </button>
+              {!isReadOnlyUser && (
+                <button
+                  type="button"
+                  onClick={() => deleteConcept(c.id)}
+                  title={`Quitar "${c.name}" de conceptos rápidos`}
+                  className="px-1.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border-l border-slate-200 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </span>
           ))}
           <button
             type="button"
@@ -1299,6 +1358,17 @@ export const CODEgresosView: React.FC = () => {
           >
             <Plus className="w-3 h-3" />
             <span>Concepto</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingAction({ type: 'open_catalog_tab', tab: 'conceptos' });
+              setActiveModule('cdo_catalogos');
+            }}
+            className="px-2 py-1 rounded-lg text-[10px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+            title="Administrar o editar todos los conceptos en Catálogos"
+          >
+            Gestionar
           </button>
         </div>
 
@@ -1325,6 +1395,23 @@ export const CODEgresosView: React.FC = () => {
                 className="w-full px-3 py-1.5 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden"
               />
             </div>
+            {quickAdd === 'concept' && (
+              <div className="w-full sm:w-52">
+                <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                  Alcance del Concepto:
+                </label>
+                <select
+                  value={quickConceptScope}
+                  onChange={(e) => setQuickConceptScope(e.target.value as 'company' | 'universal')}
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-amber-300 rounded-lg cursor-pointer"
+                >
+                  <option value="company">
+                    Solo {companies.find((c) => c.id === companyId)?.shortName || companies.find((c) => c.id === companyId)?.name || 'esta Empresa'}
+                  </option>
+                  <option value="universal">Universal (Todas las Empresas)</option>
+                </select>
+              </div>
+            )}
             {quickAdd === 'account' && (
               <div className="w-full sm:w-40">
                 <label className="block text-[11px] font-bold text-amber-900 mb-1">
@@ -1501,22 +1588,30 @@ export const CODEgresosView: React.FC = () => {
             <div className="flex items-center justify-between mb-1">
               <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
                 <HardHat className="w-3.5 h-3.5 text-amber-600" />
-                <span>1. Obra / Proyecto (Opcional)</span>
+                <span>{hasRestrictedProjects ? '1. Obra / Proyecto Asignado *' : '1. Obra / Proyecto (Opcional)'}</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setQuickAdd(quickAdd === 'project' ? null : 'project')}
-                className="text-[10px] font-bold text-amber-700 hover:underline cursor-pointer"
-              >
-                + Nuevo
-              </button>
+              {!hasRestrictedProjects && (
+                <button
+                  type="button"
+                  onClick={() => setQuickAdd(quickAdd === 'project' ? null : 'project')}
+                  className="text-[10px] font-bold text-amber-700 hover:underline cursor-pointer"
+                >
+                  + Nuevo
+                </button>
+              )}
             </div>
             <select
+              required={hasRestrictedProjects}
               value={projectId}
               onChange={(e) => handleProjectChange(e.target.value)}
               className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
             >
-              <option value="">-- Sin obra / Operación General --</option>
+              {!hasRestrictedProjects && (
+                <option value="">-- Sin obra / Operación General (Oficina) --</option>
+              )}
+              {hasRestrictedProjects && selectableProjects.length === 0 && (
+                <option value="">-- Sin proyectos asignados --</option>
+              )}
               {selectableProjects.map((obra) => (
                 <option key={obra.id} value={obra.id}>
                   {obra.name}
@@ -2262,10 +2357,10 @@ export const CODEgresosView: React.FC = () => {
         <AdvancedFilterBar
           filter={filter}
           onChange={setFilter}
-          projects={costCenters}
+          projects={visibleCostCenters}
           clients={clients}
-          includeUnassignedProject
-          unassignedProjectLabel="Sin obra / Operación General"
+          includeUnassignedProject={!hasRestrictedProjects}
+          unassignedProjectLabel="Sin obra / Operación General (Oficina)"
           placeholder="Buscar concepto, folio/factura, proveedor, Empresa, cuenta..."
           extraSlot={
             <div className="flex flex-wrap items-center gap-2">

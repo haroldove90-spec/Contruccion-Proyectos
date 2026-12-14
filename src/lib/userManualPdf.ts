@@ -459,7 +459,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
     { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.5 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.6 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -631,16 +631,16 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Componente / Rubro', 'Especificación Oficial Implementada']],
     body: [
-      ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil).'],
-      ['Estructura Organizacional', 'Soporte ilimitado para Empresas (ej. Exar, Zapino), Clientes, Proyectos/Obras, Contratistas y Proveedores, Cuentas (Bancos y Efectivo) y Conceptos.'],
-      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 15 tablas normalizadas y vistas analíticas de saldos (incluyendo préstamos depositados a cuenta).'],
+      ['Tipo de Plataforma', 'Aplicación Web Empresarial Progresiva (PWA) multiplataforma, 100% responsiva (PC, tablet y móvil). La instalación como acceso directo es opcional.'],
+      ['Estructura Organizacional', 'Soporte ilimitado para Empresas (ej. Empresa A, Empresa B) con logotipo propio por Empresa para reportes PDF, Clientes, Proyectos/Obras, Contratistas/Proveedores, Cuentas y Conceptos.'],
+      ['Motor de Persistencia', 'Base de datos PostgreSQL en la nube (Supabase) con 15 tablas normalizadas, respaldo continuo y vistas analíticas de saldos (incluyendo préstamos depositados a cuenta).'],
       ['Sincronización Multiusuario', 'Suscripción en vivo (Realtime), actualización automática al retomar pestaña, respaldo periódico cada 20 s y botón manual "Sincronizar".'],
-      ['Seguridad y Permisos Granulares', 'Cifrado SHA-256, sesión persistente (F5), control por usuario de módulos visibles, Empresas asignadas y nivel "Captura" vs "Solo Consulta".'],
-      ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, tarjetas y abonos solicitados por Administración.'],
-      ['Control de Obra y Presupuestos', 'Presupuesto por Rubro con sincronización 1-clic desde Contratistas/Proveedores, Adicionales (+), Deductivas (-) y Retención editable por pago.'],
+      ['Seguridad y Perfiles Personalizados', 'Cifrado SHA-256, sesión persistente (F5), perfiles personalizables (Supervisor Solo Egresos, Contabilidad, Socio), módulos visibles, Empresas y Proyectos asignados.'],
+      ['Flujo de Autorizaciones', 'Notificaciones automáticas en doble vía para egresos, préstamos, tarjetas y abonos solicitados por Administración o Supervisores antes de afectar cuentas.'],
+      ['Control de Obra, Honorarios e Importador Excel', 'Presupuesto por Rubro (Indirectos de Obra vs Oficina), Adicionales/Deductivas, Retención editable por pago, Honorarios Reconocibles proporcionales a lo erogado e Importación Masiva desde Excel.'],
       ['Préstamos, Tarjetas y Trazabilidad', 'Préstamos que depositan saldo en banco/efectivo, Tarjetas desde $0, gastos directos con tarjeta o ligados a préstamo y desglose exacto por Proyecto.'],
       ['Folios Bancarios y WhatsApp', 'Folio de Seguimiento Mensual (I/E+AAMM-NNN) con copiado en 1 clic para SPEI, Folio de Factura/Nota, WhatsApp OCR y comprobantes digitales.'],
-      ['Exportaciones y Reportes', 'Generación nativa de reportes en Microsoft Excel (.xlsx) y documentos ejecutivos PDF (.pdf), incluyendo Dossier por Proyecto y Estado de Cuenta Multi-Obra.'],
+      ['Exportaciones y Reportes con Logotipo', 'Exportación Excel (.xlsx) y PDF (.pdf) membretada con el logotipo de cada Empresa: Dossier completo, reportes específicos por pestaña y Estado de Cuenta individual por Contratista/Proveedor.'],
       ['Navegadores Compatibles', 'Google Chrome, Microsoft Edge, Apple Safari (iOS/macOS) y Mozilla Firefox en sus versiones actuales.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
@@ -702,8 +702,8 @@ export function buildUserManualPDFDocument(): jsPDF {
   );
 
   drawCallout(
-    'Cómo instalar la App en tu Celular o Computadora (PWA)',
-    'En computadora (Chrome/Edge) o Android, haz clic en el botón de instalación ubicado en la barra superior derecha del sistema para agregar el ícono de Proyectos Construcciones a tu escritorio o pantalla de inicio. En iPhone o iPad (Safari), pulsa el botón Compartir y selecciona "Agregar a pantalla de inicio".',
+    'Acceso Web Inmediato e Instalación Opcional como App (PWA)',
+    'No es obligatorio instalar nada: la plataforma funciona directo desde cualquier navegador (Chrome, Edge o Safari) en computadora o celular. Si deseas un acceso directo tipo app en tu escritorio o pantalla de inicio, abre el menú "Manuales / PDF" arriba a la derecha y selecciona "Instalar App".',
     sec2,
     'emerald'
   );
@@ -713,11 +713,11 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Elemento de la Barra Superior', 'Función Principal en la Operación Diaria']],
     body: [
-      ['Selector de Empresa', 'Filtra todos los módulos por una sola Empresa (ej. Exar o Zapino) o muestra "Consolidado Grupo". Cuando eliges una Empresa fija, los formularios se bloquean a esa Empresa para evitar errores.'],
+      ['Selector de Empresa', 'Filtra todos los módulos por una sola Empresa (ej. Constructora A o Comercializadora B) o muestra "Consolidado Grupo". Al elegir una Empresa fija, los formularios se bloquean a esa Empresa para evitar errores.'],
       ['Campana de Notificaciones', 'Indica con un contador rojo cuántas solicitudes pendientes o respuestas nuevas tienes por revisar.'],
-      ['Perfil y Etiqueta de Rol', 'Muestra tu nombre y rol activo (Admin o Administración); al hacer clic abre directamente "Mi Perfil".'],
+      ['Perfil y Etiqueta de Rol', 'Muestra tu nombre y perfil personalizado (ej. Director / Admin, Contabilidad o Supervisor de Obra); al hacer clic abre directamente "Mi Perfil".'],
       ['Botón "Sincronizar"', 'Consulta de inmediato los registros más recientes en la nube sin necesidad de recargar la página.'],
-      ['Botón "Manual PDF" / "PDF Cliente"', 'Descarga este Manual de Usuario y Especificaciones en PDF o abre la ficha ejecutiva imprimible.'],
+      ['Menú "Manuales / PDF"', 'Menú desplegable compacto con Manual PDF, Reporte de Actualización v3.6 PDF, Ficha Ejecutiva e Instalación opcional de la App.'],
       ['Botón "Cerrar sesión"', 'Cierra tu sesión de manera segura al terminar de trabajar en una computadora o dispositivo compartido.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
@@ -841,8 +841,8 @@ export function buildUserManualPDFDocument(): jsPDF {
   y = getFinalY(y + 240) + 14;
 
   drawCallout(
-    'Permisos Granulares por Usuario (Módulos, Empresas y Modo Solo Consulta)',
-    'Desde Mi Perfil > Gestión de Usuarios, el Admin puede crear colaboradores (ej. Supervisor de Obra, Contadora de una sola Empresa o Socio en Solo Consulta) eligiendo exactamente qué módulos ve, a qué Empresas tiene acceso y si puede capturar o únicamente consultar y exportar reportes. Además, todo movimiento aprobado queda con candado automático para Administración.',
+    'Perfiles Personalizados (Supervisor Solo Egresos, Contabilidad, Socio) y Proyectos Asignados',
+    'Desde Mi Perfil > Gestión de Usuarios, el Admin puede crear perfiles a la medida usando plantillas en 1 clic: por ejemplo, un "Supervisor de Obra (Solo Egresos)" que únicamente ve sus Proyectos Asignados y el módulo de Egresos de esas obras, sin acceso a Ingresos, Cobros del Cliente, Utilidad, Honorarios ni Gastos de Oficina. Todo movimiento aprobado queda bloqueado automáticamente para usuarios no-Admin.',
     sec3,
     'navy'
   );
@@ -874,8 +874,8 @@ export function buildUserManualPDFDocument(): jsPDF {
     },
     {
       step: 'PASO 2',
-      title: 'Dar de Alta tus Empresas',
-      body: 'En "Catálogos y Clientes > Empresas", registra cada empresa de tu grupo (ej. Exar, Zapino) con su nombre y RFC opcional. Estas alimentarán automáticamente el selector superior de todo el sistema.',
+      title: 'Dar de Alta tus Empresas y Subir su Logotipo',
+      body: 'En "Catálogos y Clientes > Empresas", registra cada empresa de tu grupo (ej. Constructora A, Comercializadora B) con su nombre, RFC opcional y logotipo (PNG/JPG). Cada reporte PDF que generes para esa Empresa saldrá membretado con su imagen.',
     },
     {
       step: 'PASO 3',
@@ -884,13 +884,13 @@ export function buildUserManualPDFDocument(): jsPDF {
     },
     {
       step: 'PASO 4',
-      title: 'Crear Clientes, Contratistas/Proveedores y Proyectos',
-      body: 'Da de alta tus Clientes y tus Contratistas o Proveedores (indicando si es Contratista o Proveedor). Después registra cada Proyecto dentro de la Empresa activa para habilitar su expediente individual desde el primer día.',
+      title: 'Crear Clientes, Contratistas/Proveedores y Proyectos (o Importar Excel)',
+      body: 'Da de alta tus Clientes y Contratistas/Proveedores. Después crea cada Proyecto y, si ya llevas el historial en Excel, usa el botón "Importar Excel" dentro del Proyecto para descargar la plantilla oficial y subir Presupuesto, Ingresos, Egresos y Contratistas en un solo paso.',
     },
     {
       step: 'PASO 5',
-      title: 'Personalizar Conceptos Rápidos (Opcional)',
-      body: 'En "Catálogos > Conceptos" configura los botones rápidos de Ingreso (Anticipo, Estimación, Finiquito) y Egreso (Concreto, Acero, Nómina, Maquinaria) para acelerar la captura diaria con un solo clic.',
+      title: 'Personalizar Conceptos Rápidos (por Empresa o Universales)',
+      body: 'En "Catálogos > Conceptos" (o directo en Ingresos/Egresos con "+" y el botón "x" para quitar), configura tus conceptos frecuentes indicando si aplican a todas las Empresas (Universal) o solo a una Empresa específica.',
     },
   ];
 
@@ -949,12 +949,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M1',
-    'Resumen Financiero Consolidado',
-    'Tablero directivo en tiempo real con la fotografía exacta del grupo por Empresa y en Consolidado Global.',
+    'Resumen Financiero Consolidado (Montos Reales y Honorarios vs. Oficina)',
+    'Tablero directivo en tiempo real en Montos Reales (sin confusión de IVA) con control ejecutivo de Honorarios Reconocibles de Obra contra Gastos de Oficina.',
     [
-      'KPIs vivos: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto, Saldo en Cuentas (Bancos/Efectivo, incluyendo Préstamos Depositados) y Saldos Pendientes entre Empresas.',
-      'Selector "Total c/IVA" vs "Base s/IVA" + Alertas: Cambia la base de lectura y muestra avisos directos de Préstamos vencidos o próximos a vencer.',
-      'Accesos rápidos: Abre cualquier obra, consulta "Gastos Generales / Oficina" o pulsa "Cruce Empresas" para registrar al instante un préstamo entre Empresas.',
+      'KPIs siempre en Montos Reales: Total de Ingresos, Egresos Autorizados, Flujo de Caja Neto, Saldo en Cuentas (Bancos/Efectivo, incluyendo Préstamos Depositados) y Saldos Pendientes entre Empresas.',
+      'Honorarios Reconocibles vs. Gastos de Oficina: Calcula automáticamente el honorario que ya puedes reconocer de cada obra de forma proporcional a lo erogado (Erogado / Presupuesto de Costo x Pronóstico de Honorarios) y lo compara contra tus Gastos de Oficina para saber si la operación se cubre sola.',
+      'Accesos rápidos: Abre cualquier obra, revisa "Gastos Generales / Oficina (Sin obra)", alertas de Préstamos vencidos o pulsa "Cruce Empresas".',
     ],
     COLORS.navy,
     sec5
@@ -962,13 +962,13 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M2',
-    'Proyectos (Expediente, Presupuesto, Contratistas/Proveedores y Deuda)',
-    'Control integral de rentabilidad, cobros, presupuesto por rubro, adicionales/deductivas, compromisos y deuda de préstamos/tarjetas por obra.',
+    'Proyectos (Importador Excel, Honorarios, Reportes por Pestaña y Presupuesto)',
+    'Control integral de rentabilidad, cobros, presupuesto por rubro, adicionales/deductivas, honorarios reconocibles, compromisos y deuda de préstamos/tarjetas por obra.',
     [
-      'Empresa fija y retorno rápido: Si trabajas dentro de una Empresa (ej. Exar), los proyectos nuevos y abiertos se fijan a esa Empresa. Hacer clic en "PROYECTOS" siempre te regresa al Dashboard de todos los proyectos.',
-      'Presupuesto por Rubro + Sincronización 1-Clic: Define montos base por categoría o pulsa "Sincronizar compromisos al Presupuesto por Rubro" para sumar automáticamente tus contratos de Contratistas y Proveedores al presupuesto sin capturar doble.',
-      'Contratistas y Proveedores con Retención Real vs. Teórica: Registra contratos/pedidos diferenciando [Contratista] y [Proveedor], usa "+ Adic./Ded." sin alterar retenciones previas y revisa alertas si algún pago quedó en 0%.',
-      'Préstamos y Tarjetas del Proyecto + Dossier: Muestra tanto préstamos directos de la obra como el monto exacto gastado en esa obra con préstamos compartidos o tarjetas de crédito, y exporta Dossier completo en Excel y PDF.',
+      'Empresa fija, encabezado limpio e Importador Excel: El nombre del proyecto se muestra arriba de los botones sin empalmes. Con "Importar Excel" descargas la plantilla y cargas masivamente Rubros, Ingresos, Egresos y Contratistas.',
+      'Presupuesto por Rubro ("Indirectos de Obra") y Honorarios: Distingue claramente Indirectos de Obra de Gastos de Oficina (Sin obra), sincroniza contratos al presupuesto en 1 clic y controla Honorario Pronosticado, Reconocible y Retirado.',
+      'Reportes específicos por pestaña y por Contratista/Proveedor: Además del Dossier Completo, cada pestaña (Presupuesto, Ingresos, Egresos, Contratistas y Préstamos) tiene sus propios botones Excel/PDF, y cada Contratista/Proveedor tiene su Estado de Cuenta individual.',
+      'Modo Supervisor (Solo Egresos): Los usuarios con modo Solo Egresos ven únicamente Presupuesto de Costo, Egresos y Contratistas de sus proyectos asignados (sin ver cobros del cliente ni honorarios).',
     ],
     COLORS.amber,
     sec5
@@ -1011,7 +1011,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     'Conciliación automática de cuentas bancarias y cajas de efectivo independientes por Empresa, préstamos depositados y cruces entre Empresas.',
     [
       'Aislamiento por Empresa y Préstamos Depositados (+): Cada cuenta pertenece a una sola Empresa. Si un préstamo se marca como depositado en efectivo o banco, suma al saldo real en la columna "Préstamos (+)" sin inflar Ingresos operativos.',
-      'Préstamos / Cruces entre Empresas: Mueve dinero de una Empresa a otra (ej. Efectivo Zapino -> Efectivo o Cuenta de Exar) eligiendo explícitamente Empresa/Cuenta Origen y Empresa/Cuenta Destino.',
+      'Préstamos / Cruces entre Empresas: Mueve dinero de una Empresa a otra (ej. Efectivo Empresa A -> Efectivo o Cuenta de Empresa B) eligiendo explícitamente Empresa/Cuenta Origen y Empresa/Cuenta Destino.',
       'Saldos y Devoluciones entre Empresas: Lleva la cuenta exacta de cuánto debe cada Empresa a otra e incluye el botón "Devolver" para liquidar parcial o totalmente.',
       'Fórmula exacta en vivo: Saldo Actual = Saldo Inicial + Ingresos (+) + Préstamos Depositados (+) - Egresos Autorizados (-) ± Traspasos/Cruces.',
     ],
@@ -1046,11 +1046,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M8',
-    'Catálogos, Clientes, Contratistas/Proveedores y Zona Avanzada',
-    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas y Proveedores, Cuentas (Bancos y Efectivo), Empresas y Conceptos.',
+    'Catálogos, Logotipos por Empresa, Conceptos y Zona Avanzada',
+    'Administración de los 6 catálogos maestros: Clientes, Proyectos, Contratistas/Proveedores, Cuentas (Bancos y Efectivo), Empresas (con logotipo propio) y Conceptos (por Empresa o Universales).',
     [
-      'Contratistas y Proveedores unificados: Clasifica cada registro como [Contratista] o [Proveedor], filtra por tipo y consulta su Estado de Cuenta Multi-Obra con exportación a Excel y PDF.',
-      'Zona Avanzada protegida (Solo Admin): Los botones de vaciar movimientos o borrar datos de muestra permanecen ocultos al final en un panel colapsable que exige escribir BORRAR para evitar accidentes.',
+      'Logotipo propio por Empresa: Sube el logo (PNG/JPG) de cada Empresa en Catálogos > Empresas para que sus reportes PDF salgan membretados con su propia imagen corporativa.',
+      'Conceptos rápidos administrables: Edita, elimina o asigna cada concepto como "Universal" o exclusivo de una sola Empresa.',
+      'Zona Avanzada protegida (Solo Admin): Los botones de vaciar movimientos o borrar datos de muestra permanecen ocultos al final en un panel colapsable que exige escribir BORRAR.',
     ],
     COLORS.blue,
     sec5
@@ -1058,11 +1059,11 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawModuleCard(
     'M9',
-    'Mi Perfil, Usuarios y Permisos Granulares',
+    'Mi Perfil, Perfiles Personalizados y Restablecimiento de Claves',
     'Configuración de datos personales, contraseña y control fino de accesos por colaborador.',
     [
-      'Autoservicio personal: Cada usuario actualiza nombre completo, correo, teléfono, puesto y contraseña personal cifrada.',
-      'Permisos Granulares (Exclusivo Admin): Al crear o editar usuarios elige su rol, su nivel ("Captura / Operación" vs "Solo Consulta"), las Empresas autorizadas (ej. solo Exar o solo Zapino) y los módulos exactos que puede ver (con plantillas rápidas).',
+      'Perfiles personalizados en 1 clic (Exclusivo Admin): Crea cuentas con etiqueta de perfil (Supervisor de Obra, Residente, Contabilidad, Socio), activa "Modo Solo Egresos de Obra", elige Empresas y asigna Proyectos específicos.',
+      'Restablecimiento inmediato de contraseñas: Si un usuario olvida su clave (incluyendo la cuenta inicial de Contabilidad), el Admin hace clic en Editar en la tabla de usuarios y escribe una Nueva Clave para activarla al instante.',
     ],
     COLORS.navy,
     sec5
@@ -1250,14 +1251,14 @@ export function buildUserManualPDFDocument(): jsPDF {
     startY: y,
     head: [['Pregunta Frecuente', 'Respuesta Oficial']],
     body: [
-      ['¿Para qué sirve el Folio Mensual (ej. E2612-001 / I2612-001)?', 'Es un folio corto automático por mes (I = Ingreso, E = Egreso, AA = Año, MM = Mes, 001 = consecutivo mensual). Haz clic en él para copiarlo y pegarlo en tu transferencia SPEI y conciliar al instante.'],
-      ['¿Cómo hago que un Préstamo sume saldo a mi cuenta de Efectivo o Banco y rastreo a qué obra se fue?', 'Al registrar el préstamo en Préstamos y Tarjetas, marca "Depositar monto en la cuenta seleccionada". Al instante sube el saldo de tu caja/banco. Después, cuando registres egresos pagados con ese dinero, elige ese préstamo en "¿Financiado con Préstamo?" para ver el desglose exacto por obra y oficina.'],
-      ['¿Cómo registro compras con Tarjeta de Crédito sin que me descuente de mis bancos?', 'Crea tu Tarjeta de Crédito en Préstamos y Tarjetas con saldo inicial $0. Luego, al capturar un Egreso, selecciona el modo "Tarjeta de Crédito" y elige tu tarjeta: el gasto entra a la obra/oficina, suma a la deuda de la tarjeta y NO descuenta de tus cuentas bancarias ni de efectivo.'],
-      ['¿Puedo registrar Ingresos o Egresos que NO pertenezcan a ninguna obra?', 'Sí. Tanto en Ingresos como en Egresos el campo Proyecto/Obra incluye la opción "-- Sin obra / Operación General --" para registrar gastos de oficina, ventas generales o devoluciones de la Empresa.'],
-      ['¿Cómo sincronizo lo que acordé con Contratistas y Proveedores al Presupuesto del Proyecto?', 'Abre el Proyecto, entra a "Presupuesto y Adicionales" o "Contratistas, Proveedores y Saldos" y pulsa el botón "Sincronizar compromisos al Presupuesto por Rubro": el sistema suma automáticamente tus contratos vigentes por rubro sin duplicar captura.'],
-      ['¿Dónde quedó el botón de Borrar Datos de Muestra?', 'Se ocultó por seguridad en Catálogos > al final de la pantalla, dentro de "Zona Avanzada · Mantenimiento y Reinicio (Solo Admin)". Solo lo ve el Admin y pide escribir la palabra BORRAR para ejecutarse.'],
-      ['¿Cómo doy acceso a un empleado solo a ciertos módulos o a una sola Empresa?', 'En Mi Perfil > Gestión de Usuarios (Solo Admin), crea o edita el usuario y selecciona su nivel (Captura o Solo Consulta), las Empresas que puede ver y las casillas de los módulos permitidos.'],
-      ['¿Por qué en Notificaciones no veo mis propios egresos si soy Admin?', 'Porque el rol Admin auto-autoriza sus registros al instante. En Notificaciones aparecen los egresos, préstamos y abonos que captura un usuario con rol Administración esperando tu aprobación.'],
+      ['¿Cómo funcionan los Honorarios Reconocibles de Obra frente a los Gastos de Oficina?', 'En cada Proyecto capturas tu Pronóstico de Honorarios/Utilidad. Conforme erogas gastos autorizados, el sistema calcula automáticamente el avance proporcional (Erogado / Presupuesto Costo x Pronóstico) y en Resumen compara la suma de honorarios reconocibles contra tus Gastos de Oficina.'],
+      ['¿Cómo subo proyectos que ya tengo avanzados en Excel?', 'Abre el Proyecto y haz clic en el botón verde "Importar Excel". Descarga la Plantilla Oficial (.xlsx), llena las pestañas (Presupuesto, Ingresos, Egresos, Contratistas) y súbela para cargar todo de una sola vez.'],
+      ['¿Puedo descargar solo los Ingresos o solo el Estado de Cuenta de un Contratista/Proveedor?', 'Sí. Cada pestaña dentro de un Proyecto (Presupuesto, Ingresos, Egresos, Contratistas y Préstamos) tiene sus propios botones Excel y PDF, y cada Contratista/Proveedor tiene botones individuales para exportar únicamente su estado de cuenta.'],
+      ['¿Cómo creo un Supervisor de Obra que solo vea egresos de sus proyectos?', 'En Mi Perfil > Gestión de Usuarios (Solo Admin), pulsa la plantilla "Supervisor de Obra (Solo Egresos)", marca los Proyectos Asignados y guarda. Ese usuario nunca verá Ingresos, Cobros del Cliente, Utilidad, Honorarios ni Gastos de Oficina.'],
+      ['¿Cómo quito o separo por Empresa los Conceptos Rápidos?', 'En Ingresos o Egresos pulsa la "x" en cualquier botón de concepto rápido para quitarlo, o al agregar uno nuevo elige si será solo para esa Empresa o Universal. También puedes gestionarlos todos en Catálogos > Conceptos.'],
+      ['¿Cómo agrego el logotipo de cada Empresa para los reportes PDF?', 'Entra a Catálogos > Empresas, edita o crea la Empresa y sube su logotipo (PNG o JPG). Todos los reportes PDF que generes para esa Empresa saldrán con su logotipo y nombre corporativo.'],
+      ['¿Es obligatorio instalar la aplicación con el botón "Instalar"?', 'No. La aplicación funciona directo en el navegador en cualquier computadora o celular sin instalar nada. El botón "Instalar App" (dentro del menú Manuales / PDF) es solo un acceso directo opcional.'],
+      ['¿Por qué en Notificaciones no veo mis propios egresos si soy Admin?', 'Porque el rol Admin auto-autoriza sus registros al instante. En Notificaciones aparecen los egresos, préstamos y abonos que captura Administración o un Supervisor esperando tu aprobación antes de descontar saldo.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
     styles: { fontSize: 7.9, cellPadding: 5, textColor: COLORS.slate900, lineColor: COLORS.border, lineWidth: 0.5 },
@@ -1286,7 +1287,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.5 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`Plataforma CDO · Versión 3.6 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

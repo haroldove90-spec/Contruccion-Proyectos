@@ -53,8 +53,11 @@ export interface CDOUser {
   email?: string;
   phone?: string;
   position?: string;
+  profileLabel?: string;
   allowedModules?: string[];
   allowedCompanyIds?: string[];
+  allowedProjectIds?: string[];
+  onlyExpensesView?: boolean;
   accessLevel?: 'captura' | 'consulta';
   isActive?: boolean;
 }
@@ -64,6 +67,7 @@ export interface CODCompany {
   name: string;
   shortName: string;
   rfc?: string;
+  logoUrl?: string;
   isActive?: boolean;
 }
 
@@ -84,7 +88,61 @@ export interface CODCostCenter {
   contractValue?: number;
   estimatedCostBudget?: number;
   categoryBudgets?: Partial<Record<ExpenseCategory, number>>;
+  forecastFeeAmount?: number;
+  forecastFeePct?: number;
+  feeWithdrawnAmount?: number;
   isActive?: boolean;
+}
+
+export interface ProjectFeeMetrics {
+  forecastFeeTotal: number;
+  forecastFeeAmount: number;
+  erogadoProgressPct: number;
+  progressPct: number;
+  recognizedFeeAmount: number;
+  withdrawnFeeAmount: number;
+  availableToWithdraw: number;
+  overWithdrawn: number;
+}
+
+export function computeProjectFeeMetrics(
+  project: CODCostCenter,
+  effectiveCostBudget: number,
+  totalAuthorizedEgresos: number,
+  effectiveContractValue = 0
+): ProjectFeeMetrics {
+  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const manualFee = Math.max(0, Number(project.forecastFeeAmount) || 0);
+  const feePct = Math.max(0, Number(project.forecastFeePct) || 0);
+  const baseForPct = effectiveCostBudget > 0 ? effectiveCostBudget : Math.max(0, effectiveContractValue);
+  const forecastFeeTotal =
+    manualFee > 0 ? r2(manualFee) : feePct > 0 && baseForPct > 0 ? r2(baseForPct * (feePct / 100)) : 0;
+
+  const progressRatio =
+    effectiveCostBudget > 0 ? Math.min(1, Math.max(0, totalAuthorizedEgresos / effectiveCostBudget)) : 0;
+  const erogadoProgressPct = r2(progressRatio * 100);
+
+  let recognizedFeeAmount = 0;
+  if (effectiveCostBudget > 0 && forecastFeeTotal > 0) {
+    recognizedFeeAmount = r2(forecastFeeTotal * progressRatio);
+  } else if (feePct > 0 && totalAuthorizedEgresos > 0) {
+    recognizedFeeAmount = r2(totalAuthorizedEgresos * (feePct / 100));
+  }
+
+  const withdrawnFeeAmount = r2(Math.max(0, Number(project.feeWithdrawnAmount) || 0));
+  const availableToWithdraw = r2(Math.max(0, recognizedFeeAmount - withdrawnFeeAmount));
+  const overWithdrawn = r2(Math.max(0, withdrawnFeeAmount - recognizedFeeAmount));
+
+  return {
+    forecastFeeTotal,
+    forecastFeeAmount: forecastFeeTotal,
+    erogadoProgressPct,
+    progressPct: erogadoProgressPct,
+    recognizedFeeAmount,
+    withdrawnFeeAmount,
+    availableToWithdraw,
+    overWithdrawn,
+  };
 }
 
 export interface CODAccount {
@@ -111,6 +169,7 @@ export interface CODConceptItem {
   id: string;
   name: string;
   kind: 'ingreso' | 'egreso';
+  companyId?: string;
   isActive?: boolean;
 }
 
@@ -155,7 +214,7 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   subcontratos: 'Subcontratos',
   maquinaria: 'Maquinaria y Equipo',
   fletes: 'Fletes y Acarreos',
-  indirectos: 'Gastos Indirectos / Oficina',
+  indirectos: 'Indirectos de Obra',
   otros: 'Otros / Varios',
 };
 
@@ -593,16 +652,23 @@ interface CODContextType {
     email?: string;
     phone?: string;
     position?: string;
+    profileLabel?: string;
     allowedModules?: string[];
     allowedCompanyIds?: string[];
+    allowedProjectIds?: string[];
+    onlyExpensesView?: boolean;
     accessLevel?: 'captura' | 'consulta';
   }) => Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }>;
   deleteTeamUser: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   toggleTeamUserActive: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   canAccessModule: (moduleId: string) => boolean;
+  canAccessProject: (projectId: string) => boolean;
   visibleCompanies: CODCompany[];
+  visibleCostCenters: CODCostCenter[];
   canSeeConsolidated: boolean;
   isReadOnlyUser: boolean;
+  isExpensesOnlyUser: boolean;
+  hasRestrictedProjects: boolean;
 
   companies: CODCompany[];
   clients: CODClient[];
@@ -676,7 +742,7 @@ interface CODContextType {
   deleteNotification: (id: string) => void;
 
   // Companies (Empresas) CRUD
-  addCompany: (name: string, shortName?: string, rfc?: string) => CODCompany;
+  addCompany: (name: string, shortName?: string, rfc?: string, logoUrl?: string) => CODCompany;
   updateCompany: (id: string, data: Partial<Omit<CODCompany, 'id'>>) => void;
   toggleCompanyActive: (id: string) => void;
   deleteCompany: (id: string) => boolean;
@@ -694,7 +760,8 @@ interface CODContextType {
     clientId?: string,
     contractValue?: number,
     estimatedCostBudget?: number,
-    categoryBudgets?: Partial<Record<ExpenseCategory, number>>
+    categoryBudgets?: Partial<Record<ExpenseCategory, number>>,
+    feeConfig?: { forecastFeeAmount?: number; forecastFeePct?: number }
   ) => CODCostCenter;
   updateCostCenter: (id: string, data: Partial<Omit<CODCostCenter, 'id'>>) => void;
   toggleCostCenterActive: (id: string) => void;
@@ -719,7 +786,7 @@ interface CODContextType {
   deleteBankTransfer: (id: string) => void;
 
   // Concepts CRUD
-  addConcept: (name: string, kind: 'ingreso' | 'egreso') => CODConceptItem;
+  addConcept: (name: string, kind: 'ingreso' | 'egreso', companyId?: string) => CODConceptItem;
   updateConcept: (id: string, data: Partial<Omit<CODConceptItem, 'id'>>) => void;
   toggleConceptActive: (id: string) => void;
   deleteConcept: (id: string) => void;
@@ -1618,12 +1685,35 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return Boolean(currentUser && currentUser.role !== 'admin' && currentUser.accessLevel === 'consulta');
   }, [currentUser]);
 
+  const isExpensesOnlyUser = useMemo(() => {
+    return Boolean(currentUser && currentUser.role !== 'admin' && currentUser.onlyExpensesView);
+  }, [currentUser]);
+
+  const hasRestrictedProjects = useMemo(() => {
+    return Boolean(
+      currentUser &&
+        currentUser.role !== 'admin' &&
+        currentUser.allowedProjectIds &&
+        currentUser.allowedProjectIds.length > 0
+    );
+  }, [currentUser]);
+
   const canAccessModule = useCallback(
     (moduleId: string): boolean => {
       if (moduleId === 'cdo_perfil') return true;
       if (!currentUser || currentUser.role === 'admin') return true;
+      if (currentUser.onlyExpensesView && moduleId === 'cdo_ingresos') return false;
       if (!currentUser.allowedModules || currentUser.allowedModules.length === 0) return true;
       return currentUser.allowedModules.includes(moduleId);
+    },
+    [currentUser]
+  );
+
+  const canAccessProject = useCallback(
+    (projectId: string): boolean => {
+      if (!currentUser || currentUser.role === 'admin') return true;
+      if (!currentUser.allowedProjectIds || currentUser.allowedProjectIds.length === 0) return true;
+      return currentUser.allowedProjectIds.includes(projectId);
     },
     [currentUser]
   );
@@ -1918,8 +2008,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     email?: string;
     phone?: string;
     position?: string;
+    profileLabel?: string;
     allowedModules?: string[];
     allowedCompanyIds?: string[];
+    allowedProjectIds?: string[];
+    onlyExpensesView?: boolean;
     accessLevel?: 'captura' | 'consulta';
   }): Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }> => {
     const cleanFullName = data.fullName.trim();
@@ -1950,6 +2043,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : data.allowedCompanyIds && data.allowedCompanyIds.length > 0
         ? Array.from(new Set(data.allowedCompanyIds))
         : undefined;
+    const cleanAllowedProjectIds =
+      data.role === 'admin'
+        ? undefined
+        : data.allowedProjectIds && data.allowedProjectIds.length > 0
+        ? Array.from(new Set(data.allowedProjectIds))
+        : undefined;
 
     const record: CDOUser = {
       id: existing ? existing.id : makeId('usr'),
@@ -1963,8 +2062,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email: data.email?.trim() || '',
       phone: data.phone?.trim() || '',
       position: data.position?.trim() || '',
+      profileLabel: data.profileLabel?.trim() || undefined,
       allowedModules: cleanAllowedModules,
       allowedCompanyIds: cleanAllowedCompanyIds,
+      allowedProjectIds: cleanAllowedProjectIds,
+      onlyExpensesView: data.role === 'admin' ? false : Boolean(data.onlyExpensesView),
       accessLevel: data.role === 'admin' ? 'captura' : data.accessLevel || 'captura',
       isActive: existing ? existing.isActive !== false : true,
     };
@@ -2037,6 +2139,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
   }, [rawCostCenters, clients]);
+
+  const visibleCostCenters = useMemo<CODCostCenter[]>(() => {
+    if (
+      !currentUser ||
+      currentUser.role === 'admin' ||
+      !currentUser.allowedProjectIds ||
+      currentUser.allowedProjectIds.length === 0
+    ) {
+      return costCenters;
+    }
+    const allowedSet = new Set(currentUser.allowedProjectIds);
+    return costCenters.filter((p) => allowedSet.has(p.id));
+  }, [costCenters, currentUser]);
 
   const incomes = useMemo<CODIncome[]>(() => {
     return rawIncomes.map((inc) => {
@@ -4222,13 +4337,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // COMPANIES (EMPRESAS) CRUD
-  const addCompany = (name: string, shortName?: string, rfc?: string): CODCompany => {
+  const addCompany = (name: string, shortName?: string, rfc?: string, logoUrl?: string): CODCompany => {
     const trimmed = name.trim();
     const newCo: CODCompany = {
       id: makeId('sa'),
       name: trimmed,
       shortName: (shortName || trimmed).trim(),
       rfc: rfc?.trim() || undefined,
+      logoUrl: logoUrl?.trim() || undefined,
       isActive: true,
     };
     setCompanies((prev) => [...prev, newCo]);
@@ -4370,7 +4486,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clientId?: string,
     contractValue?: number,
     estimatedCostBudget?: number,
-    categoryBudgets?: Partial<Record<ExpenseCategory, number>>
+    categoryBudgets?: Partial<Record<ExpenseCategory, number>>,
+    feeConfig?: { forecastFeeAmount?: number; forecastFeePct?: number }
   ): CODCostCenter => {
     const cli = clientId ? clients.find((c) => c.id === clientId) : undefined;
     const cleanCompanyId = companyId?.trim() || undefined;
@@ -4384,6 +4501,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       estimatedCostBudget !== undefined && Number.isFinite(estimatedCostBudget) && estimatedCostBudget > 0
         ? round2(Math.max(0, estimatedCostBudget))
         : catSum;
+    const safeFeeAmt =
+      feeConfig?.forecastFeeAmount !== undefined && Number.isFinite(feeConfig.forecastFeeAmount)
+        ? round2(Math.max(0, feeConfig.forecastFeeAmount))
+        : 0;
+    const safeFeePct =
+      feeConfig?.forecastFeePct !== undefined && Number.isFinite(feeConfig.forecastFeePct)
+        ? round2(Math.max(0, feeConfig.forecastFeePct))
+        : 0;
     const newObra: CODCostCenter = {
       id: makeId('obra'),
       name: name.trim(),
@@ -4393,6 +4518,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       contractValue: safeContractVal,
       estimatedCostBudget: safeCostBudget,
       categoryBudgets: cleanCatBudgets,
+      forecastFeeAmount: safeFeeAmt,
+      forecastFeePct: safeFeePct,
+      feeWithdrawnAmount: 0,
       isActive: true,
     };
     setRawCostCenters((prev) => {
@@ -4442,6 +4570,18 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         data.estimatedCostBudget !== undefined
           ? round2(Math.max(0, data.estimatedCostBudget))
           : existing.estimatedCostBudget,
+      forecastFeeAmount:
+        data.forecastFeeAmount !== undefined
+          ? round2(Math.max(0, data.forecastFeeAmount))
+          : existing.forecastFeeAmount,
+      forecastFeePct:
+        data.forecastFeePct !== undefined
+          ? round2(Math.max(0, data.forecastFeePct))
+          : existing.forecastFeePct,
+      feeWithdrawnAmount:
+        data.feeWithdrawnAmount !== undefined
+          ? round2(Math.max(0, data.feeWithdrawnAmount))
+          : existing.feeWithdrawnAmount,
       categoryBudgets: nextCategoryBudgets,
     };
     setRawCostCenters((prev) => {
@@ -4841,11 +4981,16 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // CONCEPTS CRUD
-  const addConcept = (name: string, kind: 'ingreso' | 'egreso'): CODConceptItem => {
+  const addConcept = (
+    name: string,
+    kind: 'ingreso' | 'egreso',
+    companyId?: string
+  ): CODConceptItem => {
     const newConcept: CODConceptItem = {
       id: makeId('con'),
       name: name.trim(),
       kind,
+      companyId: companyId?.trim() || undefined,
       isActive: true,
     };
     setConcepts((prev) => {
@@ -4870,6 +5015,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...existing,
       ...data,
       name: data.name !== undefined ? data.name.trim() : existing.name,
+      companyId:
+        data.companyId !== undefined ? data.companyId?.trim() || undefined : existing.companyId,
     };
     setConcepts((prev) => {
       const next = prev.map((c) => (c.id === id ? updated : c));
@@ -5403,9 +5550,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteTeamUser,
         toggleTeamUserActive,
         canAccessModule,
+        canAccessProject,
         visibleCompanies,
+        visibleCostCenters,
         canSeeConsolidated,
         isReadOnlyUser,
+        isExpensesOnlyUser,
+        hasRestrictedProjects,
         companies,
         clients,
         contractors,

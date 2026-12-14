@@ -8,6 +8,7 @@ import {
   ExpenseCategory,
   EXPENSE_CATEGORY_LABELS,
   computeProjectEffectiveSummary,
+  computeProjectFeeMetrics,
   computeContractEffectiveSummary,
   computeContractorRetentionLedger,
   getDisplayTrackingFolio,
@@ -16,11 +17,13 @@ import {
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import { ReceiptPreviewModal } from '../../components/ReceiptAttachmentControl';
+import { ProjectExcelImportModal } from '../../components/ProjectExcelImportModal';
 import {
   exportTableToExcel,
   exportTableToPDF,
   exportProjectReportToExcel,
   exportProjectReportToPDF,
+  getCompanyReportBranding,
   RecordDetailField,
 } from '../../lib/exportUtils';
 import {
@@ -62,6 +65,8 @@ import {
   Plus,
   Minus,
   RefreshCw,
+  Upload,
+  Scale,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -105,12 +110,13 @@ export const CODProyectosView: React.FC = () => {
     companies,
     visibleCompanies,
     isReadOnlyUser,
+    isExpensesOnlyUser,
     clients,
     contractors,
     projectContracts,
     projectAdjustments,
     contractAdjustments,
-    costCenters,
+    visibleCostCenters,
     incomes,
     expenses,
     loansCredits,
@@ -183,11 +189,19 @@ export const CODProyectosView: React.FC = () => {
   );
   const [newProjContractValue, setNewProjContractValue] = useState('');
   const [newProjCostBudget, setNewProjCostBudget] = useState('');
+  const [newProjForecastFee, setNewProjForecastFee] = useState('');
   const [showNewCatBudgets, setShowNewCatBudgets] = useState(false);
   const [newProjCatBudgets, setNewProjCatBudgets] = useState<Partial<Record<ExpenseCategory, string>>>({});
 
   // Individual project view state
-  const [detailTab, setDetailTab] = useState<ProjectDetailTab>('movimientos');
+  const [detailTab, setDetailTab] = useState<ProjectDetailTab>(
+    isExpensesOnlyUser ? 'egresos' : 'movimientos'
+  );
+  const [showExcelImportModal, setShowExcelImportModal] = useState(false);
+  const [feeForecastInput, setFeeForecastInput] = useState('');
+  const [feeWithdrawnInput, setFeeWithdrawnInput] = useState('');
+  const [feeQuickAddInput, setFeeQuickAddInput] = useState('');
+  const [feeSavedFeedback, setFeeSavedFeedback] = useState<string | null>(null);
   const [dossierCompanyFilter, setDossierCompanyFilter] = useState<string>(
     selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : 'ALL'
   );
@@ -204,11 +218,14 @@ export const CODProyectosView: React.FC = () => {
     companyId: '',
     contractValue: '',
     estimatedCostBudget: '',
+    forecastFeeAmount: '',
   });
   const [editCatBudgets, setEditCatBudgets] = useState<Partial<Record<ExpenseCategory, string>>>({});
 
   // Project Adjustments (Adicionales / Deductivas de Obra) form state
-  const [projAdjScope, setProjAdjScope] = useState<'venta_cliente' | 'costo_obra'>('venta_cliente');
+  const [projAdjScope, setProjAdjScope] = useState<'venta_cliente' | 'costo_obra'>(
+    isExpensesOnlyUser ? 'costo_obra' : 'venta_cliente'
+  );
   const [projAdjCategory, setProjAdjCategory] = useState<'' | ExpenseCategory>('');
   const [projAdjKind, setProjAdjKind] = useState<'adicional' | 'deductiva'>('adicional');
   const [projAdjDate, setProjAdjDate] = useState(todayISO);
@@ -270,7 +287,12 @@ export const CODProyectosView: React.FC = () => {
     setAddingAdjContractId(null);
     setShowQuickContractor(false);
     setSyncBudgetFeedback(null);
-  }, [selectedProjectId, selectedCompanyFilter]);
+    setFeeSavedFeedback(null);
+    if (isExpensesOnlyUser) {
+      setDetailTab((prev) => (prev === 'movimientos' || prev === 'ingresos' ? 'egresos' : prev));
+      setProjAdjScope('costo_obra');
+    }
+  }, [selectedProjectId, selectedCompanyFilter, isExpensesOnlyUser]);
 
   useEffect(() => {
     if (selectedCompanyFilter !== 'ALL') {
@@ -291,9 +313,9 @@ export const CODProyectosView: React.FC = () => {
     [contractors]
   );
 
-  // Metrics per project
+  // Metrics per project (strictly filtered by visibleCostCenters for project-restricted profiles)
   const projectSummaries = useMemo(() => {
-    return costCenters.map((proj) => {
+    return visibleCostCenters.map((proj) => {
       const companyName = proj.companyId
         ? companies.find((c) => c.id === proj.companyId)?.name || 'Sin Empresa fija'
         : 'Sin Empresa fija (Multi-empresa)';
@@ -393,7 +415,7 @@ export const CODProyectosView: React.FC = () => {
       };
     });
   }, [
-    costCenters,
+    visibleCostCenters,
     companies,
     clients,
     incomes,
@@ -491,21 +513,26 @@ export const CODProyectosView: React.FC = () => {
     const finalBudget =
       Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : sumCats;
 
+    const parsedFee = parseFloat(newProjForecastFee);
     const resolvedCompanyId =
       selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : newProjCompanyId || undefined;
     const created = addCostCenter(
       newProjName.trim(),
       resolvedCompanyId,
       newProjClientId || undefined,
-      Number.isFinite(parsedSale) && parsedSale > 0 ? parsedSale : 0,
+      !isExpensesOnlyUser && Number.isFinite(parsedSale) && parsedSale > 0 ? parsedSale : 0,
       finalBudget,
-      Object.keys(cleanCatBudgets).length > 0 ? cleanCatBudgets : undefined
+      Object.keys(cleanCatBudgets).length > 0 ? cleanCatBudgets : undefined,
+      !isExpensesOnlyUser && Number.isFinite(parsedFee) && parsedFee > 0
+        ? { forecastFeeAmount: parsedFee }
+        : undefined
     );
     setNewProjName('');
     setNewProjClientId('');
     setNewProjCompanyId(selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : '');
     setNewProjContractValue('');
     setNewProjCostBudget('');
+    setNewProjForecastFee('');
     setNewProjCatBudgets({});
     setShowNewCatBudgets(false);
     setShowNewForm(false);
@@ -555,7 +582,57 @@ export const CODProyectosView: React.FC = () => {
   const handleExportDirectory = (format: 'excel' | 'pdf') => {
     const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
     const activeRows = filteredDirectory.filter((d) => d.proj.isActive !== false);
+    const brand = getCompanyReportBranding(activeCompanyObj);
+    if (isExpensesOnlyUser) {
+      fn({
+        ...brand,
+        filename: 'CDO_Cartera_Proyectos_Egresos',
+        sheetName: 'Proyectos Egresos',
+        title: `Cartera de Proyectos · Control de Egresos (${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'})`,
+        subtitle: `${filteredDirectory.length} proyecto(s) asignado(s)`,
+        orientation: 'landscape',
+        kpis: [
+          { label: 'Proyectos Activos', value: String(activeRows.length) },
+          {
+            label: 'Total Egresos',
+            value: `$${fmt(activeRows.reduce((s, r) => s + r.totalEgresos, 0))}`,
+          },
+          {
+            label: 'Por Pagar Contratistas',
+            value: `$${fmt(activeRows.reduce((s, r) => s + r.porPagarContratistas, 0))}`,
+          },
+        ],
+        columns: [
+          { header: 'Proyecto / Obra', key: 'name', width: 26 },
+          { header: 'Cliente', key: 'client', width: 20 },
+          { header: 'Presupuesto Costo', key: 'budget', format: 'currency', width: 16 },
+          { header: 'Egresos', key: 'egresos', format: 'currency', width: 16 },
+          { header: 'Por Pagar Contratistas', key: 'porPagar', format: 'currency', width: 18 },
+          { header: 'Deuda Préstamos', key: 'deuda', format: 'currency', width: 16 },
+          { header: 'Estado', key: 'status', width: 10 },
+        ],
+        rows: filteredDirectory.map((d) => ({
+          name: d.proj.name,
+          client: d.clientName,
+          budget: d.estimatedCostBudget,
+          egresos: d.totalEgresos,
+          porPagar: d.porPagarContratistas,
+          deuda: d.deudaPrestamos,
+          status: d.proj.isActive !== false ? 'Activo' : 'Inactivo',
+        })),
+        summaryRow: {
+          name: 'TOTALES (ACTIVOS)',
+          budget: activeRows.reduce((s, r) => s + r.estimatedCostBudget, 0),
+          egresos: activeRows.reduce((s, r) => s + r.totalEgresos, 0),
+          porPagar: activeRows.reduce((s, r) => s + r.porPagarContratistas, 0),
+          deuda: activeRows.reduce((s, r) => s + r.deudaPrestamos, 0),
+        },
+      });
+      return;
+    }
+
     fn({
+      ...brand,
       filename: 'CDO_Cartera_Proyectos',
       sheetName: 'Proyectos',
       title: `Cartera de Proyectos (${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'})`,
@@ -1169,9 +1246,329 @@ export const CODProyectosView: React.FC = () => {
       return withBalance.reverse();
     })();
 
+    const projectCompanyObj = proj.companyId
+      ? companies.find((c) => c.id === proj.companyId) || activeCompanyObj
+      : activeCompanyObj;
+    const projectBrand = getCompanyReportBranding(projectCompanyObj);
+    const projectFeeMetrics = computeProjectFeeMetrics(
+      proj,
+      estimatedCostBudget,
+      totalEgresosReal,
+      contractValue
+    );
+
+    const safeProjectSlug = proj.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28) || 'Proyecto';
+
+    // Granular per-section exports (Point 6 + Point 14 Company Logo Branding)
+    const handleExportBudgetOnly = (format: 'excel' | 'pdf') => {
+      const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+      fn({
+        ...projectBrand,
+        filename: `CDO_Presupuesto_${safeProjectSlug}`,
+        sheetName: 'Presupuesto Rubros',
+        title: `Presupuesto por Rubro · ${proj.name}`,
+        subtitle: `Cliente: ${clientName} · Empresa: ${companyName}`,
+        orientation: 'landscape',
+        kpis: [
+          { label: 'Presupuesto Vigente', value: `$${fmt(totalCatBudgetEffective)}` },
+          { label: 'Ejercido Real', value: `$${fmt(totalCatBudgetSpent + uncategorizedSpent)}` },
+          {
+            label: 'Disponible / Diferencia',
+            value: `$${fmt(totalCatBudgetEffective - (totalCatBudgetSpent + uncategorizedSpent))}`,
+          },
+        ],
+        columns: [
+          { header: 'Rubro / Categoría', key: 'label', width: 24 },
+          { header: 'Ppto. Base', key: 'base', format: 'currency', width: 15 },
+          { header: 'Adicionales (+)', key: 'adic', format: 'currency', width: 15 },
+          { header: 'Deductivas (−)', key: 'ded', format: 'currency', width: 15 },
+          { header: 'Ppto. Vigente', key: 'effective', format: 'currency', width: 16 },
+          { header: 'Ejercido Real', key: 'spent', format: 'currency', width: 16 },
+          { header: 'Disponible / Sobregiro', key: 'diff', format: 'currency', width: 16 },
+          { header: 'Avance %', key: 'pct', width: 10 },
+        ],
+        rows: categoryBudgetRows.map((r) => ({
+          label: r.label,
+          base: r.base,
+          adic: r.adic,
+          ded: r.ded,
+          effective: r.effective,
+          spent: r.spent,
+          diff: r.diff,
+          pct: r.effective > 0 ? `${r.pct.toFixed(1)}%` : r.spent > 0 ? 'Sin ppto.' : '0.0%',
+        })),
+        summaryRow: {
+          label: 'TOTAL PRESUPUESTO POR RUBRO',
+          base: totalCatBudgetBase,
+          adic: totalCatBudgetAdic,
+          ded: totalCatBudgetDed,
+          effective: totalCatBudgetEffective,
+          spent: totalCatBudgetSpent,
+          diff: totalCatBudgetEffective - totalCatBudgetSpent,
+        },
+      });
+    };
+
+    const handleExportIncomesOnly = (format: 'excel' | 'pdf') => {
+      if (isExpensesOnlyUser) return;
+      const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+      fn({
+        ...projectBrand,
+        filename: `CDO_Ingresos_${safeProjectSlug}`,
+        sheetName: 'Ingresos Proyecto',
+        title: `Ingresos del Proyecto · ${proj.name}`,
+        subtitle: `Cliente: ${clientName} · ${filteredIncomes.length} movimiento(s)`,
+        orientation: 'landscape',
+        kpis: [
+          { label: 'Cobros Activos', value: String(filteredIncomesTotals.count) },
+          { label: 'Subtotal s/IVA', value: `$${fmt(filteredIncomesTotals.subtotal)}` },
+          { label: 'IVA 16%', value: `$${fmt(filteredIncomesTotals.iva)}` },
+          { label: 'Total Cobrado', value: `$${fmt(filteredIncomesTotals.total)}` },
+        ],
+        columns: [
+          { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
+          { header: 'Fecha', key: 'date', width: 12 },
+          { header: 'Factura / Ref.', key: 'folio', width: 15 },
+          { header: 'Concepto', key: 'concept', width: 28 },
+          { header: 'Cliente', key: 'client', width: 20 },
+          { header: 'Cuenta Depósito', key: 'account', width: 18 },
+          { header: 'Subtotal s/IVA', key: 'subtotal', format: 'currency', width: 15 },
+          { header: 'IVA 16%', key: 'iva', format: 'currency', width: 14 },
+          { header: 'Total Cobrado', key: 'total', format: 'currency', width: 15 },
+          { header: 'Estado', key: 'status', width: 10 },
+        ],
+        rows: filteredIncomes.map((i) => ({
+          trackingFolio: getDisplayTrackingFolio('I', i),
+          date: i.date,
+          folio: i.invoiceFolio || `#${i.movNumber}`,
+          concept: i.concept,
+          client: i.clientName || '—',
+          account: i.accountName,
+          subtotal: i.subtotal,
+          iva: i.iva,
+          total: i.total,
+          status: i.isActive !== false ? 'Activo' : 'Inactivo',
+        })),
+        summaryRow: {
+          concept: 'TOTAL INGRESOS ACTIVOS',
+          subtotal: filteredIncomesTotals.subtotal,
+          iva: filteredIncomesTotals.iva,
+          total: filteredIncomesTotals.total,
+        },
+      });
+    };
+
+    const handleExportExpensesOnly = (format: 'excel' | 'pdf') => {
+      const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+      const filterDesc = [
+        expCategoryFilter !== 'ALL'
+          ? expCategoryFilter === 'UNASSIGNED'
+            ? 'Rubro: Sin clasificar'
+            : `Rubro: ${EXPENSE_CATEGORY_LABELS[expCategoryFilter]}`
+          : null,
+        expContractorFilter !== 'ALL'
+          ? expContractorFilter === 'NONE'
+            ? 'Pago directo'
+            : `Contratista/Prov.: ${projectContractorOptions.find((c) => c.id === expContractorFilter)?.name || ''}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      fn({
+        ...projectBrand,
+        filename: `CDO_Egresos_${safeProjectSlug}`,
+        sheetName: 'Egresos Proyecto',
+        title: `Egresos del Proyecto · ${proj.name}`,
+        subtitle: filterDesc || `Todos los egresos · ${filteredExpenses.length} movimiento(s)`,
+        orientation: 'landscape',
+        kpis: [
+          { label: 'Autorizados', value: String(filteredExpensesTotals.count) },
+          { label: 'Subtotal s/IVA', value: `$${fmt(filteredExpensesTotals.subtotal)}` },
+          { label: 'IVA 16%', value: `$${fmt(filteredExpensesTotals.iva)}` },
+          { label: 'Total Egresos', value: `$${fmt(filteredExpensesTotals.total)}` },
+        ],
+        columns: [
+          { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
+          { header: 'Fecha', key: 'date', width: 12 },
+          { header: 'Rubro', key: 'category', width: 18 },
+          { header: 'Concepto', key: 'concept', width: 26 },
+          { header: 'Contratista / Prov.', key: 'contractor', width: 20 },
+          { header: 'Cuenta Origen', key: 'account', width: 18 },
+          { header: 'Autorización', key: 'approval', width: 12 },
+          { header: 'Retención', key: 'retention', format: 'currency', width: 13 },
+          { header: 'Total Neto', key: 'total', format: 'currency', width: 15 },
+        ],
+        rows: filteredExpenses.map((e) => ({
+          trackingFolio: getDisplayTrackingFolio('E', e),
+          date: e.date,
+          category: e.category ? EXPENSE_CATEGORY_LABELS[e.category] : 'Sin clasificar',
+          concept: e.concept,
+          contractor: e.contractorName || '—',
+          account: e.accountName,
+          approval: e.approvalStatus,
+          retention: e.retentionAmount || 0,
+          total: e.total,
+        })),
+        summaryRow: {
+          concept: 'TOTAL EGRESOS AUTORIZADOS',
+          retention: filteredExpenses
+            .filter((e) => e.isActive !== false && e.approvalStatus === 'autorizado')
+            .reduce((s, e) => s + (e.retentionAmount || 0), 0),
+          total: filteredExpensesTotals.total,
+        },
+      });
+    };
+
+    const handleExportAllContractors = (format: 'excel' | 'pdf') => {
+      const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+      fn({
+        ...projectBrand,
+        filename: `CDO_Contratistas_${safeProjectSlug}`,
+        sheetName: 'Contratistas y Prov',
+        title: `Contratistas y Proveedores · ${proj.name}`,
+        subtitle: `${contractorLedger.length} contratista(s)/proveedor(es) · Saldo exigible: $${fmt(porPagarContratistas)}`,
+        orientation: 'landscape',
+        kpis: [
+          { label: 'Total Contratado', value: `$${fmt(totalContratadoObra)}` },
+          { label: 'Pagado Neto', value: `$${fmt(totalPagadoContratistas)}` },
+          { label: 'Retenido Real', value: `$${fmt(totalRetenidoRealAcumulado)}` },
+          { label: 'Saldo por Pagar', value: `$${fmt(porPagarContratistas)}` },
+        ],
+        columns: [
+          { header: 'Contratista / Proveedor', key: 'contractor', width: 22 },
+          { header: 'Tipo', key: 'entityType', width: 12 },
+          { header: 'Rubro Principal', key: 'category', width: 16 },
+          { header: 'Contrato Vigente', key: 'contracted', format: 'currency', width: 15 },
+          { header: 'Retenido Real', key: 'retainedReal', format: 'currency', width: 14 },
+          { header: 'Pagado Neto', key: 'paid', format: 'currency', width: 14 },
+          { header: 'Saldo Exigible', key: 'pending', format: 'currency', width: 14 },
+          { header: 'Avance %', key: 'progress', width: 10 },
+        ],
+        rows: contractorLedger.map((c) => ({
+          contractor: c.contractorName,
+          entityType: c.entityType === 'proveedor' ? 'Proveedor' : 'Contratista',
+          category: c.primaryCategory ? EXPENSE_CATEGORY_LABELS[c.primaryCategory] : '—',
+          contracted: c.totalContracted,
+          retainedReal: c.actualRetainedTotal,
+          paid: c.totalPaid,
+          pending: c.pendingBalance,
+          progress: c.totalContracted > 0 ? `${c.progressPct.toFixed(1)}%` : 'Sin contrato',
+        })),
+        summaryRow: {
+          contractor: 'TOTALES EN OBRA',
+          contracted: totalContratadoObra,
+          retainedReal: totalRetenidoRealAcumulado,
+          paid: totalPagadoContratistas,
+          pending: porPagarContratistas,
+        },
+      });
+    };
+
+    const handleExportSingleContractor = (
+      row: (typeof contractorLedger)[number],
+      format: 'excel' | 'pdf'
+    ) => {
+      const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+      const entityLabel = row.entityType === 'proveedor' ? 'Proveedor' : 'Contratista';
+      const ctrSlug = row.contractorName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+      const ctrPayments = allProjExpenses
+        .filter((e) => e.contractorId === row.contractorId && e.isActive !== false)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.timestamp - a.timestamp);
+
+      fn({
+        ...projectBrand,
+        filename: `CDO_EstadoCuenta_${ctrSlug}_${safeProjectSlug}`,
+        sheetName: 'Estado de Cuenta',
+        title: `Estado de Cuenta ${entityLabel} · ${row.contractorName}`,
+        subtitle: `Proyecto: ${proj.name} · Contratado: $${fmt(row.totalContracted)} · Pagado: $${fmt(row.totalPaid)} · Retenido Real: $${fmt(row.actualRetainedTotal)} · Por Pagar: $${fmt(row.pendingBalance)}`,
+        orientation: 'landscape',
+        kpis: [
+          { label: 'Contrato Vigente', value: `$${fmt(row.totalContracted)}` },
+          { label: 'Retenido Real', value: `$${fmt(row.actualRetainedTotal)}` },
+          { label: 'Total Pagado Neto', value: `$${fmt(row.totalPaid)}` },
+          { label: 'Saldo por Pagar', value: `$${fmt(row.pendingBalance)}` },
+        ],
+        columns: [
+          { header: 'Folio Seg.', key: 'folio', width: 13 },
+          { header: 'Fecha', key: 'date', width: 12 },
+          { header: 'Rubro', key: 'category', width: 18 },
+          { header: 'Concepto del Pago', key: 'concept', width: 28 },
+          { header: 'Cuenta Origen', key: 'account', width: 18 },
+          { header: 'Estatus', key: 'status', width: 12 },
+          { header: 'Retención %', key: 'retPct', width: 11 },
+          { header: 'Retención ($)', key: 'retAmt', format: 'currency', width: 14 },
+          { header: 'Pagado Neto', key: 'total', format: 'currency', width: 15 },
+        ],
+        rows: ctrPayments.map((e) => ({
+          folio: getDisplayTrackingFolio('E', e),
+          date: e.date,
+          category: e.category ? EXPENSE_CATEGORY_LABELS[e.category] : 'Sin clasificar',
+          concept: e.concept,
+          account: e.accountName,
+          status: e.approvalStatus,
+          retPct: `${(e.retentionPct || 0).toFixed(1)}%`,
+          retAmt: e.retentionAmount || 0,
+          total: e.total,
+        })),
+        summaryRow: {
+          concept: `TOTAL PAGOS AUTORIZADOS (${row.paidCount})`,
+          retAmt: row.actualRetainedTotal,
+          total: row.totalPaid,
+        },
+      });
+    };
+
+    const handleExportLoansOnly = (format: 'excel' | 'pdf') => {
+      const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+      fn({
+        ...projectBrand,
+        filename: `CDO_Prestamos_${safeProjectSlug}`,
+        sheetName: 'Prestamos y Tarjetas',
+        title: `Préstamos y Tarjetas · ${proj.name}`,
+        subtitle: `Deuda atribuible a esta obra: $${fmt(deudaPrestamos)}`,
+        orientation: 'landscape',
+        columns: [
+          { header: 'Fecha', key: 'date', width: 12 },
+          { header: 'Origen', key: 'origin', width: 18 },
+          { header: 'Concepto', key: 'title', width: 26 },
+          { header: 'Banco / Acreedor', key: 'institution', width: 18 },
+          { header: 'Usado en Obra', key: 'used', format: 'currency', width: 15 },
+          { header: 'Abonado', key: 'paid', format: 'currency', width: 15 },
+          { header: 'Saldo Obra', key: 'remaining', format: 'currency', width: 16 },
+          { header: 'Estatus', key: 'status', width: 12 },
+        ],
+        rows: filteredDossierLoanRows.map((row) => ({
+          date: row.loan.date,
+          origin: row.isDirectProjectLoan
+            ? 'Directo en Obra'
+            : `Compartido (${row.expenseCount} mov.)`,
+          title: row.loan.title,
+          institution: row.loan.institution,
+          used: row.usedInProject,
+          paid: row.allocatedPaid,
+          remaining: row.remainingForProject,
+          status: row.loan.status,
+        })),
+        summaryRow: {
+          title: 'TOTAL DEUDA DE ESTA OBRA',
+          used: filteredDossierLoanRows
+            .filter((r) => r.loan.isActive !== false && r.loan.status !== 'rechazado')
+            .reduce((s, r) => s + r.usedInProject, 0),
+          paid: filteredDossierLoanRows
+            .filter((r) => r.loan.isActive !== false && r.loan.status !== 'rechazado')
+            .reduce((s, r) => s + r.allocatedPaid, 0),
+          remaining: filteredDossierLoanRows
+            .filter((r) => r.loan.isActive !== false && r.loan.status !== 'rechazado')
+            .reduce((s, r) => s + r.remainingForProject, 0),
+        },
+      });
+    };
+
     const buildFullProjectReportConfig = () => {
       const safeFile = `CDO_Expediente_${proj.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32)}`;
       return {
+        ...projectBrand,
         filename: safeFile,
         projectName: proj.name,
         subtitle: `Cliente: ${clientName} · Empresa: ${companyName} · Base: ${taxMode === 'con_iva' ? 'Con IVA 16%' : 'Sin IVA'}`,
@@ -1181,17 +1578,38 @@ export const CODProyectosView: React.FC = () => {
           { label: 'Empresa', value: companyName },
           { label: 'Cliente Asociado', value: clientName },
           { label: 'RFC Cliente', value: clientObj?.rfc || '—' },
-          { label: 'Valor Obra Vigente (Cliente)', value: contractValue > 0 ? `$${fmt(contractValue)}` : '—' },
+          ...(!isExpensesOnlyUser
+            ? [
+                {
+                  label: 'Valor Obra Vigente (Cliente)',
+                  value: contractValue > 0 ? `$${fmt(contractValue)}` : '—',
+                },
+                {
+                  label: 'Honorario Reconocible Hoy',
+                  value:
+                    projectFeeMetrics.forecastFeeAmount > 0
+                      ? `$${fmt(projectFeeMetrics.recognizedFeeAmount)} de $${fmt(projectFeeMetrics.forecastFeeAmount)} (${projectFeeMetrics.progressPct.toFixed(1)}%)`
+                      : '—',
+                },
+              ]
+            : []),
           { label: 'Presupuesto Costo Vigente', value: estimatedCostBudget > 0 ? `$${fmt(estimatedCostBudget)}` : '—' },
           { label: 'Estado del Proyecto', value: isProjActive ? 'Activo' : 'Inactivo' },
         ],
-        kpis: [
-          { label: `Ingresos (${activeIncomesCount})`, value: `$${fmt(totalIngresos)}` },
-          { label: `Egresos (${authExpensesCount})`, value: `$${fmt(totalEgresos)}` },
-          { label: 'Utilidad / Flujo Neto', value: `$${fmt(flujoNeto)}` },
-          { label: 'Por Pagar Contratistas', value: `$${fmt(porPagarContratistas)}` },
-          { label: 'Préstamos Pendientes', value: `$${fmt(deudaPrestamos)}` },
-        ],
+        kpis: isExpensesOnlyUser
+          ? [
+              { label: `Egresos (${authExpensesCount})`, value: `$${fmt(totalEgresos)}` },
+              { label: 'Presupuesto Costo', value: `$${fmt(estimatedCostBudget)}` },
+              { label: 'Por Pagar Contratistas', value: `$${fmt(porPagarContratistas)}` },
+              { label: 'Préstamos Pendientes', value: `$${fmt(deudaPrestamos)}` },
+            ]
+          : [
+              { label: `Ingresos (${activeIncomesCount})`, value: `$${fmt(totalIngresos)}` },
+              { label: `Egresos (${authExpensesCount})`, value: `$${fmt(totalEgresos)}` },
+              { label: 'Utilidad / Flujo Neto', value: `$${fmt(flujoNeto)}` },
+              { label: 'Por Pagar Contratistas', value: `$${fmt(porPagarContratistas)}` },
+              { label: 'Préstamos Pendientes', value: `$${fmt(deudaPrestamos)}` },
+            ],
         sections: [
           {
             sheetName: 'Presupuesto por Rubro',
@@ -1248,40 +1666,44 @@ export const CODProyectosView: React.FC = () => {
               status: a.isActive !== false ? 'Activo' : 'Inactivo',
             })),
           },
-          {
-            sheetName: 'Ingresos',
-            title: 'Ingresos del Proyecto',
-            columns: [
-              { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
-              { header: 'Fecha', key: 'date', width: 12 },
-              { header: 'Factura / Ref.', key: 'folio', width: 15 },
-              { header: 'Concepto', key: 'concept', width: 28 },
-              { header: 'Cliente', key: 'client', width: 20 },
-              { header: 'Cuenta Depósito', key: 'account', width: 18 },
-              { header: 'Subtotal s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
-              { header: 'IVA 16%', key: 'iva', format: 'currency' as const, width: 14 },
-              { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 15 },
-              { header: 'Estado', key: 'status', width: 11 },
-            ],
-            rows: filteredIncomes.map((i) => ({
-              trackingFolio: getDisplayTrackingFolio('I', i),
-              date: i.date,
-              folio: i.invoiceFolio || `#${i.movNumber}`,
-              concept: i.concept,
-              client: i.clientName || '—',
-              account: i.accountName,
-              subtotal: i.subtotal,
-              iva: i.iva,
-              total: i.total,
-              status: i.isActive !== false ? 'Activo' : 'Inactivo',
-            })),
-            summaryRow: {
-              concept: 'TOTAL INGRESOS ACTIVOS',
-              subtotal: filteredIncomesTotals.subtotal,
-              iva: filteredIncomesTotals.iva,
-              total: filteredIncomesTotals.total,
-            },
-          },
+          ...(!isExpensesOnlyUser
+            ? [
+                {
+                  sheetName: 'Ingresos',
+                  title: 'Ingresos del Proyecto',
+                  columns: [
+                    { header: 'Folio Seg.', key: 'trackingFolio', width: 13 },
+                    { header: 'Fecha', key: 'date', width: 12 },
+                    { header: 'Factura / Ref.', key: 'folio', width: 15 },
+                    { header: 'Concepto', key: 'concept', width: 28 },
+                    { header: 'Cliente', key: 'client', width: 20 },
+                    { header: 'Cuenta Depósito', key: 'account', width: 18 },
+                    { header: 'Subtotal s/IVA', key: 'subtotal', format: 'currency' as const, width: 15 },
+                    { header: 'IVA 16%', key: 'iva', format: 'currency' as const, width: 14 },
+                    { header: 'Total c/IVA', key: 'total', format: 'currency' as const, width: 15 },
+                    { header: 'Estado', key: 'status', width: 11 },
+                  ],
+                  rows: filteredIncomes.map((i) => ({
+                    trackingFolio: getDisplayTrackingFolio('I', i),
+                    date: i.date,
+                    folio: i.invoiceFolio || `#${i.movNumber}`,
+                    concept: i.concept,
+                    client: i.clientName || '—',
+                    account: i.accountName,
+                    subtotal: i.subtotal,
+                    iva: i.iva,
+                    total: i.total,
+                    status: i.isActive !== false ? 'Activo' : 'Inactivo',
+                  })),
+                  summaryRow: {
+                    concept: 'TOTAL INGRESOS ACTIVOS',
+                    subtotal: filteredIncomesTotals.subtotal,
+                    iva: filteredIncomesTotals.iva,
+                    total: filteredIncomesTotals.total,
+                  },
+                },
+              ]
+            : []),
           {
             sheetName: 'Egresos',
             title: 'Egresos del Proyecto (por Rubro y Contratista)',
@@ -1439,7 +1861,7 @@ export const CODProyectosView: React.FC = () => {
             >
               {(selectedCompanyFilter !== 'ALL'
                 ? filteredDirectory.map((d) => d.proj)
-                : costCenters
+                : visibleCostCenters
               ).map((p) => (
                 <option key={p.id} value={p.id}>
                   Proyecto: {p.name} {p.isActive === false ? '(Inactivo)' : ''}
@@ -1571,20 +1993,22 @@ export const CODProyectosView: React.FC = () => {
                   </select>
                 )}
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-amber-300 mb-1">
-                  Valor Obra / Venta Cliente ($)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={editForm.contractValue}
-                  onChange={(e) => setEditForm({ ...editForm, contractValue: e.target.value })}
-                  placeholder="0.00"
-                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
-                />
-              </div>
+              {!isExpensesOnlyUser && (
+                <div>
+                  <label className="block text-[11px] font-bold text-amber-300 mb-1">
+                    Valor Obra / Venta Cliente ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editForm.contractValue}
+                    onChange={(e) => setEditForm({ ...editForm, contractValue: e.target.value })}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
                   Presupuesto Costo Base ($)
@@ -1601,6 +2025,24 @@ export const CODProyectosView: React.FC = () => {
                   className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
                 />
               </div>
+              {!isExpensesOnlyUser && (
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-300 mb-1">
+                    Honorario Pronosticado ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editForm.forecastFeeAmount}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, forecastFeeAmount: e.target.value })
+                    }
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                  />
+                </div>
+              )}
 
               {/* Per-Category Budget Breakdown Editor */}
               <div className="sm:col-span-6 bg-white/5 border border-white/15 rounded-xl p-3 space-y-2">
@@ -1657,6 +2099,7 @@ export const CODProyectosView: React.FC = () => {
                     if (editForm.name.trim()) {
                       const saleNum = parseFloat(editForm.contractValue);
                       const costNum = parseFloat(editForm.estimatedCostBudget);
+                      const feeNum = parseFloat(editForm.forecastFeeAmount);
                       const parsedCats: Partial<Record<ExpenseCategory, number>> = {};
                       ALL_EXPENSE_CATEGORIES.forEach((cat) => {
                         const n = parseFloat(editCatBudgets[cat] || '');
@@ -1671,7 +2114,13 @@ export const CODProyectosView: React.FC = () => {
                           selectedCompanyFilter !== 'ALL'
                             ? selectedCompanyFilter
                             : editForm.companyId || undefined,
-                        contractValue: Number.isFinite(saleNum) ? Math.max(0, saleNum) : 0,
+                        ...(!isExpensesOnlyUser
+                          ? {
+                              contractValue: Number.isFinite(saleNum) ? Math.max(0, saleNum) : 0,
+                              forecastFeeAmount:
+                                Number.isFinite(feeNum) && feeNum > 0 ? Math.max(0, feeNum) : 0,
+                            }
+                          : {}),
                         estimatedCostBudget:
                           Number.isFinite(costNum) && costNum > 0
                             ? Math.max(0, costNum)
@@ -1697,13 +2146,16 @@ export const CODProyectosView: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-4">
+              {/* Row 1: Full-Width Project Title & Identity (Zero Overlap) */}
               <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   <HardHat className="w-5 h-5 text-amber-400 shrink-0" />
-                  <h1 className="text-xl md:text-2xl font-black tracking-tight">{proj.name}</h1>
+                  <h1 className="text-xl md:text-2xl font-black tracking-tight break-words">
+                    {proj.name}
+                  </h1>
                   <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
                       isProjActive
                         ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
                         : 'bg-slate-600 text-slate-200'
@@ -1711,6 +2163,11 @@ export const CODProyectosView: React.FC = () => {
                   >
                     {isProjActive ? 'Proyecto Activo' : 'Proyecto Inactivo'}
                   </span>
+                  {isExpensesOnlyUser && (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-400/20 text-amber-200 border border-amber-400/30 shrink-0">
+                      Vista Solo Egresos de Obra
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
                   <span className="inline-flex items-center gap-1.5">
@@ -1728,18 +2185,21 @@ export const CODProyectosView: React.FC = () => {
                 </div>
               </div>
 
+              {/* Row 2: Dedicated Action Bar Below Divider */}
               {!isReadOnlyUser && (
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
                   {isProjActive && (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => jumpNewIncome(proj.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Nuevo Ingreso</span>
-                      </button>
+                      {!isExpensesOnlyUser && (
+                        <button
+                          type="button"
+                          onClick={() => jumpNewIncome(proj.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Nuevo Ingreso</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => jumpNewExpense(proj.id)}
@@ -1756,6 +2216,15 @@ export const CODProyectosView: React.FC = () => {
                         <Sliders className="w-3.5 h-3.5" />
                         <span>+ Adicional / Deductiva</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowExcelImportModal(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-500 hover:bg-teal-600 text-white text-xs font-bold rounded-xl cursor-pointer shadow-2xs"
+                        title="Descargar plantilla oficial o importar Presupuesto, Ingresos, Egresos y Contratistas desde Excel"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Importar Excel</span>
+                      </button>
                     </>
                   )}
                   <button
@@ -1767,6 +2236,7 @@ export const CODProyectosView: React.FC = () => {
                         companyId: proj.companyId || '',
                         contractValue: String(proj.contractValue || ''),
                         estimatedCostBudget: String(proj.estimatedCostBudget || ''),
+                        forecastFeeAmount: String(proj.forecastFeeAmount || ''),
                       });
                       const initialCats: Partial<Record<ExpenseCategory, string>> = {};
                       ALL_EXPENSE_CATEGORIES.forEach((cat) => {
@@ -1781,46 +2251,56 @@ export const CODProyectosView: React.FC = () => {
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Editar / Presupuesto</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleCostCenterActive(proj.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-amber-400/20 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                    <span>{isProjActive ? 'Desactivar' : 'Reactivar'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openDeleteProjectModal(proj)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-bold rounded-xl cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Borrar</span>
-                  </button>
+                  {!isExpensesOnlyUser && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleCostCenterActive(proj.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-amber-400/20 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                        <span>{isProjActive ? 'Desactivar' : 'Reactivar'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDeleteProjectModal(proj)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/20 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-bold rounded-xl cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Borrar</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {/* 5 Financial KPIs of the Project */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
-          <button
-            type="button"
-            onClick={() => setDetailTab('ingresos')}
-            className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-              <span>INGRESOS DEL PROYECTO</span>
-              <TrendingUp className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 text-xl lg:text-2xl font-black text-emerald-700 font-mono tabular-nums">
-              ${fmt(totalIngresos)}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">
-              {activeIncomesCount} ingreso(s) · {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
-            </div>
-          </button>
+        {/* Financial KPIs of the Project (hides Ingresos & Utilidad for Solo Egresos profiles) */}
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 ${
+            isExpensesOnlyUser ? 'lg:grid-cols-3' : 'lg:grid-cols-3 xl:grid-cols-5'
+          }`}
+        >
+          {!isExpensesOnlyUser && (
+            <button
+              type="button"
+              onClick={() => setDetailTab('ingresos')}
+              className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>INGRESOS DEL PROYECTO</span>
+                <TrendingUp className="w-4 h-4 text-emerald-600" />
+              </div>
+              <div className="mt-2 text-xl lg:text-2xl font-black text-emerald-700 font-mono tabular-nums">
+                ${fmt(totalIngresos)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {activeIncomesCount} ingreso(s) · {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
+              </div>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1840,24 +2320,26 @@ export const CODProyectosView: React.FC = () => {
             </div>
           </button>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-              <span>UTILIDAD / FLUJO NETO</span>
-              <Wallet className="w-4 h-4 text-[#0B2545]" />
+          {!isExpensesOnlyUser && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                <span>UTILIDAD / FLUJO NETO</span>
+                <Wallet className="w-4 h-4 text-[#0B2545]" />
+              </div>
+              <div
+                className={`mt-2 text-xl lg:text-2xl font-black font-mono tabular-nums ${
+                  flujoNeto >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
+                }`}
+              >
+                {flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(flujoNeto))}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                {totalIngresos > 0
+                  ? `Margen neto: ${marginPct.toFixed(1)}%`
+                  : 'Ingresos menos egresos'}
+              </div>
             </div>
-            <div
-              className={`mt-2 text-xl lg:text-2xl font-black font-mono tabular-nums ${
-                flujoNeto >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
-              }`}
-            >
-              {flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(flujoNeto))}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">
-              {totalIngresos > 0
-                ? `Margen neto: ${marginPct.toFixed(1)}%`
-                : 'Ingresos menos egresos'}
-            </div>
-          </div>
+          )}
 
           <button
             type="button"
@@ -1899,9 +2381,9 @@ export const CODProyectosView: React.FC = () => {
         </div>
 
         {/* Project Sale Value / Por Cobrar al Cliente & Cost Budget Control Strip */}
-        {(contractValue > 0 || estimatedCostBudget > 0) && (
+        {((!isExpensesOnlyUser && contractValue > 0) || estimatedCostBudget > 0) && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {contractValue > 0 && (
+            {!isExpensesOnlyUser && contractValue > 0 && (
               <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-2xs space-y-2">
                 <div className="flex items-center justify-between text-xs gap-2">
                   <span className="font-black text-slate-800 uppercase tracking-wide">
@@ -2114,17 +2596,25 @@ export const CODProyectosView: React.FC = () => {
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: 'movimientos', label: 'Estado de Cuenta', count: unifiedLedger.length },
+                  ...(!isExpensesOnlyUser
+                    ? [{ id: 'movimientos' as const, label: 'Estado de Cuenta', count: unifiedLedger.length }]
+                    : []),
                   {
-                    id: 'presupuesto',
+                    id: 'presupuesto' as const,
                     label: 'Presupuesto y Adicionales',
                     count: projAdjustmentsList.length,
                   },
-                  { id: 'ingresos', label: 'Ingresos', count: filteredIncomes.length },
-                  { id: 'egresos', label: 'Egresos por Rubro', count: filteredExpenses.length },
-                  { id: 'contratistas', label: 'Contratistas, Proveedores y Saldos', count: contractorLedger.length },
-                  { id: 'prestamos', label: 'Préstamos y Tarjetas', count: filteredDossierLoanRows.length },
-                ] as const
+                  ...(!isExpensesOnlyUser
+                    ? [{ id: 'ingresos' as const, label: 'Ingresos', count: filteredIncomes.length }]
+                    : []),
+                  { id: 'egresos' as const, label: 'Egresos por Rubro', count: filteredExpenses.length },
+                  {
+                    id: 'contratistas' as const,
+                    label: 'Contratistas, Proveedores y Saldos',
+                    count: contractorLedger.length,
+                  },
+                  { id: 'prestamos' as const, label: 'Préstamos y Tarjetas', count: filteredDossierLoanRows.length },
+                ]
               ).map((tab) => (
                 <button
                   key={tab.id}
@@ -2193,60 +2683,246 @@ export const CODProyectosView: React.FC = () => {
             </div>
           </div>
 
-          {/* SUBTAB NEW: PRESUPUESTO POR RUBRO + ADICIONALES Y DEDUCTIVAS */}
+          {/* SUBTAB NEW: PRESUPUESTO POR RUBRO + HONORARIOS + ADICIONALES Y DEDUCTIVAS */}
           {detailTab === 'presupuesto' && (
             <div className="p-4 space-y-6">
+              {/* Honorarios / Utilidad Reconocible (Proporcional a lo Erogado) */}
+              {!isExpensesOnlyUser && (
+                <div className="bg-emerald-50/50 border border-emerald-200 rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Scale className="w-4 h-4 text-emerald-700" />
+                      <div>
+                        <h3 className="text-xs font-black text-emerald-950 uppercase tracking-wide">
+                          Honorarios / Utilidad Reconocible (Proporcional a lo Erogado)
+                        </h3>
+                        <p className="text-[11px] text-emerald-800">
+                          Avance automático: Erogado Real (${fmt(totalEgresosReal)}) ÷ Presupuesto Costo (${fmt(estimatedCostBudget)}) ={' '}
+                          <strong>{projectFeeMetrics.progressPct.toFixed(1)}%</strong> · Se suma automáticamente al análisis vs. Gastos de Oficina en Resumen.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <div className="bg-white border border-emerald-200/80 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">
+                        Honorario Pronosticado
+                      </div>
+                      <div className="text-base font-black font-mono text-slate-900 mt-0.5">
+                        ${fmt(projectFeeMetrics.forecastFeeAmount)}
+                      </div>
+                    </div>
+                    <div className="bg-white border border-emerald-200/80 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">
+                        % Avance Erogado
+                      </div>
+                      <div className="text-base font-black font-mono text-[#0B2545] mt-0.5">
+                        {projectFeeMetrics.progressPct.toFixed(1)}%
+                      </div>
+                    </div>
+                    <div className="bg-emerald-600 text-white rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-emerald-100">
+                        Reconocible Hoy
+                      </div>
+                      <div className="text-base font-black font-mono mt-0.5">
+                        ${fmt(projectFeeMetrics.recognizedFeeAmount)}
+                      </div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">
+                        Ya Retirado de Obra
+                      </div>
+                      <div className="text-base font-black font-mono text-slate-700 mt-0.5">
+                        ${fmt(projectFeeMetrics.withdrawnFeeAmount)}
+                      </div>
+                    </div>
+                    <div className="bg-[#0B2545] text-white rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-amber-300">
+                        Disponible por Retirar
+                      </div>
+                      <div className="text-base font-black font-mono mt-0.5">
+                        ${fmt(projectFeeMetrics.availableToWithdraw)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!isReadOnlyUser && (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end pt-2 border-t border-emerald-200/80">
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Pronóstico de Honorario / Utilidad ($)
+                        </label>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={feeForecastInput !== '' ? feeForecastInput : String(proj.forecastFeeAmount || '')}
+                            onChange={(e) => setFeeForecastInput(e.target.value)}
+                            placeholder="Ej. 250000"
+                            className="flex-1 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const raw = feeForecastInput !== '' ? feeForecastInput : String(proj.forecastFeeAmount || '0');
+                              const val = Math.max(0, parseFloat(raw) || 0);
+                              updateCostCenter(proj.id, { forecastFeeAmount: val });
+                              setFeeForecastInput('');
+                              setFeeSavedFeedback(`Honorario pronosticado actualizado a $${fmt(val)}.`);
+                            }}
+                            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer shrink-0"
+                          >
+                            Guardar
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Registrar Retiro de Honorarios (+$)
+                        </label>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={feeQuickAddInput}
+                            onChange={(e) => setFeeQuickAddInput(e.target.value)}
+                            placeholder="Monto a retirar hoy"
+                            className="flex-1 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const addVal = parseFloat(feeQuickAddInput);
+                              if (!Number.isFinite(addVal) || addVal <= 0) return;
+                              const nextTotal = Math.round(((proj.feeWithdrawnAmount || 0) + addVal) * 100) / 100;
+                              updateCostCenter(proj.id, { feeWithdrawnAmount: nextTotal });
+                              setFeeQuickAddInput('');
+                              setFeeSavedFeedback(`Se sumó retiro por $${fmt(addVal)}. Retirado acumulado: $${fmt(nextTotal)}.`);
+                            }}
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer shrink-0"
+                          >
+                            + Retirar
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Ajustar Total Retirado Acumulado ($)
+                        </label>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={feeWithdrawnInput !== '' ? feeWithdrawnInput : String(proj.feeWithdrawnAmount || '')}
+                            onChange={(e) => setFeeWithdrawnInput(e.target.value)}
+                            placeholder="0.00"
+                            className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const raw = feeWithdrawnInput !== '' ? feeWithdrawnInput : String(proj.feeWithdrawnAmount || '0');
+                              const val = Math.max(0, parseFloat(raw) || 0);
+                              updateCostCenter(proj.id, { feeWithdrawnAmount: val });
+                              setFeeWithdrawnInput('');
+                              setFeeSavedFeedback(`Total retirado ajustado a $${fmt(val)}.`);
+                            }}
+                            className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold rounded-lg cursor-pointer shrink-0"
+                          >
+                            Ajustar
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {feeSavedFeedback && (
+                    <div className="text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{feeSavedFeedback}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Section A: Presupuesto por Rubro vs Egresos Reales */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
                       <Sliders className="w-4 h-4 text-[#0B2545]" />
-                      <span>Control Presupuestal por Rubro vs. Gasto Real (c/IVA)</span>
+                      <span>Control Presupuestal por Rubro vs. Gasto Real</span>
                     </h3>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       Compara lo presupuestado (Base + Adicionales − Deductivas) contra los egresos autorizados en cada rubro. Al capturar egresos el sistema te avisará si estás por exceder el rubro.
                     </p>
                   </div>
-                  {!isReadOnlyUser && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {projContracts.some((pc) => pc.isActive !== false) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleExportBudgetOnly('excel')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-lg cursor-pointer"
+                      title="Exportar solo Presupuesto por Rubro a Excel"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Excel Presupuesto</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportBudgetOnly('pdf')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold rounded-lg cursor-pointer"
+                      title="Exportar solo Presupuesto por Rubro a PDF"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>PDF Presupuesto</span>
+                    </button>
+                    {!isReadOnlyUser && (
+                      <>
+                        {projContracts.some((pc) => pc.isActive !== false) && (
+                          <button
+                            type="button"
+                            onClick={handleSyncCommitmentsToBudget}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                            title="Actualiza el presupuesto por rubro (incl. Materiales y Subcontratos) con los compromisos vigentes de Contratistas y Proveedores"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Sincronizar compromisos</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={handleSyncCommitmentsToBudget}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-bold rounded-xl cursor-pointer"
-                          title="Actualiza el presupuesto por rubro (incl. Materiales y Subcontratos) con los compromisos vigentes de Contratistas y Proveedores"
+                          onClick={() => {
+                            setEditForm({
+                              name: proj.name,
+                              clientId: proj.clientId || '',
+                              companyId: proj.companyId || '',
+                              contractValue: String(proj.contractValue || ''),
+                              estimatedCostBudget: String(proj.estimatedCostBudget || ''),
+                              forecastFeeAmount: String(proj.forecastFeeAmount || ''),
+                            });
+                            const initialCats: Partial<Record<ExpenseCategory, string>> = {};
+                            ALL_EXPENSE_CATEGORIES.forEach((cat) => {
+                              const v = proj.categoryBudgets?.[cat];
+                              if (v && v > 0) initialCats[cat] = String(v);
+                            });
+                            setEditCatBudgets(initialCats);
+                            setIsEditingHeader(true);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
                         >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Sincronizar compromisos a Presupuesto</span>
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Editar Presupuesto</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditForm({
-                            name: proj.name,
-                            clientId: proj.clientId || '',
-                            companyId: proj.companyId || '',
-                            contractValue: String(proj.contractValue || ''),
-                            estimatedCostBudget: String(proj.estimatedCostBudget || ''),
-                          });
-                          const initialCats: Partial<Record<ExpenseCategory, string>> = {};
-                          ALL_EXPENSE_CATEGORIES.forEach((cat) => {
-                            const v = proj.categoryBudgets?.[cat];
-                            if (v && v > 0) initialCats[cat] = String(v);
-                          });
-                          setEditCatBudgets(initialCats);
-                          setIsEditingHeader(true);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Definir / Editar Presupuesto por Rubro</span>
-                      </button>
-                    </div>
-                  )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {syncBudgetFeedback && (
@@ -2433,7 +3109,7 @@ export const CODProyectosView: React.FC = () => {
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">Aplica a *</label>
                     <select
-                      value={projAdjScope}
+                      value={isExpensesOnlyUser ? 'costo_obra' : projAdjScope}
                       onChange={(e) => {
                         const val = e.target.value as 'venta_cliente' | 'costo_obra';
                         setProjAdjScope(val);
@@ -2441,7 +3117,9 @@ export const CODProyectosView: React.FC = () => {
                       }}
                       className="w-full px-2.5 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl cursor-pointer"
                     >
-                      <option value="venta_cliente">Valor Venta Cliente</option>
+                      {!isExpensesOnlyUser && (
+                        <option value="venta_cliente">Valor Venta Cliente</option>
+                      )}
                       <option value="costo_obra">Presupuesto Costo</option>
                     </select>
                   </div>
@@ -2922,8 +3600,32 @@ export const CODProyectosView: React.FC = () => {
           )}
 
           {/* SUBTAB 2: INGRESOS */}
-          {detailTab === 'ingresos' && (
-            <div className="overflow-x-auto">
+          {detailTab === 'ingresos' && !isExpensesOnlyUser && (
+            <div>
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-700">
+                  Ingresos del Proyecto ({filteredIncomes.length} movimiento{filteredIncomes.length === 1 ? '' : 's'})
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleExportIncomesOnly('excel')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel Solo Ingresos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportIncomesOnly('pdf')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>PDF Solo Ingresos</span>
+                  </button>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#0B2545] text-white">
@@ -3130,6 +3832,7 @@ export const CODProyectosView: React.FC = () => {
                   </tfoot>
                 )}
               </table>
+              </div>
             </div>
           )}
 
@@ -3194,14 +3897,34 @@ export const CODProyectosView: React.FC = () => {
                   )}
                 </div>
 
-                <div className="text-xs font-bold text-slate-700 font-mono tabular-nums">
-                  Autorizados filtrados:{' '}
-                  <span className="text-rose-700 font-black">
-                    ${fmt(taxMode === 'con_iva' ? filteredExpensesTotals.total : filteredExpensesTotals.subtotal)}
-                  </span>{' '}
-                  <span className="text-[11px] font-sans font-normal text-slate-500">
-                    ({filteredExpensesTotals.count} mov. · {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-xs font-bold text-slate-700 font-mono tabular-nums">
+                    Autorizados filtrados:{' '}
+                    <span className="text-rose-700 font-black">
+                      ${fmt(taxMode === 'con_iva' ? filteredExpensesTotals.total : filteredExpensesTotals.subtotal)}
+                    </span>{' '}
+                    <span className="text-[11px] font-sans font-normal text-slate-500">
+                      ({filteredExpensesTotals.count} mov. · {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleExportExpensesOnly('excel')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold rounded-lg cursor-pointer"
+                    title="Exportar solo los egresos filtrados a Excel"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel Egresos</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportExpensesOnly('pdf')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-bold rounded-lg cursor-pointer"
+                    title="Exportar solo los egresos filtrados a PDF"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>PDF Egresos</span>
+                  </button>
                 </div>
               </div>
 
@@ -3517,6 +4240,31 @@ export const CODProyectosView: React.FC = () => {
           {/* SUBTAB 4: CONTRATISTAS, RETENCIONES Y SALDOS POR PAGAR */}
           {detailTab === 'contratistas' && (
             <div className="p-4 space-y-5">
+              {/* Tab-specific Report Export Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                <div className="text-xs font-bold text-slate-700">
+                  Resumen de Contratistas y Proveedores en esta Obra ({contractorLedger.length})
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleExportAllContractors('excel')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel Contratistas</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportAllContractors('pdf')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>PDF Contratistas</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Summary Row inside tab */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -3967,7 +4715,23 @@ export const CODProyectosView: React.FC = () => {
                             )}
                           </td>
                           <td className="py-3 px-3 text-center whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleExportSingleContractor(row, 'excel')}
+                                title={`Exportar Estado de Cuenta de ${row.contractorName} (Excel)`}
+                                className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg cursor-pointer"
+                              >
+                                <FileSpreadsheet className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleExportSingleContractor(row, 'pdf')}
+                                title={`Exportar Estado de Cuenta de ${row.contractorName} (PDF)`}
+                                className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -3975,9 +4739,9 @@ export const CODProyectosView: React.FC = () => {
                                   setExpCategoryFilter('ALL');
                                   setDetailTab('egresos');
                                 }}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold rounded-lg cursor-pointer"
+                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold rounded-lg cursor-pointer"
                               >
-                                Ver Pagos ({row.paidCount})
+                                Pagos ({row.paidCount})
                               </button>
                               {isProjActive && !isReadOnlyUser && (
                                 <button
@@ -3985,7 +4749,7 @@ export const CODProyectosView: React.FC = () => {
                                   onClick={() =>
                                     jumpNewExpense(proj.id, row.contractorId, row.primaryCategory)
                                   }
-                                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold rounded-lg cursor-pointer"
+                                  className="px-2 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold rounded-lg cursor-pointer"
                                 >
                                   + Pago
                                 </button>
@@ -4533,9 +5297,27 @@ export const CODProyectosView: React.FC = () => {
                 <span>
                   Incluye tanto <strong>préstamos/tarjetas directos de esta obra</strong> como <strong>préstamos generales o tarjetas de crédito compartidas</strong> con los que se pagaron egresos de este proyecto.
                 </span>
-                <span className="font-mono font-black text-[#0B2545]">
-                  Deuda atribuible a esta obra: ${fmt(deudaPrestamos)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-black text-[#0B2545]">
+                    Deuda obra: ${fmt(deudaPrestamos)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleExportLoansOnly('excel')}
+                    className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold rounded-lg cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportLoansOnly('pdf')}
+                    className="inline-flex items-center gap-1 px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-bold rounded-lg cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>PDF</span>
+                  </button>
+                </div>
               </div>
 
               <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -4792,6 +5574,13 @@ export const CODProyectosView: React.FC = () => {
             onClose={() => setPreviewReceipt(null)}
           />
         )}
+
+        {showExcelImportModal && (
+          <ProjectExcelImportModal
+            project={proj}
+            onClose={() => setShowExcelImportModal(false)}
+          />
+        )}
       </div>
     );
   }
@@ -4924,20 +5713,22 @@ export const CODProyectosView: React.FC = () => {
               </select>
             )}
           </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Valor Venta Cliente ($)
-            </label>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={newProjContractValue}
-              onChange={(e) => setNewProjContractValue(e.target.value)}
-              placeholder="Opcional"
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
-            />
-          </div>
+          {!isExpensesOnlyUser && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Valor Venta Cliente ($)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={newProjContractValue}
+                onChange={(e) => setNewProjContractValue(e.target.value)}
+                placeholder="Opcional"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              />
+            </div>
+          )}
           <div className="flex gap-2">
             <div className="flex-1">
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -4953,6 +5744,22 @@ export const CODProyectosView: React.FC = () => {
                 className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
               />
             </div>
+            {!isExpensesOnlyUser && (
+              <div className="flex-1">
+                <label className="block text-xs font-bold text-emerald-700 mb-1">
+                  Honorario Pron. ($)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={newProjForecastFee}
+                  onChange={(e) => setNewProjForecastFee(e.target.value)}
+                  placeholder="Opcional"
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                />
+              </div>
+            )}
             <button
               type="submit"
               className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer h-[34px] self-end"
@@ -5082,39 +5889,58 @@ export const CODProyectosView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
-                    <div className="text-[10px] font-bold text-emerald-800 uppercase">Ingresos</div>
-                    <div className="text-xs font-black font-mono tabular-nums text-emerald-700 mt-0.5">
-                      ${fmt(item.totalIngresos)}
+                {isExpensesOnlyUser ? (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100">
+                      <div className="text-[10px] font-bold text-rose-800 uppercase">Egresos Obra</div>
+                      <div className="text-xs font-black font-mono tabular-nums text-rose-700 mt-0.5">
+                        ${fmt(item.totalEgresos)}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="text-[10px] font-bold text-slate-600 uppercase">Presupuesto Costo</div>
+                      <div className="text-xs font-black font-mono tabular-nums text-slate-900 mt-0.5">
+                        ${fmt(item.estimatedCostBudget)}
+                      </div>
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100">
-                    <div className="text-[10px] font-bold text-rose-800 uppercase">Egresos</div>
-                    <div className="text-xs font-black font-mono tabular-nums text-rose-700 mt-0.5">
-                      ${fmt(item.totalEgresos)}
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                        <div className="text-[10px] font-bold text-emerald-800 uppercase">Ingresos</div>
+                        <div className="text-xs font-black font-mono tabular-nums text-emerald-700 mt-0.5">
+                          ${fmt(item.totalIngresos)}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-rose-50/70 border border-rose-100">
+                        <div className="text-[10px] font-bold text-rose-800 uppercase">Egresos</div>
+                        <div className="text-xs font-black font-mono tabular-nums text-rose-700 mt-0.5">
+                          ${fmt(item.totalEgresos)}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
 
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
-                  <span className="font-bold text-slate-600">Flujo / Utilidad</span>
-                  <span
-                    className={`font-black font-mono tabular-nums ${
-                      item.flujoNeto >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
-                    }`}
-                  >
-                    {item.flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(item.flujoNeto))}
-                  </span>
-                </div>
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                      <span className="font-bold text-slate-600">Flujo / Utilidad</span>
+                      <span
+                        className={`font-black font-mono tabular-nums ${
+                          item.flujoNeto >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
+                        }`}
+                      >
+                        {item.flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(item.flujoNeto))}
+                      </span>
+                    </div>
 
-                {item.porCobrarCliente > 0 && (
-                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px]">
-                    <span className="font-bold text-emerald-900">Por cobrar al cliente</span>
-                    <span className="font-black font-mono text-emerald-900">
-                      ${fmt(item.porCobrarCliente)}
-                    </span>
-                  </div>
+                    {item.porCobrarCliente > 0 && (
+                      <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px]">
+                        <span className="font-bold text-emerald-900">Por cobrar al cliente</span>
+                        <span className="font-black font-mono text-emerald-900">
+                          ${fmt(item.porCobrarCliente)}
+                        </span>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {item.porPagarContratistas > 0 && (

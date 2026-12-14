@@ -8,7 +8,11 @@ import {
 } from '../../components/AdvancedFilterBar';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
-import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
+import {
+  exportTableToExcel,
+  exportTableToPDF,
+  getCompanyReportBranding,
+} from '../../lib/exportUtils';
 import {
   CreditCard,
   HandCoins,
@@ -561,6 +565,7 @@ export const CODPrestamosView: React.FC = () => {
     const sumRemaining = activeFiltered.reduce((s, r) => s + r.remainingAmount, 0);
 
     return {
+      ...getCompanyReportBranding(activeFilterCompany),
       filename: 'CDO_Prestamos_Tarjetas',
       sheetName: 'Prestamos y Tarjetas',
       title: activeFilterCompany

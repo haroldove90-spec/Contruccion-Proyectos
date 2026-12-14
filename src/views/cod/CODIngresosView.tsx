@@ -6,7 +6,11 @@ import {
   INITIAL_ADVANCED_FILTER,
   matchesAdvancedFilter,
 } from '../../components/AdvancedFilterBar';
-import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
+import {
+  exportTableToExcel,
+  exportTableToPDF,
+  getCompanyReportBranding,
+} from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import {
@@ -51,6 +55,7 @@ export const CODIngresosView: React.FC = () => {
     incomes,
     selectedCompanyFilter,
     pendingAction,
+    setPendingAction,
     clearPendingAction,
     returnToProjectId,
     setReturnToProjectId,
@@ -64,15 +69,13 @@ export const CODIngresosView: React.FC = () => {
     addCostCenter,
     addAccount,
     addConcept,
+    deleteConcept,
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
   const companies = visibleCompanies;
 
-  const incomeConcepts = useMemo(
-    () => concepts.filter((c) => c.kind === 'ingreso' && c.isActive !== false),
-    [concepts]
-  );
+  const [quickConceptScope, setQuickConceptScope] = useState<'company' | 'universal'>('company');
 
   // Form state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -139,6 +142,17 @@ export const CODIngresosView: React.FC = () => {
   const lockedCompanyObj = useMemo(
     () => (isCompanyLocked ? companies.find((c) => c.id === selectedCompanyFilter) || null : null),
     [isCompanyLocked, companies, selectedCompanyFilter]
+  );
+
+  const incomeConcepts = useMemo(
+    () =>
+      concepts.filter(
+        (c) =>
+          c.kind === 'ingreso' &&
+          c.isActive !== false &&
+          (!c.companyId || !companyId || c.companyId === companyId)
+      ),
+    [concepts, companyId]
   );
 
   const selectableCompanies = useMemo(
@@ -288,7 +302,9 @@ export const CODIngresosView: React.FC = () => {
       });
       setAccountId(created.id);
     } else if (quickAdd === 'concept') {
-      const created = addConcept(quickText, 'ingreso');
+      const targetCompanyId =
+        quickConceptScope === 'company' ? resolvedCompanyId || undefined : undefined;
+      const created = addConcept(quickText, 'ingreso', targetCompanyId);
       setConcept((prev) => (prev ? prev : created.name));
     }
     setQuickText('');
@@ -436,12 +452,21 @@ export const CODIngresosView: React.FC = () => {
       );
   }, [filteredIncomes]);
 
+  const activeCompanyObj = useMemo(
+    () =>
+      selectedCompanyFilter !== 'ALL'
+        ? companies.find((c) => c.id === selectedCompanyFilter) || null
+        : null,
+    [selectedCompanyFilter, companies]
+  );
+
   const activeCompanyScopeLabel =
     selectedCompanyFilter === 'ALL'
       ? 'Consolidado Grupo'
-      : companies.find((c) => c.id === selectedCompanyFilter)?.name || 'Empresa';
+      : activeCompanyObj?.name || 'Empresa';
 
   const buildExportConfig = () => ({
+    ...getCompanyReportBranding(activeCompanyObj),
     filename: 'CDO_Ingresos',
     sheetName: 'Ingresos',
     title: `Registro Centralizado de Ingresos · ${activeCompanyScopeLabel}`,
@@ -552,18 +577,33 @@ export const CODIngresosView: React.FC = () => {
           </div>
         </div>
 
-        {/* Concept Quick Suggestions */}
+        {/* Concept Quick Suggestions (v3.6: Empresa-scoped + inline delete + manage shortcut) */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-bold text-slate-500 mr-1">Conceptos rápidos:</span>
           {incomeConcepts.map((c) => (
-            <button
+            <span
               key={c.id}
-              type="button"
-              onClick={() => setConcept(c.name)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+              className="inline-flex items-center rounded-lg bg-slate-100 border border-slate-200 overflow-hidden"
             >
-              {c.name}
-            </button>
+              <button
+                type="button"
+                onClick={() => setConcept(c.name)}
+                title={c.companyId ? 'Concepto exclusivo de esta Empresa' : 'Concepto Universal'}
+                className="px-2.5 py-1 text-[11px] font-semibold hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 transition-colors cursor-pointer"
+              >
+                {c.name}
+              </button>
+              {!isReadOnlyUser && (
+                <button
+                  type="button"
+                  onClick={() => deleteConcept(c.id)}
+                  title={`Quitar "${c.name}" de conceptos rápidos`}
+                  className="px-1.5 py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border-l border-slate-200 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </span>
           ))}
           <button
             type="button"
@@ -572,6 +612,17 @@ export const CODIngresosView: React.FC = () => {
           >
             <Plus className="w-3 h-3" />
             <span>Concepto</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingAction({ type: 'open_catalog_tab', tab: 'conceptos' });
+              setActiveModule('cdo_catalogos');
+            }}
+            className="px-2 py-1 rounded-lg text-[10px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+            title="Administrar o editar todos los conceptos en Catálogos"
+          >
+            Gestionar
           </button>
         </div>
 
@@ -596,6 +647,23 @@ export const CODIngresosView: React.FC = () => {
                 className="w-full px-3 py-1.5 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden"
               />
             </div>
+            {quickAdd === 'concept' && (
+              <div className="w-full sm:w-52">
+                <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                  Alcance del Concepto:
+                </label>
+                <select
+                  value={quickConceptScope}
+                  onChange={(e) => setQuickConceptScope(e.target.value as 'company' | 'universal')}
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-amber-300 rounded-lg cursor-pointer"
+                >
+                  <option value="company">
+                    Solo {companies.find((c) => c.id === companyId)?.shortName || companies.find((c) => c.id === companyId)?.name || 'esta Empresa'}
+                  </option>
+                  <option value="universal">Universal (Todas las Empresas)</option>
+                </select>
+              </div>
+            )}
             {quickAdd === 'account' && (
               <div className="w-full sm:w-40">
                 <label className="block text-[11px] font-bold text-amber-900 mb-1">

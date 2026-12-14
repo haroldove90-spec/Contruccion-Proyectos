@@ -1,6 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { useCOD } from '../../context/CODContext';
-import { exportTableToExcel, exportTableToPDF, RecordDetailField } from '../../lib/exportUtils';
+import {
+  useCOD,
+  computeProjectEffectiveSummary,
+  computeProjectFeeMetrics,
+} from '../../context/CODContext';
+import {
+  exportTableToExcel,
+  exportTableToPDF,
+  getCompanyReportBranding,
+  RecordDetailField,
+} from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import {
   TrendingUp,
@@ -20,6 +29,7 @@ import {
   FolderOpen,
   AlertTriangle,
   ArrowLeftRight,
+  Scale,
 } from 'lucide-react';
 
 const fmt = (n: number) =>
@@ -36,6 +46,7 @@ export const CODResumenView: React.FC = () => {
     loansCredits,
     interUnitNetPairs,
     costCenters,
+    projectAdjustments,
     pendingApprovalsCount,
     overdueLoansCount,
     upcomingLoansCount,
@@ -47,7 +58,6 @@ export const CODResumenView: React.FC = () => {
     setPendingAction,
   } = useCOD();
 
-  const [taxMode, setTaxMode] = useState<'con_iva' | 'sin_iva'>('con_iva');
   const [detailModal, setDetailModal] = useState<{
     title: string;
     subtitle?: string;
@@ -57,6 +67,14 @@ export const CODResumenView: React.FC = () => {
     fields: RecordDetailField[];
   } | null>(null);
   const isAdmin = currentUser?.role === 'admin';
+
+  const activeCompanyObj = useMemo(
+    () =>
+      selectedCompanyFilter !== 'ALL'
+        ? visibleCompanies.find((c) => c.id === selectedCompanyFilter) || null
+        : null,
+    [selectedCompanyFilter, visibleCompanies]
+  );
 
   const activeCompanies = useMemo(
     () => visibleCompanies.filter((c) => c.isActive !== false),
@@ -83,24 +101,17 @@ export const CODResumenView: React.FC = () => {
     [costCenters]
   );
 
-  // Dynamic metrics per active S.A.
+  // Dynamic metrics per active Empresa (always Montos Reales)
   const companyColumns = useMemo(() => {
     return activeCompanies.map((co) => {
       const coIncomes = activeIncomes.filter((i) => i.companyId === co.id);
       const coExpenses = authorizedExpenses.filter((e) => e.companyId === co.id);
       const coAccounts = activeAccounts.filter((a) => a.companyId === co.id);
 
-      const totalIngresosConIva = coIncomes.reduce((s, i) => s + i.total, 0);
-      const totalIngresosSinIva = coIncomes.reduce((s, i) => s + i.subtotal, 0);
-
-      const totalEgresosConIva = coExpenses.reduce((s, e) => s + e.total, 0);
-      const totalEgresosSinIva = coExpenses.reduce((s, e) => s + e.subtotal, 0);
-
-      const totalIngresos = taxMode === 'con_iva' ? totalIngresosConIva : totalIngresosSinIva;
-      const totalEgresos = taxMode === 'con_iva' ? totalEgresosConIva : totalEgresosSinIva;
+      const totalIngresos = coIncomes.reduce((s, i) => s + i.total, 0);
+      const totalEgresos = coExpenses.reduce((s, e) => s + e.total, 0);
       const flujoNeto = totalIngresos - totalEgresos;
 
-      // Bank balance always equals Initial + Real Active Incomes (c/IVA) - Real Active Authorized Expenses (c/IVA)
       const saldoBancos = coAccounts.reduce((s, a) => s + a.currentBalance, 0);
       const saldoInicial = coAccounts.reduce((s, a) => s + a.initialBalance, 0);
 
@@ -115,7 +126,7 @@ export const CODResumenView: React.FC = () => {
         saldoInicial,
       };
     });
-  }, [activeCompanies, activeIncomes, authorizedExpenses, activeAccounts, taxMode]);
+  }, [activeCompanies, activeIncomes, authorizedExpenses, activeAccounts]);
 
   const visibleColumns = useMemo(() => {
     if (selectedCompanyFilter === 'ALL') return companyColumns;
@@ -165,7 +176,7 @@ export const CODResumenView: React.FC = () => {
     });
   }, [interUnitNetPairs, selectedCompanyFilter]);
 
-  // Gasto acumulado por Obra (Centro de Costos) - only active authorized expenses
+  // Gasto acumulado por Obra (Centro de Costos) - Montos Reales
   const costCenterSummary = useMemo(() => {
     return activeCostCenters
       .map((obra) => {
@@ -177,15 +188,21 @@ export const CODResumenView: React.FC = () => {
             e.projectId === obra.id &&
             (selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter)
         );
-        const spent = obraExpenses.reduce(
-          (s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal),
-          0
+        const spent = obraExpenses.reduce((s, e) => s + e.total, 0);
+        const eff = computeProjectEffectiveSummary(obra, projectAdjustments);
+        const feeMetrics = computeProjectFeeMetrics(
+          obra,
+          eff.effectiveCostBudget,
+          spent,
+          eff.effectiveContractValue
         );
         return {
           obra,
           companyName,
           count: obraExpenses.length,
           spent,
+          effectiveCostBudget: eff.effectiveCostBudget,
+          feeMetrics,
         };
       })
       .filter(
@@ -195,18 +212,53 @@ export const CODResumenView: React.FC = () => {
           !item.obra.companyId ||
           item.count > 0
       );
-  }, [activeCostCenters, companies, authorizedExpenses, selectedCompanyFilter, taxMode]);
+  }, [activeCostCenters, companies, authorizedExpenses, projectAdjustments, selectedCompanyFilter]);
 
-  // Indirect / Office expenses (no project assigned)
+  // Indirect / Office expenses (no project assigned) - Montos Reales
   const indirectExpensesSummary = useMemo(() => {
     const rows = authorizedExpenses.filter(
       (e) =>
         !e.projectId &&
         (selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter)
     );
-    const spent = rows.reduce((s, e) => s + (taxMode === 'con_iva' ? e.total : e.subtotal), 0);
+    const spent = rows.reduce((s, e) => s + e.total, 0);
     return { count: rows.length, spent };
-  }, [authorizedExpenses, selectedCompanyFilter, taxMode]);
+  }, [authorizedExpenses, selectedCompanyFilter]);
+
+  // Consolidated Honorarios Reconocibles vs. Gastos de Oficina (Proporcional a lo Erogado)
+  const honorariosSummary = useMemo(() => {
+    const totalForecast = costCenterSummary.reduce(
+      (s, r) => s + r.feeMetrics.forecastFeeAmount,
+      0
+    );
+    const totalRecognized = costCenterSummary.reduce(
+      (s, r) => s + r.feeMetrics.recognizedFeeAmount,
+      0
+    );
+    const totalWithdrawn = costCenterSummary.reduce(
+      (s, r) => s + r.feeMetrics.withdrawnFeeAmount,
+      0
+    );
+    const totalAvailable = costCenterSummary.reduce(
+      (s, r) => s + r.feeMetrics.availableToWithdraw,
+      0
+    );
+    const officeExpenses = indirectExpensesSummary.spent;
+    const netCoverage = Math.round((totalRecognized - officeExpenses) * 100) / 100;
+    const configuredProjectsCount = costCenterSummary.filter(
+      (r) => r.feeMetrics.forecastFeeAmount > 0
+    ).length;
+
+    return {
+      totalForecast,
+      totalRecognized,
+      totalWithdrawn,
+      totalAvailable,
+      officeExpenses,
+      netCoverage,
+      configuredProjectsCount,
+    };
+  }, [costCenterSummary, indirectExpensesSummary.spent]);
 
   const buildResumenExportConfig = () => {
     const columns = [
@@ -238,10 +290,11 @@ export const CODResumenView: React.FC = () => {
     };
 
     return {
+      ...getCompanyReportBranding(activeCompanyObj),
       filename: 'CDO_Resumen_Consolidado',
       sheetName: 'Resumen Consolidado',
       title: 'Resumen Financiero Consolidado',
-      subtitle: `Vista: ${taxMode === 'con_iva' ? 'Montos con IVA 16%' : 'Montos base sin IVA'}`,
+      subtitle: 'Montos Reales Sincronizados en Tiempo Real',
       kpis: [
         { label: 'Total Ingresos', value: `$${fmt(consolidado.totalIngresos)}` },
         { label: 'Total Egresos', value: `$${fmt(consolidado.totalEgresos)}` },
@@ -256,6 +309,55 @@ export const CODResumenView: React.FC = () => {
         makeRow('SALDO EN BANCOS Y EFECTIVO', (c) => c.saldoBancos, consolidado.saldoBancos),
       ],
     };
+  };
+
+  const handleExportHonorarios = (format: 'excel' | 'pdf') => {
+    const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+    fn({
+      ...getCompanyReportBranding(activeCompanyObj),
+      filename: 'CDO_Honorarios_vs_Oficina',
+      sheetName: 'Honorarios vs Oficina',
+      title: 'Honorarios Reconocibles de Obra vs. Gastos de Oficina',
+      subtitle: `Proporcional a lo erogado · Gastos Oficina: $${fmt(honorariosSummary.officeExpenses)} · Cobertura Neta: $${fmt(honorariosSummary.netCoverage)}`,
+      orientation: 'landscape',
+      kpis: [
+        { label: 'Honorario Pronosticado', value: `$${fmt(honorariosSummary.totalForecast)}` },
+        { label: 'Reconocible Hoy', value: `$${fmt(honorariosSummary.totalRecognized)}` },
+        { label: 'Gastos de Oficina', value: `$${fmt(honorariosSummary.officeExpenses)}` },
+        { label: 'Cobertura Neta', value: `$${fmt(honorariosSummary.netCoverage)}` },
+      ],
+      columns: [
+        { header: 'Proyecto / Obra', key: 'name', width: 28 },
+        { header: 'Empresa', key: 'company', width: 20 },
+        { header: 'Presupuesto Costo', key: 'budget', format: 'currency', width: 16 },
+        { header: 'Erogado Real', key: 'spent', format: 'currency', width: 16 },
+        { header: '% Avance', key: 'progress', width: 11 },
+        { header: 'Honorario Pronosticado', key: 'forecast', format: 'currency', width: 18 },
+        { header: 'Reconocible Hoy', key: 'recognized', format: 'currency', width: 16 },
+        { header: 'Retirado', key: 'withdrawn', format: 'currency', width: 15 },
+        { header: 'Por Retirar', key: 'available', format: 'currency', width: 15 },
+      ],
+      rows: costCenterSummary.map((r) => ({
+        name: r.obra.name,
+        company: r.companyName,
+        budget: r.effectiveCostBudget,
+        spent: r.spent,
+        progress: `${r.feeMetrics.progressPct.toFixed(1)}%`,
+        forecast: r.feeMetrics.forecastFeeAmount,
+        recognized: r.feeMetrics.recognizedFeeAmount,
+        withdrawn: r.feeMetrics.withdrawnFeeAmount,
+        available: r.feeMetrics.availableToWithdraw,
+      })),
+      summaryRow: {
+        name: 'TOTAL OBRAS ACTIVAS',
+        budget: costCenterSummary.reduce((s, r) => s + r.effectiveCostBudget, 0),
+        spent: costCenterSummary.reduce((s, r) => s + r.spent, 0),
+        forecast: honorariosSummary.totalForecast,
+        recognized: honorariosSummary.totalRecognized,
+        withdrawn: honorariosSummary.totalWithdrawn,
+        available: honorariosSummary.totalAvailable,
+      },
+    });
   };
 
   return (
@@ -280,7 +382,7 @@ export const CODResumenView: React.FC = () => {
         </div>
       )}
 
-      {/* Loan / Credit Card Due-Date Alert Banner (Feature D) */}
+      {/* Loan / Credit Card Due-Date Alert Banner */}
       {(overdueLoansCount > 0 || upcomingLoansCount > 0) && (
         <div
           className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
@@ -333,35 +435,11 @@ export const CODResumenView: React.FC = () => {
             Resumen Financiero Consolidado
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Sincronización automática en tiempo real por Empresa y Consolidado Global
+            Montos Reales sincronizados en tiempo real por Empresa y Consolidado Global
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Toggle c/IVA vs s/IVA */}
-          <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-            <button
-              onClick={() => setTaxMode('con_iva')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                taxMode === 'con_iva'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Total c/IVA
-            </button>
-            <button
-              onClick={() => setTaxMode('sin_iva')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                taxMode === 'sin_iva'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Base s/IVA
-            </button>
-          </div>
-
           {!isReadOnlyUser && canAccessModule('cdo_ingresos') && (
             <button
               onClick={() => setActiveModule('cdo_ingresos')}
@@ -474,7 +552,7 @@ export const CODResumenView: React.FC = () => {
         </div>
       )}
 
-      {/* KPI Strip */}
+      {/* KPI Strip (Montos Reales) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
@@ -485,7 +563,7 @@ export const CODResumenView: React.FC = () => {
             ${fmt(consolidado.totalIngresos)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {consolidado.incomeCount} cobros registrados ({taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
+            {consolidado.incomeCount} cobros registrados · Montos Reales
           </div>
         </div>
 
@@ -498,7 +576,7 @@ export const CODResumenView: React.FC = () => {
             ${fmt(consolidado.totalEgresos)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {consolidado.expenseCount} egresos autorizados · obra y oficina ({taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
+            {consolidado.expenseCount} egresos autorizados · obra y oficina
           </div>
         </div>
 
@@ -515,7 +593,7 @@ export const CODResumenView: React.FC = () => {
             ${fmt(consolidado.flujoNeto)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            Fórmula: Ingresos − Egresos
+            Fórmula: Ingresos − Egresos (Flujo real)
           </div>
         </div>
 
@@ -536,14 +614,14 @@ export const CODResumenView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Consolidated Matrix Table (Exact Spreadsheet Layout) */}
+      {/* Main Consolidated Matrix Table */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
           <h2 className="text-sm font-black text-[#0B2545] uppercase tracking-wide">
             RESUMEN FINANCIERO CONSOLIDADO (SINCRONIZADO EN TIEMPO REAL)
           </h2>
           <span className="text-[11px] font-mono font-semibold text-slate-500">
-            Vista: {taxMode === 'con_iva' ? 'Montos c/IVA 16%' : 'Montos s/IVA (Saldo bancos en flujo real)'}
+            Vista: Montos Reales (Flujo efectivo y bancario)
           </span>
         </div>
 
@@ -638,6 +716,184 @@ export const CODResumenView: React.FC = () => {
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Honorarios Reconocibles de Obra vs. Gastos de Oficina (Proporcional a lo Erogado) */}
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+          <div className="flex items-center gap-2">
+            <Scale className="w-4 h-4 text-[#0B2545]" />
+            <div>
+              <h2 className="text-xs sm:text-sm font-black text-[#0B2545] uppercase tracking-wide">
+                Honorarios Reconocibles de Obra vs. Gastos de Oficina
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Cálculo automático proporcional a lo erogado real en cada proyecto (Erogado ÷ Presupuesto Costo × Honorario Pronosticado)
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleExportHonorarios('excel')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExportHonorarios('pdf')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold rounded-lg cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Honorarios Pronosticados
+              </div>
+              <div className="text-lg font-black font-mono text-slate-900 mt-1">
+                ${fmt(honorariosSummary.totalForecast)}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                {honorariosSummary.configuredProjectsCount} de {costCenterSummary.length} obra(s) configurada(s)
+              </div>
+            </div>
+
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                Honorario Reconocible Hoy
+              </div>
+              <div className="text-lg font-black font-mono text-emerald-800 mt-1">
+                ${fmt(honorariosSummary.totalRecognized)}
+              </div>
+              <div className="text-[10px] text-emerald-700 mt-0.5">
+                Retirado: ${fmt(honorariosSummary.totalWithdrawn)} · Por retirar: ${fmt(honorariosSummary.totalAvailable)}
+              </div>
+            </div>
+
+            <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                Gastos de Oficina (Sin Obra)
+              </div>
+              <div className="text-lg font-black font-mono text-amber-900 mt-1">
+                ${fmt(honorariosSummary.officeExpenses)}
+              </div>
+              <div className="text-[10px] text-amber-700 mt-0.5">
+                {indirectExpensesSummary.count} gasto(s) generales de operación
+              </div>
+            </div>
+
+            <div
+              className={`rounded-xl p-3.5 border ${
+                honorariosSummary.netCoverage >= 0
+                  ? 'bg-[#0B2545] border-slate-800 text-white'
+                  : 'bg-rose-50 border-rose-300 text-rose-950'
+              }`}
+            >
+              <div
+                className={`text-[10px] font-bold uppercase tracking-wider ${
+                  honorariosSummary.netCoverage >= 0 ? 'text-amber-300' : 'text-rose-700'
+                }`}
+              >
+                Cobertura Neta (Reconocible − Oficina)
+              </div>
+              <div
+                className={`text-lg font-black font-mono mt-1 ${
+                  honorariosSummary.netCoverage >= 0 ? 'text-white' : 'text-rose-700'
+                }`}
+              >
+                {honorariosSummary.netCoverage >= 0 ? '+' : '-'}$
+                {fmt(Math.abs(honorariosSummary.netCoverage))}
+              </div>
+              <div
+                className={`text-[10px] mt-0.5 ${
+                  honorariosSummary.netCoverage >= 0 ? 'text-slate-300' : 'text-rose-700'
+                }`}
+              >
+                {honorariosSummary.netCoverage >= 0
+                  ? 'Los honorarios de obra cubren tu oficina'
+                  : 'Gastos de oficina exceden honorario reconocible'}
+              </div>
+            </div>
+          </div>
+
+          {costCenterSummary.length > 0 && (
+            <div className="border border-slate-200 rounded-xl overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                    <th className="py-2.5 px-3 text-left font-bold">Proyecto / Obra</th>
+                    <th className="py-2.5 px-3 text-right font-bold">Presupuesto Costo</th>
+                    <th className="py-2.5 px-3 text-right font-bold">Erogado Real</th>
+                    <th className="py-2.5 px-3 text-center font-bold">% Avance</th>
+                    <th className="py-2.5 px-3 text-right font-bold">Hon. Pronosticado</th>
+                    <th className="py-2.5 px-3 text-right font-black text-emerald-800">Reconocible Hoy</th>
+                    <th className="py-2.5 px-3 text-right font-bold">Retirado</th>
+                    <th className="py-2.5 px-3 text-right font-black text-[#0B2545]">Por Retirar</th>
+                    <th className="py-2.5 px-3 text-center font-bold">Configurar</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {costCenterSummary.map((row) => {
+                    const fm = row.feeMetrics;
+                    return (
+                      <tr key={row.obra.id} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold text-slate-900">{row.obra.name}</div>
+                          <div className="text-[10px] text-slate-500">{row.companyName}</div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                          {row.effectiveCostBudget > 0 ? `$${fmt(row.effectiveCostBudget)}` : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-rose-700">
+                          ${fmt(row.spent)}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-mono">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold text-[11px]">
+                            {fm.progressPct.toFixed(1)}%
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-800">
+                          {fm.forecastFeeAmount > 0 ? `$${fmt(fm.forecastFeeAmount)}` : (
+                            <span className="text-[10px] text-slate-400 font-sans">Sin definir</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-700">
+                          ${fmt(fm.recognizedFeeAmount)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-600">
+                          ${fmt(fm.withdrawnFeeAmount)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-[#0B2545]">
+                          ${fmt(fm.availableToWithdraw)}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedProjectId(row.obra.id);
+                              setActiveModule('cdo_proyectos');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[10px] font-bold rounded-lg cursor-pointer"
+                          >
+                            <span>Abrir Obra</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 
@@ -818,9 +1074,7 @@ export const CODResumenView: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="text-right font-mono tabular-nums">
                     <div className="text-sm font-black text-rose-700">${fmt(row.spent)}</div>
-                    <div className="text-[10px] text-slate-500">
-                      {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
-                    </div>
+                    <div className="text-[10px] text-slate-500">Monto real</div>
                   </div>
                   <button
                     type="button"
@@ -848,7 +1102,7 @@ export const CODResumenView: React.FC = () => {
                           { label: 'Cliente Asociado', value: row.obra.clientName || 'Sin cliente asignado' },
                           { label: 'Egresos Autorizados', value: String(row.count) },
                           {
-                            label: `Gasto Acumulado (${taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})`,
+                            label: 'Gasto Acumulado (Monto Real)',
                             value: `$${fmt(row.spent)}`,
                             highlight: true,
                           },
@@ -886,9 +1140,7 @@ export const CODResumenView: React.FC = () => {
                     <div className="text-sm font-black text-amber-800">
                       ${fmt(indirectExpensesSummary.spent)}
                     </div>
-                    <div className="text-[10px] text-slate-500">
-                      {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
-                    </div>
+                    <div className="text-[10px] text-slate-500">Monto real</div>
                   </div>
                   <button
                     type="button"

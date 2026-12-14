@@ -2,6 +2,21 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
+export interface CompanyReportBranding {
+  brandName?: string;
+  brandLogoUrl?: string;
+}
+
+export function getCompanyReportBranding(
+  company?: { name: string; logoUrl?: string } | null
+): CompanyReportBranding {
+  if (!company) return {};
+  return {
+    brandName: company.name?.trim() || undefined,
+    brandLogoUrl: company.logoUrl?.trim() || undefined,
+  };
+}
+
 export interface ExportColumn {
   header: string;
   key: string;
@@ -15,6 +30,8 @@ export interface TableExportConfig {
   sheetName: string;
   title: string;
   subtitle?: string;
+  brandName?: string;
+  brandLogoUrl?: string;
   kpis?: { label: string; value: string }[];
   columns: ExportColumn[];
   rows: Record<string, string | number | boolean | null | undefined>[];
@@ -32,6 +49,8 @@ export interface RecordDetailExportConfig {
   filename: string;
   title: string;
   subtitle?: string;
+  brandName?: string;
+  brandLogoUrl?: string;
   statusLabel?: string;
   fields: RecordDetailField[];
   notes?: string;
@@ -59,11 +78,85 @@ function todayStamp(): string {
   return new Date().toISOString().split('T')[0];
 }
 
+function detectImageFormat(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
+  const lower = dataUrl.slice(0, 40).toLowerCase();
+  if (lower.includes('image/jpeg') || lower.includes('image/jpg')) return 'JPEG';
+  if (lower.includes('image/webp')) return 'WEBP';
+  return 'PNG';
+}
+
+function drawBrandedPdfHeader(
+  doc: jsPDF,
+  pageWidth: number,
+  options: {
+    marginX: number;
+    headerHeight: number;
+    brandName?: string;
+    brandLogoUrl?: string;
+    headline: string;
+    subline?: string;
+    rightLine1: string;
+    rightLine2?: string;
+  }
+): void {
+  const { marginX, headerHeight, brandName, brandLogoUrl, headline, subline, rightLine1, rightLine2 } = options;
+
+  doc.setFillColor(11, 37, 69); // #0B2545
+  doc.rect(0, 0, pageWidth, headerHeight, 'F');
+  doc.setFillColor(245, 158, 11); // amber-500
+  doc.rect(0, headerHeight, pageWidth, 4, 'F');
+
+  let textX = marginX;
+  if (brandLogoUrl && brandLogoUrl.startsWith('data:image/')) {
+    try {
+      const boxSize = Math.min(46, headerHeight - 18);
+      const boxY = (headerHeight - boxSize) / 2;
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(marginX, boxY, boxSize, boxSize, 4, 4, 'F');
+      const fmt = detectImageFormat(brandLogoUrl);
+      doc.addImage(brandLogoUrl, fmt, marginX + 3, boxY + 3, boxSize - 6, boxSize - 6, undefined, 'FAST');
+      textX = marginX + boxSize + 12;
+    } catch {
+      // Fallback cleanly to text-only header if logo cannot be decoded
+      textX = marginX;
+    }
+  }
+
+  const maxLeftWidth = Math.max(220, pageWidth - textX - 210);
+  const topLabel = brandName ? brandName.toUpperCase() : headline;
+  const secondLabel = brandName ? headline : subline || '';
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  const topLines = doc.splitTextToSize(topLabel, maxLeftWidth);
+  doc.text(topLines[0] || topLabel, textX, 27);
+
+  if (secondLabel) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(226, 232, 240);
+    const subLines = doc.splitTextToSize(secondLabel, maxLeftWidth);
+    doc.text(subLines[0] || secondLabel, textX, 46);
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(226, 232, 240);
+  doc.text(rightLine1, pageWidth - marginX, 27, { align: 'right' });
+  if (rightLine2) {
+    doc.text(rightLine2.slice(0, 88), pageWidth - marginX, 46, { align: 'right' });
+  }
+}
+
 export function exportTableToExcel(config: TableExportConfig): void {
   const wb = XLSX.utils.book_new();
   const aoa: (string | number)[][] = [];
+  const headerBrand = config.brandName
+    ? `${config.brandName.toUpperCase()} · CDO`
+    : 'PROYECTOS CONSTRUCCIONES · CDO';
 
-  aoa.push([`PROYECTOS CONSTRUCCIONES · CDO — ${config.title}`]);
+  aoa.push([`${headerBrand} — ${config.title}`]);
   if (config.subtitle) {
     aoa.push([config.subtitle]);
   }
@@ -115,30 +208,18 @@ export function exportTableToPDF(config: TableExportConfig): void {
   const orientation = config.orientation || (config.columns.length > 6 ? 'landscape' : 'portrait');
   const doc = new jsPDF({ orientation, unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const footerBrand = config.brandName ? `${config.brandName} · CDO` : 'CDO Control Financiero';
 
-  // Header band
-  doc.setFillColor(11, 37, 69); // #0B2545
-  doc.rect(0, 0, pageWidth, 64, 'F');
-  doc.setFillColor(245, 158, 11); // amber-500
-  doc.rect(0, 64, pageWidth, 4, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('PROYECTOS CONSTRUCCIONES · CDO', 32, 28);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.text(config.title, 32, 46);
-
-  doc.setFontSize(8.5);
-  doc.setTextColor(226, 232, 240);
-  doc.text(`Fecha: ${new Date().toLocaleString('es-MX')}`, pageWidth - 32, 28, {
-    align: 'right',
+  drawBrandedPdfHeader(doc, pageWidth, {
+    marginX: 32,
+    headerHeight: 64,
+    brandName: config.brandName,
+    brandLogoUrl: config.brandLogoUrl,
+    headline: config.brandName ? config.title : 'PROYECTOS CONSTRUCCIONES · CDO',
+    subline: config.brandName ? undefined : config.title,
+    rightLine1: `Fecha: ${new Date().toLocaleString('es-MX')}`,
+    rightLine2: config.subtitle,
   });
-  if (config.subtitle) {
-    doc.text(config.subtitle.slice(0, 90), pageWidth - 32, 46, { align: 'right' });
-  }
 
   let startY = 86;
 
@@ -218,7 +299,7 @@ export function exportTableToPDF(config: TableExportConfig): void {
       doc.setFontSize(7.5);
       doc.setTextColor(148, 163, 184);
       doc.text(
-        `Página ${data.pageNumber} de ${pageCount} · CDO Control Financiero`,
+        `Página ${data.pageNumber} de ${pageCount} · ${footerBrand}`,
         pageWidth - 32,
         doc.internal.pageSize.getHeight() - 16,
         { align: 'right' }
@@ -233,28 +314,16 @@ export function exportRecordDetailToPDF(config: RecordDetailExportConfig): void 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  doc.setFillColor(11, 37, 69);
-  doc.rect(0, 0, pageWidth, 68, 'F');
-  doc.setFillColor(245, 158, 11);
-  doc.rect(0, 68, pageWidth, 4, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('PROYECTOS CONSTRUCCIONES · CDO', 36, 28);
-
-  doc.setFontSize(10.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(config.title, 36, 48);
-
-  doc.setFontSize(8.5);
-  doc.setTextColor(226, 232, 240);
-  doc.text(`Emitido: ${new Date().toLocaleString('es-MX')}`, pageWidth - 36, 28, {
-    align: 'right',
+  drawBrandedPdfHeader(doc, pageWidth, {
+    marginX: 36,
+    headerHeight: 68,
+    brandName: config.brandName,
+    brandLogoUrl: config.brandLogoUrl,
+    headline: config.brandName ? config.title : 'PROYECTOS CONSTRUCCIONES · CDO',
+    subline: config.brandName ? undefined : config.title,
+    rightLine1: `Emitido: ${new Date().toLocaleString('es-MX')}`,
+    rightLine2: config.statusLabel ? `Estado: ${config.statusLabel}` : undefined,
   });
-  if (config.statusLabel) {
-    doc.text(`Estado: ${config.statusLabel}`, pageWidth - 36, 48, { align: 'right' });
-  }
 
   let y = 92;
   if (config.subtitle) {
@@ -304,8 +373,11 @@ export function exportRecordDetailToPDF(config: RecordDetailExportConfig): void 
 
 export function exportRecordDetailToExcel(config: RecordDetailExportConfig): void {
   const wb = XLSX.utils.book_new();
+  const headerBrand = config.brandName
+    ? `${config.brandName.toUpperCase()} · CDO`
+    : 'PROYECTOS CONSTRUCCIONES · CDO';
   const aoa: string[][] = [
-    [`PROYECTOS CONSTRUCCIONES · CDO — ${config.title}`],
+    [`${headerBrand} — ${config.title}`],
     [config.subtitle || ''],
     [`Generado: ${new Date().toLocaleString('es-MX')}`],
     config.statusLabel ? [`Estado: ${config.statusLabel}`] : [],
@@ -335,6 +407,8 @@ export interface ProjectFullReportConfig {
   projectName: string;
   subtitle: string;
   statusLabel: string;
+  brandName?: string;
+  brandLogoUrl?: string;
   infoFields: RecordDetailField[];
   kpis: { label: string; value: string }[];
   sections: ProjectReportSection[];
@@ -342,10 +416,13 @@ export interface ProjectFullReportConfig {
 
 export function exportProjectReportToExcel(config: ProjectFullReportConfig): void {
   const wb = XLSX.utils.book_new();
+  const headerBrand = config.brandName
+    ? `${config.brandName.toUpperCase()} · CDO`
+    : 'PROYECTOS CONSTRUCCIONES · CDO';
 
   // Sheet 1: Resumen Ejecutivo del Proyecto
   const resumenAoa: (string | number)[][] = [
-    [`PROYECTOS CONSTRUCCIONES · CDO — EXPEDIENTE DE PROYECTO`],
+    [`${headerBrand} — EXPEDIENTE DE PROYECTO`],
     [config.projectName],
     [config.subtitle],
     [`Estado: ${config.statusLabel} · Generado: ${new Date().toLocaleString('es-MX')}`],
@@ -362,7 +439,7 @@ export function exportProjectReportToExcel(config: ProjectFullReportConfig): voi
   wsResumen['!cols'] = [{ wch: 28 }, { wch: 36 }, { wch: 24 }, { wch: 24 }];
   XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen Proyecto');
 
-  // Detail sheets (Ingresos, Egresos, Préstamos)
+  // Detail sheets (Presupuesto, Ingresos, Egresos, Contratistas, Préstamos)
   config.sections.forEach((sec) => {
     const aoa: (string | number)[][] = [
       [`${config.projectName} — ${sec.title}`],
@@ -409,28 +486,20 @@ export function exportProjectReportToPDF(config: ProjectFullReportConfig): void 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
+  const footerBrand = config.brandName
+    ? `${config.brandName} · Expediente de Proyecto`
+    : 'CDO Expediente de Proyecto';
 
-  // Header band
-  doc.setFillColor(11, 37, 69);
-  doc.rect(0, 0, pageWidth, 66, 'F');
-  doc.setFillColor(245, 158, 11);
-  doc.rect(0, 66, pageWidth, 4, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text(`EXPEDIENTE DE PROYECTO · ${config.projectName}`, 32, 28);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(config.subtitle.slice(0, 110), 32, 47);
-
-  doc.setFontSize(8.5);
-  doc.setTextColor(226, 232, 240);
-  doc.text(`Generado: ${new Date().toLocaleString('es-MX')}`, pageWidth - 32, 28, {
-    align: 'right',
+  drawBrandedPdfHeader(doc, pageWidth, {
+    marginX: 32,
+    headerHeight: 66,
+    brandName: config.brandName,
+    brandLogoUrl: config.brandLogoUrl,
+    headline: `EXPEDIENTE DE PROYECTO · ${config.projectName}`,
+    subline: config.subtitle.slice(0, 110),
+    rightLine1: `Generado: ${new Date().toLocaleString('es-MX')}`,
+    rightLine2: `Estado: ${config.statusLabel}`,
   });
-  doc.text(`Estado: ${config.statusLabel}`, pageWidth - 32, 47, { align: 'right' });
 
   let cursorY = 86;
 
@@ -567,7 +636,7 @@ export function exportProjectReportToPDF(config: ProjectFullReportConfig): void 
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      `Página ${i} de ${totalPages} · CDO Expediente de Proyecto`,
+      `Página ${i} de ${totalPages} · ${footerBrand}`,
       pageWidth - 32,
       pageHeight - 14,
       { align: 'right' }

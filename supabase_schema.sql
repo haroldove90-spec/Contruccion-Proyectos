@@ -1,17 +1,19 @@
 -- ============================================================================
--- SUPABASE SQL SCHEMA v3.5 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
--- Módulos CDO: Resumen, Proyectos (Presupuesto por Rubro + Adicionales/Deductivas),
---              Contratistas y Proveedores (Contratos + Retención Real Editable),
+-- SUPABASE SQL SCHEMA v3.6 — PROYECTO: eproyectos@appdesignsoftware.com's Project (bxuzrkpfpnuutyvwonmb)
+-- Módulos CDO: Resumen (Montos Reales + Honorarios vs. Oficina),
+--              Proyectos (Presupuesto por Rubro + Adicionales/Deductivas + Honorarios + Importar Excel),
+--              Contratistas y Proveedores (Contratos + Retención Real Editable + Edo. Cta. Individual),
 --              Ingresos y Egresos (Folio Mensual + Financiamiento por Préstamo/Tarjeta),
 --              Control Bancario y Efectivo (Traspasos y Cruces entre Empresas),
 --              Préstamos y Tarjetas (Depósito a Cuenta + Trazabilidad por Obra),
---              Notificaciones, Catálogos (Empresas) y Perfil (Permisos Granulares)
+--              Notificaciones, Catálogos (Empresas con Logotipo + Conceptos por Empresa)
+--              y Perfil (Perfiles personalizados, Supervisor Solo Egresos y Proyectos asignados)
 -- Incluye: Permisos GRANT completos para anon/authenticated (corrige "permission denied").
 -- Ejecutar completo en: Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- Es 100% idempotente: puedes ejecutarlo aunque ya hayas corrido versiones anteriores.
 -- ============================================================================
 
--- 0. USUARIOS, ROLES Y PERMISOS GRANULARES (Admin y Administración)
+-- 0. USUARIOS, ROLES Y PERMISOS GRANULARES (Admin, Administración, Supervisor, Solo Consulta)
 CREATE TABLE IF NOT EXISTS public.cdo_users (
   id TEXT PRIMARY KEY,
   full_name TEXT NOT NULL,
@@ -21,19 +23,23 @@ CREATE TABLE IF NOT EXISTS public.cdo_users (
   email TEXT,
   phone TEXT,
   position TEXT,
+  profile_label TEXT,
   allowed_modules JSONB,
   allowed_company_ids JSONB,
+  allowed_project_ids JSONB,
+  only_expenses_view BOOLEAN NOT NULL DEFAULT false,
   access_level TEXT NOT NULL DEFAULT 'captura' CHECK (access_level IN ('captura', 'consulta')),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 1. EMPRESAS (Ej. Exar, Zapino, Constructora, etc.)
+-- 1. EMPRESAS (Con Logotipo Corporativo opcional para Reportes PDF)
 CREATE TABLE IF NOT EXISTS public.cdo_companies (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   short_name TEXT NOT NULL,
   rfc TEXT,
+  logo_url TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -48,7 +54,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_clients (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 3. PROYECTOS / OBRAS (CENTROS DE COSTOS + PRESUPUESTO POR RUBRO)
+-- 3. PROYECTOS / OBRAS (CENTROS DE COSTOS + PRESUPUESTO POR RUBRO + HONORARIOS)
 CREATE TABLE IF NOT EXISTS public.cdo_projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -58,6 +64,9 @@ CREATE TABLE IF NOT EXISTS public.cdo_projects (
   contract_value NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (contract_value >= 0),
   estimated_cost_budget NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (estimated_cost_budget >= 0),
   category_budgets JSONB NOT NULL DEFAULT '{}'::jsonb,
+  forecast_fee_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (forecast_fee_amount >= 0),
+  forecast_fee_pct NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (forecast_fee_pct >= 0),
+  fee_withdrawn_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (fee_withdrawn_amount >= 0),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -74,11 +83,12 @@ CREATE TABLE IF NOT EXISTS public.cdo_accounts (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 5. CATÁLOGO DE CONCEPTOS (INGRESOS Y EGRESOS)
+-- 5. CATÁLOGO DE CONCEPTOS (INGRESOS Y EGRESOS · UNIVERSAL O POR EMPRESA)
 CREATE TABLE IF NOT EXISTS public.cdo_concepts (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('ingreso', 'egreso')),
+  company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -362,6 +372,16 @@ ALTER TABLE public.cdo_contractors ADD COLUMN IF NOT EXISTS entity_type TEXT NOT
 ALTER TABLE public.cdo_loans_credits ADD COLUMN IF NOT EXISTS deposit_to_account BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS funded_by_loan_id TEXT;
 ALTER TABLE public.cdo_expenses ADD COLUMN IF NOT EXISTS funded_by_loan_name TEXT;
+
+-- Migraciones v3.6 (Logotipo por Empresa, Honorarios en Proyectos, Perfil Supervisor / Proyectos asignados y Conceptos por Empresa)
+ALTER TABLE public.cdo_companies ADD COLUMN IF NOT EXISTS logo_url TEXT;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS forecast_fee_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS forecast_fee_pct NUMERIC(6, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_projects ADD COLUMN IF NOT EXISTS fee_withdrawn_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS profile_label TEXT;
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS only_expenses_view BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS allowed_project_ids JSONB;
+ALTER TABLE public.cdo_concepts ADD COLUMN IF NOT EXISTS company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL;
 
 -- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA
