@@ -1,9 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
-  <!-- Modern Unencapsulated Construction Group Logo: Precision Geometric Cranes & Structural Beams -->
-  <path d="M20 100L45 20L65 20L40 100H20Z" fill="#0F172A"/>
-  <path d="M45 20L95 20L85 38L52 38L45 20Z" fill="#D97706"/>
-  <path d="M48 48L98 48L88 66L55 66L48 48Z" fill="#2563EB"/>
-  <path d="M38 76L102 76L92 94L32 94L38 76Z" fill="#0284C7"/>
-  <circle cx="102" cy="20" r="6" fill="#D97706"/>
-  <line x1="102" y1="20" x2="102" y2="48" stroke="#D97706" stroke-width="3" stroke-dasharray="3 3"/>
+  <!-- CDO LT Interlocking Geometric Emblem (#08264A, #00ABD0, #0166FE) -->
+  <path d="M56 12L94 34V62L78 52V42L56 29L34 42V60L18 50V34L56 12Z" fill="#00ABD0"/>
+  <path d="M98 40L106 45V78L68 100L52 91L88 70V50L98 40Z" fill="#0166FE"/>
+  <path d="M22 46L56 26L72 35L36 56V78L60 92L74 84L88 92L60 108L22 86V46Z" fill="#08264A"/>
+  <path d="M60 40L84 54V72L60 86L44 77V64L60 73L70 67V60L60 54L36 68L22 60L60 40Z" fill="#00ABD0"/>
 </svg>

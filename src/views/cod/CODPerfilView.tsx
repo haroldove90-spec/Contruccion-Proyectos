@@ -351,7 +351,7 @@ export const CODPerfilView: React.FC = () => {
       {/* Header Banner */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#0B2545] text-amber-400 flex items-center justify-center font-black text-xl shrink-0">
+          <div className="w-14 h-14 rounded-2xl bg-[#08264A] text-[#00ABD0] flex items-center justify-center font-black text-xl shrink-0">
             {currentUser.fullName.charAt(0).toUpperCase()}
           </div>
           <div>
@@ -362,7 +362,7 @@ export const CODPerfilView: React.FC = () => {
               <span
                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${
                   isAdmin
-                    ? 'bg-slate-900 text-amber-400'
+                    ? 'bg-[#08264A] text-[#00ABD0]'
                     : 'bg-blue-50 text-blue-800 border border-blue-200'
                 }`}
               >
@@ -395,7 +395,7 @@ export const CODPerfilView: React.FC = () => {
           className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4"
         >
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <User className="w-4 h-4 text-[#0B2545]" />
+            <User className="w-4 h-4 text-[#08264A]" />
             <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide">
               Datos Personales
             </h2>
@@ -428,7 +428,7 @@ export const CODPerfilView: React.FC = () => {
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
@@ -441,7 +441,7 @@ export const CODPerfilView: React.FC = () => {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
@@ -457,7 +457,7 @@ export const CODPerfilView: React.FC = () => {
                 value={position}
                 onChange={(e) => setPosition(e.target.value)}
                 placeholder="Ej. Director General / Contadora"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
@@ -473,7 +473,7 @@ export const CODPerfilView: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="correo@empresa.com"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
@@ -489,7 +489,7 @@ export const CODPerfilView: React.FC = () => {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Ej. 81 1234 5678"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
           </div>
@@ -498,7 +498,7 @@ export const CODPerfilView: React.FC = () => {
             <button
               type="submit"
               disabled={savingProfile}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-black disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Save className="w-3.5 h-3.5 text-amber-400" />
               <span>{savingProfile ? 'Guardando...' : 'Guardar Datos Personales'}</span>
@@ -548,7 +548,7 @@ export const CODPerfilView: React.FC = () => {
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Ingresa tu contraseña actual"
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
             </div>
@@ -565,7 +565,7 @@ export const CODPerfilView: React.FC = () => {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Mínimo 6 caracteres"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
 
@@ -580,7 +580,7 @@ export const CODPerfilView: React.FC = () => {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repite la nueva contraseña"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
             </div>
@@ -590,7 +590,7 @@ export const CODPerfilView: React.FC = () => {
             <button
               type="submit"
               disabled={savingPassword}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0B2545] hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#08264A] hover:bg-black disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Lock className="w-3.5 h-3.5 text-amber-400" />
               <span>{savingPassword ? 'Actualizando...' : 'Actualizar Contraseña'}</span>
@@ -602,7 +602,7 @@ export const CODPerfilView: React.FC = () => {
       {/* Admin-only Team & Role Management */}
       {isAdmin && (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-          <div className="px-5 py-4 bg-[#0B2545] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="px-5 py-4 bg-[#08264A] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-black uppercase tracking-wide flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-400" />
@@ -700,7 +700,7 @@ export const CODPerfilView: React.FC = () => {
                     setTeamAllowedModules([]);
                     setTeamAllowedProjectIds([]);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 font-bold cursor-pointer hover:bg-slate-800"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 font-bold cursor-pointer hover:bg-black"
                 >
                   Admin (Dirección)
                 </button>
@@ -757,7 +757,7 @@ export const CODPerfilView: React.FC = () => {
                     value={teamFullName}
                     onChange={(e) => setTeamFullName(e.target.value)}
                     placeholder="Ej. Arq. Carlos Ruiz"
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                   />
                 </div>
 
@@ -771,7 +771,7 @@ export const CODPerfilView: React.FC = () => {
                     value={teamUsername}
                     onChange={(e) => setTeamUsername(e.target.value)}
                     placeholder="Ej. supervisor_norte"
-                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                    className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                   />
                 </div>
 
@@ -782,7 +782,7 @@ export const CODPerfilView: React.FC = () => {
                   <select
                     value={teamRole}
                     onChange={(e) => setTeamRole(e.target.value as 'admin' | 'administracion')}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                    className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                   >
                     <option value="admin">Admin (Autoriza y Control Total)</option>
                     <option value="administracion">Perfil con Permisos (Solicita Autorización)</option>
@@ -801,7 +801,7 @@ export const CODPerfilView: React.FC = () => {
                       if (!teamPosition) setTeamPosition(e.target.value);
                     }}
                     placeholder="Ej. Supervisor de Obra, Residente..."
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                   />
                 </div>
 
@@ -815,7 +815,7 @@ export const CODPerfilView: React.FC = () => {
                     value={teamPassword}
                     onChange={(e) => setTeamPassword(e.target.value)}
                     placeholder={editingUserId ? 'Escribe para cambiar' : 'Mín. 6 caracteres'}
-                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                   />
                 </div>
 
@@ -823,7 +823,7 @@ export const CODPerfilView: React.FC = () => {
                   <button
                     type="submit"
                     disabled={savingTeam}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold rounded-xl cursor-pointer disabled:cursor-not-allowed h-[34px]"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-black disabled:opacity-60 text-white text-xs font-bold rounded-xl cursor-pointer disabled:cursor-not-allowed h-[34px]"
                   >
                     <UserPlus className="w-3.5 h-3.5 text-amber-400" />
                     <span>{savingTeam ? 'Guardando...' : editingUserId ? 'Guardar' : 'Alta'}</span>
@@ -845,7 +845,7 @@ export const CODPerfilView: React.FC = () => {
               {teamRole === 'administracion' && (
                 <div className="pt-3 border-t border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-[11px] font-black text-[#0B2545] uppercase tracking-wide flex items-center gap-1.5">
+                    <div className="text-[11px] font-black text-[#08264A] uppercase tracking-wide flex items-center gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
                       <span>Permisos Finos por Módulo, Vista de Obra, Empresa y Proyectos</span>
                     </div>
@@ -935,7 +935,7 @@ export const CODPerfilView: React.FC = () => {
                                 disabledByExpOnly
                                   ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed line-through'
                                   : selected
-                                  ? 'bg-[#0B2545] text-amber-300 border-[#0B2545] cursor-pointer'
+                                  ? 'bg-[#08264A] text-[#00ABD0] border-[#08264A] cursor-pointer'
                                   : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 cursor-pointer'
                               }`}
                             >
@@ -1065,7 +1065,7 @@ export const CODPerfilView: React.FC = () => {
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${
                                 u.role === 'admin'
-                                  ? 'bg-slate-900 text-amber-400'
+                                  ? 'bg-[#08264A] text-[#00ABD0]'
                                   : 'bg-blue-50 text-blue-700 border border-blue-200'
                               }`}
                             >

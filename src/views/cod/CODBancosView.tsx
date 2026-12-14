@@ -963,7 +963,7 @@ export const CODBancosView: React.FC = () => {
                 setShowNewAccountForm((v) => !v);
                 setShowTransferForm(false);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
             >
               <PlusCircle className="w-4 h-4 text-amber-400" />
               <span>{showNewAccountForm ? 'Cerrar Formulario' : '+ Nueva Cuenta'}</span>
@@ -1286,7 +1286,7 @@ export const CODBancosView: React.FC = () => {
                 value={newAccName}
                 onChange={(e) => setNewAccName(e.target.value)}
                 placeholder="Ej. Efectivo Empresa A / BBVA Empresa B"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
@@ -1299,7 +1299,7 @@ export const CODBancosView: React.FC = () => {
                 value={newAccNumber}
                 onChange={(e) => setNewAccNumber(e.target.value)}
                 placeholder="Ej. *9921"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
@@ -1308,7 +1308,7 @@ export const CODBancosView: React.FC = () => {
               <select
                 value={newAccType}
                 onChange={(e) => setNewAccType(e.target.value as 'banco' | 'efectivo')}
-                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
               >
                 <option value="banco">Cuenta Bancaria</option>
                 <option value="efectivo">Efectivo / Caja Chica</option>
@@ -1332,7 +1332,7 @@ export const CODBancosView: React.FC = () => {
                   required
                   value={newAccCompanyId}
                   onChange={(e) => setNewAccCompanyId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                  className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                 >
                   {activeCompanies.length === 0 && (
                     <option value="">-- Da de alta una Empresa en Catálogos --</option>
@@ -1359,7 +1359,7 @@ export const CODBancosView: React.FC = () => {
                 value={isAdmin ? newAccInitial : '0'}
                 onChange={(e) => setNewAccInitial(e.target.value)}
                 title={!isAdmin ? 'Solo el rol Admin puede asignar saldo inicial' : undefined}
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
           </div>
@@ -1394,7 +1394,7 @@ export const CODBancosView: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2 bg-slate-50/70">
           <div>
-            <h2 className="text-sm font-black text-[#0B2545] uppercase tracking-wide">
+            <h2 className="text-sm font-black text-[#08264A] uppercase tracking-wide">
               CONTROL Y CONCILIACIÓN DE CUENTAS BANCARIAS Y EFECTIVO ({filteredAccounts.length})
             </h2>
             <span className="text-[11px] text-slate-500">
@@ -1433,7 +1433,7 @@ export const CODBancosView: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-[#0B2545] text-white">
+              <tr className="bg-[#08264A] text-white">
                 <th className="py-3 px-4 text-left font-bold min-w-[165px]">Cuenta (Banco o Efectivo)</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">No. Cuenta</th>
                 <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Tipo</th>
@@ -1482,7 +1482,7 @@ export const CODBancosView: React.FC = () => {
                       ) : (
                         <div className="flex items-center gap-2 flex-wrap">
                           {acc.type === 'banco' ? (
-                            <Landmark className="w-4 h-4 text-[#0B2545] shrink-0" />
+                            <Landmark className="w-4 h-4 text-[#08264A] shrink-0" />
                           ) : (
                             <Banknote className="w-4 h-4 text-emerald-700 shrink-0" />
                           )}
@@ -1591,7 +1591,7 @@ export const CODBancosView: React.FC = () => {
                             Math.abs(acc.totalTransfersIn - acc.totalTransfersOut)
                           )}`}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-black text-[#0B2545] bg-slate-50/70">
+                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-black text-[#08264A] bg-slate-50/70">
                       ${fmt(acc.currentBalance)}
                     </td>
                     <td className="py-3.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
@@ -1714,7 +1714,7 @@ export const CODBancosView: React.FC = () => {
                     ? '$0.00'
                     : `${totals.netTransfers > 0 ? '+' : '−'}$${fmt(Math.abs(totals.netTransfers))}`}
                 </td>
-                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#0B2545] bg-amber-100/70">
+                <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#08264A] bg-amber-100/70">
                   ${fmt(totals.currentBalance)}
                 </td>
                 <td />

@@ -128,7 +128,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
             className={`px-4 py-2 text-white text-xs font-bold rounded-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               danger
                 ? 'bg-rose-600 hover:bg-rose-700'
-                : 'bg-slate-900 hover:bg-slate-800'
+                : 'bg-slate-900 hover:bg-black'
             }`}
           >
             {loading ? 'Procesando...' : confirmLabel}

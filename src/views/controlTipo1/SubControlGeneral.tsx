@@ -392,7 +392,7 @@ export const SubControlGeneral: React.FC = () => {
               Historial de Pagos y Estimaciones Recibidas del Cliente
             </h3>
             <p className="text-xs text-slate-500">
-              Cobranza ingresada a cuentas de la constructora con desglose de IVA 16%
+              Cobranza ingresada a cuentas de la empresa con desglose de IVA 16%
             </p>
           </div>
 

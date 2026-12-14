@@ -596,7 +596,7 @@ export const ProjectExcelImportModal: React.FC<ProjectExcelImportModalProps> = (
         className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-[#0B2545] text-white px-5 py-4 flex items-center justify-between gap-3">
+        <div className="bg-[#08264A] text-white px-5 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <FileSpreadsheet className="w-5 h-5 text-emerald-400 shrink-0" />
             <div className="min-w-0">
@@ -827,7 +827,7 @@ export const ProjectExcelImportModal: React.FC<ProjectExcelImportModalProps> = (
                 <button
                   type="button"
                   onClick={handleRunImport}
-                  className="px-4 py-2 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2 bg-[#08264A] hover:bg-black text-[#00ABD0] text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Importar al Proyecto</span>

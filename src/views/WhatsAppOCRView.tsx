@@ -98,7 +98,7 @@ export const WhatsAppOCRView: React.FC = () => {
     {
       id: 'm-0',
       sender: 'bot',
-      text: 'Asistente ERP Proyectos Construcciones activo. Selecciona o envía la foto de un ticket indicando Obra, S.A. Pagadora y Cuenta de Origen (ej. Banorte, IXE, Banregio, Caja Chica) para ejecutar la Carga Única.',
+      text: 'Asistente CDO LT - Control de proyectos activo. Selecciona o envía la foto de un ticket indicando Proyecto, Empresa Pagadora y Cuenta de Origen para ejecutar la Carga Única.',
       timestamp: '09:00',
     },
   ]);
@@ -293,12 +293,12 @@ export const WhatsAppOCRView: React.FC = () => {
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col h-[660px]">
           <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-emerald-600 flex items-center justify-center font-bold text-white text-sm">
-                PC
+              <div className="w-10 h-10 rounded-full bg-[#0166FE] flex items-center justify-center font-bold text-white text-sm">
+                LT
               </div>
               <div>
                 <h2 className="font-bold text-sm leading-tight">
-                  Bot ERP Proyectos Construcciones
+                  Asistente CDO LT - Control de proyectos
                 </h2>
                 <div className="text-[11px] text-emerald-300">
                   Canal WhatsApp · OCR Activo

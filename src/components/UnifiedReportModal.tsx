@@ -128,7 +128,7 @@ export const UnifiedReportModal: React.FC<UnifiedReportModalProps> = ({
             </button>
             <button
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-all"
+              className="p-2 text-slate-400 hover:text-white hover:bg-black rounded-xl transition-all"
             >
               <X className="w-5 h-5" />
             </button>
@@ -141,8 +141,8 @@ export const UnifiedReportModal: React.FC<UnifiedReportModalProps> = ({
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
-                <div className="text-[10px] font-black text-amber-600 uppercase tracking-widest font-mono">
-                  GRUPO CONSTRUCTOR ERP · REPORTE MAESTRO DE OBRA
+                <div className="text-[10px] font-black text-[#00ABD0] uppercase tracking-widest font-mono">
+                  CDO LT - CONTROL DE PROYECTOS · REPORTE MAESTRO
                 </div>
                 <h1 className="text-2xl font-black text-slate-900 mt-1">
                   {project.name}
@@ -229,7 +229,7 @@ export const UnifiedReportModal: React.FC<UnifiedReportModalProps> = ({
               {/* 1. Control General */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200">
                 <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-                  <FolderKanban className="w-5 h-5 text-amber-600" />
+                  <FolderKanban className="w-5 h-5 text-[#0166FE]" />
                   <h3 className="text-base font-bold text-slate-900">01. Control General y Cobros de Cliente</h3>
                 </div>
                 <div className="mt-4 overflow-x-auto">

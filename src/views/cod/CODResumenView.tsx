@@ -374,7 +374,7 @@ export const CODResumenView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveModule('cdo_notificaciones')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer self-start"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer self-start"
           >
             <Bell className="w-3.5 h-3.5 text-amber-400" />
             <span>{isAdmin ? 'Revisar y Autorizar' : 'Ver Notificaciones'}</span>
@@ -453,7 +453,7 @@ export const CODResumenView: React.FC = () => {
           {!isReadOnlyUser && canAccessModule('cdo_egresos') && (
             <button
               onClick={() => setActiveModule('cdo_egresos')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
             >
               <ArrowUpRight className="w-3.5 h-3.5 text-amber-400" />
               <span>+ Egreso</span>
@@ -544,7 +544,7 @@ export const CODResumenView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveModule('cdo_catalogos')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#08264A] hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer"
           >
             <FolderPlus className="w-3.5 h-3.5 text-amber-400" />
             <span>Ir a Catálogos para comenzar</span>
@@ -617,7 +617,7 @@ export const CODResumenView: React.FC = () => {
       {/* Main Consolidated Matrix Table */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
-          <h2 className="text-sm font-black text-[#0B2545] uppercase tracking-wide">
+          <h2 className="text-sm font-black text-[#08264A] uppercase tracking-wide">
             RESUMEN FINANCIERO CONSOLIDADO (SINCRONIZADO EN TIEMPO REAL)
           </h2>
           <span className="text-[11px] font-mono font-semibold text-slate-500">
@@ -628,7 +628,7 @@ export const CODResumenView: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse">
             <thead>
-              <tr className="bg-[#0B2545] text-white text-xs">
+              <tr className="bg-[#08264A] text-white text-xs">
                 <th className="py-3 px-4 text-left font-bold min-w-[240px]">Concepto</th>
                 {visibleColumns.map((col) => (
                   <th key={col.company.id} className="py-3 px-4 text-right font-bold min-w-[170px]">
@@ -705,12 +705,12 @@ export const CODResumenView: React.FC = () => {
                 {visibleColumns.map((col) => (
                   <td
                     key={col.company.id}
-                    className="py-4 px-4 text-right font-mono tabular-nums font-black text-[#0B2545]"
+                    className="py-4 px-4 text-right font-mono tabular-nums font-black text-[#08264A]"
                   >
                     ${fmt(col.saldoBancos)}
                   </td>
                 ))}
-                <td className="py-4 px-4 text-right font-mono tabular-nums font-black text-[#0B2545] bg-amber-100/70">
+                <td className="py-4 px-4 text-right font-mono tabular-nums font-black text-[#08264A] bg-[#00ABD0]/15">
                   ${fmt(consolidado.saldoBancos)}
                 </td>
               </tr>
@@ -723,9 +723,9 @@ export const CODResumenView: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
           <div className="flex items-center gap-2">
-            <Scale className="w-4 h-4 text-[#0B2545]" />
+            <Scale className="w-4 h-4 text-[#08264A]" />
             <div>
-              <h2 className="text-xs sm:text-sm font-black text-[#0B2545] uppercase tracking-wide">
+              <h2 className="text-xs sm:text-sm font-black text-[#08264A] uppercase tracking-wide">
                 Honorarios Reconocibles de Obra vs. Gastos de Oficina
               </h2>
               <p className="text-[11px] text-slate-500">
@@ -794,7 +794,7 @@ export const CODResumenView: React.FC = () => {
             <div
               className={`rounded-xl p-3.5 border ${
                 honorariosSummary.netCoverage >= 0
-                  ? 'bg-[#0B2545] border-slate-800 text-white'
+                  ? 'bg-[#08264A] border-slate-800 text-white'
                   : 'bg-rose-50 border-rose-300 text-rose-950'
               }`}
             >
@@ -837,7 +837,7 @@ export const CODResumenView: React.FC = () => {
                     <th className="py-2.5 px-3 text-right font-bold">Hon. Pronosticado</th>
                     <th className="py-2.5 px-3 text-right font-black text-emerald-800">Reconocible Hoy</th>
                     <th className="py-2.5 px-3 text-right font-bold">Retirado</th>
-                    <th className="py-2.5 px-3 text-right font-black text-[#0B2545]">Por Retirar</th>
+                    <th className="py-2.5 px-3 text-right font-black text-[#08264A]">Por Retirar</th>
                     <th className="py-2.5 px-3 text-center font-bold">Configurar</th>
                   </tr>
                 </thead>
@@ -872,7 +872,7 @@ export const CODResumenView: React.FC = () => {
                         <td className="py-2.5 px-3 text-right font-mono text-slate-600">
                           ${fmt(fm.withdrawnFeeAmount)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-black text-[#0B2545]">
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-[#08264A]">
                           ${fmt(fm.availableToWithdraw)}
                         </td>
                         <td className="py-2.5 px-3 text-center">
@@ -882,7 +882,7 @@ export const CODResumenView: React.FC = () => {
                               setSelectedProjectId(row.obra.id);
                               setActiveModule('cdo_proyectos');
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[10px] font-bold rounded-lg cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#08264A] hover:bg-black text-[#00ABD0] text-[10px] font-bold rounded-lg cursor-pointer"
                           >
                             <span>Abrir Obra</span>
                           </button>
@@ -963,7 +963,7 @@ export const CODResumenView: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
             <div className="flex items-center gap-2">
-              <Landmark className="w-4 h-4 text-[#0B2545]" />
+              <Landmark className="w-4 h-4 text-[#08264A]" />
               <h3 className="text-xs font-black text-slate-800 uppercase tracking-wide">
                 Saldos por Banco y Efectivo
               </h3>
@@ -991,7 +991,7 @@ export const CODResumenView: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="text-right font-mono tabular-nums">
-                      <div className="text-sm font-black text-[#0B2545]">${fmt(acc.currentBalance)}</div>
+                      <div className="text-sm font-black text-[#08264A]">${fmt(acc.currentBalance)}</div>
                       <div className="text-[10px] text-slate-500">
                         +{fmt(acc.totalIncomes)} / -{fmt(acc.totalExpenses)}
                       </div>
@@ -1038,7 +1038,7 @@ export const CODResumenView: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
           <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
             <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#0B2545]" />
+              <Building2 className="w-4 h-4 text-[#08264A]" />
               <h3 className="text-xs font-black text-slate-800 uppercase tracking-wide">
                 Egresos Acumulados por Obra (Centro de Costos)
               </h3>
@@ -1083,7 +1083,7 @@ export const CODResumenView: React.FC = () => {
                       setActiveModule('cdo_proyectos');
                     }}
                     title="Abrir expediente completo del proyecto"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[10px] font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#08264A] hover:bg-black text-[#00ABD0] text-[10px] font-bold cursor-pointer"
                   >
                     <FolderOpen className="w-3 h-3" />
                     <span>Expediente</span>

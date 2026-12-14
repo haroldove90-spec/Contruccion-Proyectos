@@ -19,7 +19,6 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         setTimeout(() => setInstalledSuccess(false), 3000);
       }
     } else {
-      // In desktop/browser where prompt is ambient or already triggered, give simple guidance
       setShowIOSModal(true);
     }
   };
@@ -37,8 +36,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
     <>
       <button
         onClick={handleInstallClick}
-        title="Instalar Proyectos Construcciones en tu dispositivo"
-        className={`inline-flex items-center gap-1.5 font-semibold text-slate-800 bg-amber-400 hover:bg-amber-500 active:bg-amber-600 rounded-lg shadow-xs transition-colors cursor-pointer ${
+        title="Instalar CDO LT - Control de proyectos en tu dispositivo"
+        className={`inline-flex items-center gap-1.5 font-semibold text-white bg-[#0166FE] hover:bg-[#08264A] active:bg-black rounded-lg shadow-xs transition-colors cursor-pointer ${
           compact ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-1.5 text-xs sm:text-sm'
         }`}
       >
@@ -48,18 +47,18 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
       {/* Modal Guía de Instalación para iOS / Escritorio */}
       {showIOSModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <Download className="w-5 h-5 text-amber-600" />
-                <h3 className="text-base font-bold text-slate-900">
-                  Instalar Proyectos Construcciones
+                <Download className="w-5 h-5 text-[#0166FE]" />
+                <h3 className="text-base font-bold text-[#08264A]">
+                  Instalar CDO LT - Control de proyectos
                 </h3>
               </div>
               <button
                 onClick={() => setShowIOSModal(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-md"
+                className="text-slate-400 hover:text-[#08264A] p-1 rounded-md cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -68,7 +67,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             <div className="mt-4 space-y-3 text-sm text-slate-600">
               {isIOS ? (
                 <>
-                  <p className="font-medium text-slate-800">
+                  <p className="font-medium text-[#08264A]">
                     Para instalar en iPhone o iPad (Safari):
                   </p>
                   <ol className="list-decimal pl-5 space-y-2">
@@ -86,15 +85,15 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                 </>
               ) : (
                 <>
-                  <p className="font-medium text-slate-800">
+                  <p className="font-medium text-[#08264A]">
                     Instalar en Android o Computadora:
                   </p>
                   <ul className="list-disc pl-5 space-y-2">
                     <li>
-                      En Chrome/Edge: Presiona el ícono de instalación en la barra de direcciones o en el menú de tres puntos ({'⋮'}) &gt; &quot;Instalar Proyectos Construcciones&quot;.
+                      En Chrome/Edge: Presiona el ícono de instalación en la barra de direcciones o en el menú de tres puntos ({'⋮'}) &gt; &quot;Instalar CDO LT - Control de proyectos&quot;.
                     </li>
                     <li>
-                      Tendrás acceso offline rápido para residentes y compras en campo sin necesidad de app store.
+                      Tendrás acceso rápido directo desde tu escritorio o pantalla de inicio sin necesidad de tienda de aplicaciones.
                     </li>
                   </ul>
                 </>
@@ -104,7 +103,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
             <div className="mt-6 flex justify-end">
               <button
                 onClick={() => setShowIOSModal(false)}
-                className="px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 text-sm font-semibold text-white bg-[#08264A] hover:bg-[#0166FE] rounded-lg transition-colors cursor-pointer"
               >
                 Entendido
               </button>

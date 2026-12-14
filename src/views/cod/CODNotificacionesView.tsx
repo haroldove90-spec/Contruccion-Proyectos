@@ -10,7 +10,7 @@ import {
   Clock,
   Landmark,
   Building2,
-  HardHat,
+  FolderKanban,
   CheckCheck,
   ShieldCheck,
   AlertCircle,
@@ -250,7 +250,7 @@ export const CODNotificacionesView: React.FC = () => {
 
       {/* Contextual Role Explanation Banner */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-[11px] text-slate-600 flex items-start gap-2">
-        <ShieldCheck className="w-4 h-4 text-[#0B2545] shrink-0 mt-0.5" />
+        <ShieldCheck className="w-4 h-4 text-[#08264A] shrink-0 mt-0.5" />
         <div>
           {isAdmin ? (
             <span>
@@ -327,7 +327,7 @@ export const CODNotificacionesView: React.FC = () => {
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold cursor-pointer ${
                           copiedId === n.id
                             ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-[#0B2545] hover:bg-slate-800 text-amber-300 border-[#0B2545]'
+                            : 'bg-[#08264A] hover:bg-black text-[#00ABD0] border-[#08264A]'
                         }`}
                       >
                         <span>Folio: {notifFolio}</span>
@@ -354,7 +354,7 @@ export const CODNotificacionesView: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
                     {n.accountName && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold">
-                        <Landmark className="w-3 h-3 text-[#0B2545]" />
+                        <Landmark className="w-3 h-3 text-[#08264A]" />
                         Cuenta Origen: {n.accountName}
                       </span>
                     )}
@@ -366,7 +366,7 @@ export const CODNotificacionesView: React.FC = () => {
                     )}
                     {n.projectName && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 font-medium">
-                        <HardHat className="w-3 h-3 text-amber-600" />
+                        <FolderKanban className="w-3 h-3 text-[#0166FE]" />
                         {n.projectName}
                       </span>
                     )}
@@ -389,7 +389,7 @@ export const CODNotificacionesView: React.FC = () => {
                     {n.amount !== undefined && (
                       <div className="text-left lg:text-right mr-2">
                         <div className="text-[10px] font-bold uppercase text-slate-400">Importe</div>
-                        <div className="text-lg font-black font-mono tabular-nums text-[#0B2545]">
+                        <div className="text-lg font-black font-mono tabular-nums text-[#08264A]">
                           ${fmt(n.amount)}
                         </div>
                       </div>

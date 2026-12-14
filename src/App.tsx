@@ -106,16 +106,16 @@ const DashboardContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900 selection:bg-amber-500 selection:text-white">
+    <div className="min-h-screen bg-slate-50 flex flex-col text-black selection:bg-[#0166FE] selection:text-white">
       <InstitutionalHeader />
 
       <div className="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto">
         <DesktopSidebar />
 
-        <main className="flex-1 p-4 md:p-6 pb-24 lg:pb-8 overflow-y-auto w-full space-y-4">
+        <main className="flex-1 p-3 sm:p-4 md:p-6 pb-24 lg:pb-8 overflow-y-auto overflow-x-hidden w-full min-w-0 space-y-4">
           {isReadOnlyUser && (
-            <div className="flex items-center gap-2 bg-sky-50 border border-sky-200 text-sky-900 px-3.5 py-2 rounded-xl text-xs font-semibold">
-              <Eye className="w-4 h-4 text-sky-600 shrink-0" />
+            <div className="flex items-center gap-2 bg-[#00ABD0]/10 border border-[#00ABD0]/30 text-[#08264A] px-3.5 py-2 rounded-xl text-xs font-semibold">
+              <Eye className="w-4 h-4 text-[#00ABD0] shrink-0" />
               <span>
                 Modo <strong>Solo Consulta</strong> activo para tu cuenta: puedes revisar reportes y exportar Excel/PDF, pero la captura y edición están deshabilitadas.
               </span>
@@ -163,7 +163,7 @@ const DashboardContent: React.FC = () => {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2.5">
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2.5 overflow-x-auto">
             {visibleTabs.map((tab) => {
               const isActive =
                 activeModule === tab.id || (!activeModule && tab.id === 'cdo_resumen');
@@ -175,10 +175,10 @@ const DashboardContent: React.FC = () => {
                 <button
                   key={tab.id}
                   onClick={() => handleTabClick(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-[#0B2545] text-white shadow-2xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-[#08264A] text-white shadow-2xs ring-1 ring-[#00ABD0]/40'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:border-[#00ABD0]/60 hover:bg-[#00ABD0]/5 hover:text-[#08264A]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -195,7 +195,7 @@ const DashboardContent: React.FC = () => {
                           : `${upcomingLoansCount} próximo(s) a vencer`
                       }
                       className={`px-1.5 py-0.2 rounded-full text-white text-[10px] font-black leading-tight ${
-                        overdueLoansCount > 0 ? 'bg-rose-600' : 'bg-amber-600'
+                        overdueLoansCount > 0 ? 'bg-rose-600' : 'bg-[#0166FE]'
                       }`}
                     >
                       {loanAlertsTotal}

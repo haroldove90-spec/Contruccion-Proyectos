@@ -1,4 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
+
+export const BRAND_LOGO_URL =
+  'https://bxuzrkpfpnuutyvwonmb.supabase.co/storage/v1/object/public/logos/cdoltlogo.png';
+export const BRAND_LOGO_FALLBACK_URL = '/cdoltlogo.png';
+export const BRAND_NAME = 'CDO LT - Control de proyectos';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -8,64 +13,54 @@ interface BrandLogoProps {
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   size = 'md',
-  showText = true,
   className = '',
 }) => {
-  const iconDimensions = {
-    sm: 'w-7 h-7',
-    md: 'w-9 h-9',
-    lg: 'w-12 h-12',
-    xl: 'w-20 h-20',
+  const [src, setSrc] = useState<string>(BRAND_LOGO_URL);
+  const [failedAll, setFailedAll] = useState<boolean>(false);
+
+  // Full-size, unencapsulated responsive heights matching the 1482x500 (~2.96:1) horizontal lockup
+  const imgSizing = {
+    sm: 'h-10 sm:h-11 lg:h-14 w-auto max-w-[138px] sm:max-w-[155px] lg:max-w-[205px]',
+    md: 'h-14 sm:h-16 w-auto max-w-[240px]',
+    lg: 'h-16 sm:h-20 w-auto max-w-[280px]',
+    xl: 'h-24 sm:h-28 md:h-32 w-auto max-w-[90vw]',
   }[size];
 
-  const textSize = {
-    sm: 'text-sm font-bold tracking-tight',
-    md: 'text-lg font-bold tracking-tight',
-    lg: 'text-2xl font-black tracking-tight',
-    xl: 'text-3xl font-black tracking-tight',
+  const fallbackTextSizing = {
+    sm: 'text-lg',
+    md: 'text-2xl',
+    lg: 'text-3xl',
+    xl: 'text-4xl',
   }[size];
+
+  const handleImgError = () => {
+    if (src === BRAND_LOGO_URL) {
+      setSrc(BRAND_LOGO_FALLBACK_URL);
+    } else {
+      setFailedAll(true);
+    }
+  };
+
+  if (failedAll) {
+    return (
+      <div className={`inline-flex flex-col leading-none select-none ${className}`}>
+        <span className={`${fallbackTextSizing} font-black tracking-tight text-[#08264A]`}>
+          CDO <span className="text-[#00ABD0]">LT</span>
+        </span>
+        <span className="text-[10px] font-bold tracking-[0.2em] uppercase text-[#08264A] mt-0.5">
+          Control de proyectos
+        </span>
+      </div>
+    );
+  }
 
   return (
-    <div className={`inline-flex items-center gap-3 ${className}`}>
-      {/* Modern Unencapsulated Construction Logo: Precision Structural Beams and Crane Arm */}
-      <svg
-        className={`${iconDimensions} shrink-0`}
-        viewBox="0 0 120 120"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-label="Logo Proyectos Construcciones"
-      >
-        {/* Main Structural Column (Slate 900) */}
-        <path d="M22 102L48 18L68 18L42 102H22Z" fill="#0F172A" />
-        {/* Upper Crane Boom & Beam (Construction Amber) */}
-        <path d="M48 18L104 18L94 36L56 36L48 18Z" fill="#D97706" />
-        {/* Middle Structural Girder (Steel Blue) */}
-        <path d="M51 48L104 48L94 66L58 66L51 48Z" fill="#2563EB" />
-        {/* Foundation Base Beam (Industrial Slate) */}
-        <path d="M40 78L106 78L96 96L33 96L40 78Z" fill="#334155" />
-        {/* Rigging Hook & Pivot */}
-        <circle cx="106" cy="18" r="6" fill="#D97706" />
-        <line
-          x1="106"
-          y1="18"
-          x2="106"
-          y2="48"
-          stroke="#D97706"
-          strokeWidth="3"
-          strokeDasharray="4 3"
-        />
-      </svg>
-
-      {showText && (
-        <div className="flex flex-col leading-none">
-          <span className={`${textSize} text-slate-900 tracking-tight font-extrabold`}>
-            PROYECTOS
-          </span>
-          <span className="text-[11px] font-bold text-amber-600 tracking-[0.2em] uppercase mt-0.5">
-            CONSTRUCCIONES
-          </span>
-        </div>
-      )}
-    </div>
+    <img
+      src={src}
+      alt={BRAND_NAME}
+      onError={handleImgError}
+      draggable={false}
+      className={`${imgSizing} object-contain block shrink-0 select-none ${className}`}
+    />
   );
 };

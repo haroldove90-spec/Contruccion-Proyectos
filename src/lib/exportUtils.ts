@@ -101,9 +101,9 @@ function drawBrandedPdfHeader(
 ): void {
   const { marginX, headerHeight, brandName, brandLogoUrl, headline, subline, rightLine1, rightLine2 } = options;
 
-  doc.setFillColor(11, 37, 69); // #0B2545
+  doc.setFillColor(8, 38, 74); // #08264A
   doc.rect(0, 0, pageWidth, headerHeight, 'F');
-  doc.setFillColor(245, 158, 11); // amber-500
+  doc.setFillColor(0, 171, 208); // #00ABD0
   doc.rect(0, headerHeight, pageWidth, 4, 'F');
 
   let textX = marginX;
@@ -153,8 +153,8 @@ export function exportTableToExcel(config: TableExportConfig): void {
   const wb = XLSX.utils.book_new();
   const aoa: (string | number)[][] = [];
   const headerBrand = config.brandName
-    ? `${config.brandName.toUpperCase()} · CDO`
-    : 'PROYECTOS CONSTRUCCIONES · CDO';
+    ? `${config.brandName.toUpperCase()} · CDO LT`
+    : 'CDO LT - CONTROL DE PROYECTOS';
 
   aoa.push([`${headerBrand} — ${config.title}`]);
   if (config.subtitle) {
@@ -208,14 +208,16 @@ export function exportTableToPDF(config: TableExportConfig): void {
   const orientation = config.orientation || (config.columns.length > 6 ? 'landscape' : 'portrait');
   const doc = new jsPDF({ orientation, unit: 'pt', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const footerBrand = config.brandName ? `${config.brandName} · CDO` : 'CDO Control Financiero';
+  const footerBrand = config.brandName
+    ? `${config.brandName} · CDO LT`
+    : 'CDO LT - Control de proyectos';
 
   drawBrandedPdfHeader(doc, pageWidth, {
     marginX: 32,
     headerHeight: 64,
     brandName: config.brandName,
     brandLogoUrl: config.brandLogoUrl,
-    headline: config.brandName ? config.title : 'PROYECTOS CONSTRUCCIONES · CDO',
+    headline: config.brandName ? config.title : 'CDO LT - CONTROL DE PROYECTOS',
     subline: config.brandName ? undefined : config.title,
     rightLine1: `Fecha: ${new Date().toLocaleString('es-MX')}`,
     rightLine2: config.subtitle,
@@ -280,7 +282,7 @@ export function exportTableToPDF(config: TableExportConfig): void {
       lineWidth: 0.5,
     },
     headStyles: {
-      fillColor: [11, 37, 69],
+      fillColor: [8, 38, 74],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 8,
@@ -319,7 +321,7 @@ export function exportRecordDetailToPDF(config: RecordDetailExportConfig): void 
     headerHeight: 68,
     brandName: config.brandName,
     brandLogoUrl: config.brandLogoUrl,
-    headline: config.brandName ? config.title : 'PROYECTOS CONSTRUCCIONES · CDO',
+    headline: config.brandName ? config.title : 'CDO LT - CONTROL DE PROYECTOS',
     subline: config.brandName ? undefined : config.title,
     rightLine1: `Emitido: ${new Date().toLocaleString('es-MX')}`,
     rightLine2: config.statusLabel ? `Estado: ${config.statusLabel}` : undefined,
@@ -347,7 +349,7 @@ export function exportRecordDetailToPDF(config: RecordDetailExportConfig): void 
       lineWidth: 0.5,
     },
     headStyles: {
-      fillColor: [11, 37, 69],
+      fillColor: [8, 38, 74],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
     },
@@ -374,8 +376,8 @@ export function exportRecordDetailToPDF(config: RecordDetailExportConfig): void 
 export function exportRecordDetailToExcel(config: RecordDetailExportConfig): void {
   const wb = XLSX.utils.book_new();
   const headerBrand = config.brandName
-    ? `${config.brandName.toUpperCase()} · CDO`
-    : 'PROYECTOS CONSTRUCCIONES · CDO';
+    ? `${config.brandName.toUpperCase()} · CDO LT`
+    : 'CDO LT - CONTROL DE PROYECTOS';
   const aoa: string[][] = [
     [`${headerBrand} — ${config.title}`],
     [config.subtitle || ''],
@@ -417,8 +419,8 @@ export interface ProjectFullReportConfig {
 export function exportProjectReportToExcel(config: ProjectFullReportConfig): void {
   const wb = XLSX.utils.book_new();
   const headerBrand = config.brandName
-    ? `${config.brandName.toUpperCase()} · CDO`
-    : 'PROYECTOS CONSTRUCCIONES · CDO';
+    ? `${config.brandName.toUpperCase()} · CDO LT`
+    : 'CDO LT - CONTROL DE PROYECTOS';
 
   // Sheet 1: Resumen Ejecutivo del Proyecto
   const resumenAoa: (string | number)[][] = [
@@ -488,7 +490,7 @@ export function exportProjectReportToPDF(config: ProjectFullReportConfig): void 
   const pageHeight = doc.internal.pageSize.getHeight();
   const footerBrand = config.brandName
     ? `${config.brandName} · Expediente de Proyecto`
-    : 'CDO Expediente de Proyecto';
+    : 'CDO LT - Control de proyectos';
 
   drawBrandedPdfHeader(doc, pageWidth, {
     marginX: 32,
@@ -569,7 +571,7 @@ export function exportProjectReportToPDF(config: ProjectFullReportConfig): void 
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.setTextColor(11, 37, 69);
+    doc.setTextColor(8, 38, 74);
     doc.text(`${sec.title} (${sec.rows.length})`, 32, cursorY);
     cursorY += 8;
 
@@ -610,7 +612,7 @@ export function exportProjectReportToPDF(config: ProjectFullReportConfig): void 
         lineWidth: 0.5,
       },
       headStyles: {
-        fillColor: [11, 37, 69],
+        fillColor: [8, 38, 74],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
         fontSize: 7.5,

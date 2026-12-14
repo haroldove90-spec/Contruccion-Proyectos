@@ -562,7 +562,7 @@ export const ReportesFinancierosView: React.FC = () => {
               </h2>
               <p className="text-xs text-slate-500">
                 {activeCompanyId === 'ALL'
-                  ? 'Consolidado Grupo Constructor (3 S.A.)'
+                  ? 'Consolidado Multiempresa (Todas las Empresas)'
                   : `Reporte de ${companies.find((c) => c.id === activeCompanyId)?.name}`}
               </p>
             </div>

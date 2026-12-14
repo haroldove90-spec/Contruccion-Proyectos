@@ -35,8 +35,8 @@ export const PropuestaTecnicaView: React.FC = () => {
             <div className="flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-md uppercase tracking-wider w-fit">
               Requerimiento 6 · Propuesta Técnica & Comercial
             </div>
-            <h1 className="text-xl md:text-2xl font-black text-slate-900 mt-2">
-              Propuesta de Implementación ERP para Grupo Constructor
+            <h1 className="text-xl md:text-2xl font-black text-[#08264A] mt-2">
+              Propuesta de Implementación · CDO LT - Control de proyectos
             </h1>
             <p className="text-sm text-slate-600 mt-1 max-w-3xl">
               Análisis comparativo de arquitectura a la medida vs ERP genérico (Odoo), cronograma de despliegue por fases y desglose de inversión.

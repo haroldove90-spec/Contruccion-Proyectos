@@ -115,7 +115,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
               value={filter.search}
               onChange={(e) => onChange({ ...filter, search: e.target.value })}
               placeholder={placeholder}
-              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500"
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
             />
           </div>
         </div>
@@ -136,7 +136,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
                 day: e.target.value ? '' : filter.day,
               })
             }
-            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500"
+            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
           />
         </div>
 
@@ -156,7 +156,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
                 month: e.target.value ? '' : filter.month,
               })
             }
-            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500"
+            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
           />
         </div>
 
@@ -169,7 +169,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
           <select
             value={filter.projectId}
             onChange={(e) => onChange({ ...filter, projectId: e.target.value })}
-            className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500 cursor-pointer"
+            className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
           >
             <option value="ALL">Todos los proyectos</option>
             {includeUnassignedProject && (
@@ -215,7 +215,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
               value={filter.amountValue}
               onChange={(e) => onChange({ ...filter, amountValue: e.target.value })}
               placeholder="Total o s/IVA"
-              className="w-full min-w-0 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-r-lg focus:outline-hidden focus:border-amber-500"
+              className="w-full min-w-0 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-r-lg focus:outline-hidden focus:border-[#0166FE]"
             />
           </div>
         </div>
@@ -229,7 +229,7 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
               <select
                 value={filter.clientId}
                 onChange={(e) => onChange({ ...filter, clientId: e.target.value })}
-                className="px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                className="px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
               >
                 <option value="ALL">Todos los clientes</option>
                 {clients.map((c) => (

@@ -27,7 +27,7 @@ import {
   RecordDetailField,
 } from '../../lib/exportUtils';
 import {
-  HardHat,
+  FolderKanban,
   ArrowLeft,
   Building2,
   Users,
@@ -1856,7 +1856,7 @@ export const CODProyectosView: React.FC = () => {
                 setSelectedProjectId(e.target.value);
                 setIsEditingHeader(false);
               }}
-              className="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
+              className="px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
               title="Cambiar rápidamente a otro proyecto"
             >
               {(selectedCompanyFilter !== 'ALL'
@@ -1885,7 +1885,7 @@ export const CODProyectosView: React.FC = () => {
                 value={dossierCompanyFilter}
                 onChange={(e) => setDossierCompanyFilter(e.target.value)}
                 title="Filtrar movimientos de esta obra por Empresa"
-                className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-amber-500"
+                className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-xl text-slate-800 cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
               >
                 <option value="ALL">Vista Consolidada (Todas las Empresas)</option>
                 {visibleCompanies
@@ -1940,7 +1940,7 @@ export const CODProyectosView: React.FC = () => {
         </div>
 
         {/* Project Identity Hero Card */}
-        <div className="bg-[#0B2545] text-white rounded-2xl p-5 shadow-sm">
+        <div className="bg-[#08264A] text-white rounded-2xl p-5 shadow-sm">
           {isEditingHeader && !isReadOnlyUser ? (
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
               <div className="sm:col-span-2">
@@ -2150,7 +2150,7 @@ export const CODProyectosView: React.FC = () => {
               {/* Row 1: Full-Width Project Title & Identity (Zero Overlap) */}
               <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <HardHat className="w-5 h-5 text-amber-400 shrink-0" />
+                  <FolderKanban className="w-5 h-5 text-[#00ABD0] shrink-0" />
                   <h1 className="text-xl md:text-2xl font-black tracking-tight break-words">
                     {proj.name}
                   </h1>
@@ -2324,11 +2324,11 @@ export const CODProyectosView: React.FC = () => {
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
                 <span>UTILIDAD / FLUJO NETO</span>
-                <Wallet className="w-4 h-4 text-[#0B2545]" />
+                <Wallet className="w-4 h-4 text-[#08264A]" />
               </div>
               <div
                 className={`mt-2 text-xl lg:text-2xl font-black font-mono tabular-nums ${
-                  flujoNeto >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
+                  flujoNeto >= 0 ? 'text-[#08264A]' : 'text-rose-700'
                 }`}
               >
                 {flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(flujoNeto))}
@@ -2365,7 +2365,7 @@ export const CODProyectosView: React.FC = () => {
           <button
             type="button"
             onClick={() => setDetailTab('prestamos')}
-            className="text-left bg-slate-900 text-white hover:bg-slate-800 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
+            className="text-left bg-slate-900 text-white hover:bg-black rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
               <span>DEUDA PRÉSTAMOS / TARJETAS</span>
@@ -2447,7 +2447,7 @@ export const CODProyectosView: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span
                       className={`font-mono font-bold ${
-                        costBudgetPct > 100 ? 'text-rose-700' : 'text-[#0B2545]'
+                        costBudgetPct > 100 ? 'text-rose-700' : 'text-[#08264A]'
                       }`}
                     >
                       {costBudgetPct.toFixed(1)}% ejercido
@@ -2503,7 +2503,7 @@ export const CODProyectosView: React.FC = () => {
                         ? 'bg-rose-600'
                         : costBudgetPct > 85
                         ? 'bg-amber-500'
-                        : 'bg-[#0B2545]'
+                        : 'bg-[#08264A]'
                     }`}
                     style={{ width: `${Math.min(100, costBudgetPct)}%` }}
                   />
@@ -2517,7 +2517,7 @@ export const CODProyectosView: React.FC = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Tag className="w-4 h-4 text-[#0B2545]" />
+              <Tag className="w-4 h-4 text-[#08264A]" />
               <h2 className="text-xs font-black text-slate-900 uppercase tracking-wide">
                 Desglose de Egresos por Categoría / Rubro ({taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'})
               </h2>
@@ -2541,7 +2541,7 @@ export const CODProyectosView: React.FC = () => {
                     }}
                     className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                        ? 'bg-[#08264A] text-white border-[#08264A]'
                         : 'bg-slate-50/70 hover:bg-slate-100/80 border-slate-200 text-slate-900'
                     }`}
                   >
@@ -2574,7 +2574,7 @@ export const CODProyectosView: React.FC = () => {
                     >
                       <div
                         className={`h-full rounded-full ${
-                          isSelected ? 'bg-amber-400' : 'bg-[#0B2545]'
+                          isSelected ? 'bg-amber-400' : 'bg-[#08264A]'
                         }`}
                         style={{ width: `${Math.max(4, Math.min(100, item.pct))}%` }}
                       />
@@ -2622,7 +2622,7 @@ export const CODProyectosView: React.FC = () => {
                   onClick={() => setDetailTab(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
                     detailTab === tab.id
-                      ? 'bg-[#0B2545] text-white'
+                      ? 'bg-[#08264A] text-white'
                       : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                   }`}
                 >
@@ -2646,7 +2646,7 @@ export const CODProyectosView: React.FC = () => {
                   value={movSearch}
                   onChange={(e) => setMovSearch(e.target.value)}
                   placeholder="Buscar folio, concepto, banco..."
-                  className="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500 w-48"
+                  className="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE] w-48"
                 />
               </div>
 
@@ -2654,7 +2654,7 @@ export const CODProyectosView: React.FC = () => {
                 type="month"
                 value={movMonth}
                 onChange={(e) => setMovMonth(e.target.value)}
-                className="px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500"
+                className="px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
                 title="Filtrar por mes"
               />
 
@@ -2672,7 +2672,7 @@ export const CODProyectosView: React.FC = () => {
                     onClick={() => setMovStatusFilter(st.id)}
                     className={`px-2 py-1 rounded-md font-bold cursor-pointer ${
                       movStatusFilter === st.id
-                        ? 'bg-slate-900 text-amber-400'
+                        ? 'bg-[#08264A] text-[#00ABD0]'
                         : 'text-slate-600'
                     }`}
                   >
@@ -2717,7 +2717,7 @@ export const CODProyectosView: React.FC = () => {
                       <div className="text-[10px] font-bold uppercase text-slate-500">
                         % Avance Erogado
                       </div>
-                      <div className="text-base font-black font-mono text-[#0B2545] mt-0.5">
+                      <div className="text-base font-black font-mono text-[#08264A] mt-0.5">
                         {projectFeeMetrics.progressPct.toFixed(1)}%
                       </div>
                     </div>
@@ -2737,7 +2737,7 @@ export const CODProyectosView: React.FC = () => {
                         ${fmt(projectFeeMetrics.withdrawnFeeAmount)}
                       </div>
                     </div>
-                    <div className="bg-[#0B2545] text-white rounded-xl p-3">
+                    <div className="bg-[#08264A] text-white rounded-xl p-3">
                       <div className="text-[10px] font-bold uppercase text-amber-300">
                         Disponible por Retirar
                       </div>
@@ -2772,7 +2772,7 @@ export const CODProyectosView: React.FC = () => {
                               setFeeForecastInput('');
                               setFeeSavedFeedback(`Honorario pronosticado actualizado a $${fmt(val)}.`);
                             }}
-                            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer shrink-0"
+                            className="px-3 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-lg cursor-pointer shrink-0"
                           >
                             Guardar
                           </button>
@@ -2856,7 +2856,7 @@ export const CODProyectosView: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
-                      <Sliders className="w-4 h-4 text-[#0B2545]" />
+                      <Sliders className="w-4 h-4 text-[#08264A]" />
                       <span>Control Presupuestal por Rubro vs. Gasto Real</span>
                     </h3>
                     <p className="text-[11px] text-slate-500 mt-0.5">
@@ -2915,7 +2915,7 @@ export const CODProyectosView: React.FC = () => {
                             setIsEditingHeader(true);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#08264A] hover:bg-black text-[#00ABD0] text-xs font-bold rounded-xl cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           <span>Editar Presupuesto</span>
@@ -2936,7 +2936,7 @@ export const CODProyectosView: React.FC = () => {
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs border-collapse">
                       <thead>
-                        <tr className="bg-[#0B2545] text-white">
+                        <tr className="bg-[#08264A] text-white">
                           <th className="py-2.5 px-3 text-left font-bold">Rubro / Categoría</th>
                           <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Ppto. Base</th>
                           <th className="py-2.5 px-3 text-right font-bold whitespace-nowrap">Adic. / Ded.</th>
@@ -2981,7 +2981,7 @@ export const CODProyectosView: React.FC = () => {
                                   <span className="text-slate-400">—</span>
                                 )}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-black bg-slate-50/70 text-[#0B2545]">
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-black bg-slate-50/70 text-[#08264A]">
                                 {row.effective > 0 ? `$${fmt(row.effective)}` : '—'}
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
@@ -3062,7 +3062,7 @@ export const CODProyectosView: React.FC = () => {
                             {totalCatBudgetAdic - totalCatBudgetDed >= 0 ? '+' : '-'}$
                             {fmt(Math.abs(totalCatBudgetAdic - totalCatBudgetDed))}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#0B2545]">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#08264A]">
                             ${fmt(totalCatBudgetEffective)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums text-rose-700">
@@ -3226,7 +3226,7 @@ export const CODProyectosView: React.FC = () => {
                     </div>
                     <button
                       type="submit"
-                      className="px-3.5 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer h-[34px] self-end shrink-0"
+                      className="px-3.5 py-2 bg-[#08264A] hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer h-[34px] self-end shrink-0"
                     >
                       Agregar
                     </button>
@@ -3358,7 +3358,7 @@ export const CODProyectosView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                     <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                     <th className="py-3 px-3 text-left font-bold">Tipo</th>
@@ -3399,7 +3399,7 @@ export const CODProyectosView: React.FC = () => {
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold cursor-pointer ${
                               copiedFolioKey === copyKey
                                 ? 'bg-emerald-600 text-white border-emerald-600'
-                                : 'bg-slate-100 hover:bg-slate-200 text-[#0B2545] border-slate-300'
+                                : 'bg-slate-100 hover:bg-slate-200 text-[#08264A] border-slate-300'
                             }`}
                           >
                             <span>{tFolio}</span>
@@ -3446,7 +3446,7 @@ export const CODProyectosView: React.FC = () => {
                               {item.raw.category ? EXPENSE_CATEGORY_LABELS[item.raw.category] : ''}
                               {item.raw.category && item.raw.contractorName ? ' · ' : ''}
                               {item.raw.contractorName ? (
-                                <span className="text-[#0B2545] font-semibold">
+                                <span className="text-[#08264A] font-semibold">
                                   {item.raw.contractorName}
                                 </span>
                               ) : null}
@@ -3462,7 +3462,7 @@ export const CODProyectosView: React.FC = () => {
                         </td>
                         <td
                           className={`py-3 px-3 text-right font-mono tabular-nums font-black bg-slate-50/70 ${
-                            item.runningBalance >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
+                            item.runningBalance >= 0 ? 'text-[#08264A]' : 'text-rose-700'
                           }`}
                         >
                           ${fmt(item.runningBalance)}
@@ -3628,7 +3628,7 @@ export const CODProyectosView: React.FC = () => {
               <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                     <th className="py-3 px-3 text-left font-bold">Fecha</th>
                     <th className="py-3 px-3 text-left font-bold">Concepto</th>
@@ -3843,7 +3843,7 @@ export const CODProyectosView: React.FC = () => {
               <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600">
-                    <Filter className="w-3.5 h-3.5 text-[#0B2545]" />
+                    <Filter className="w-3.5 h-3.5 text-[#08264A]" />
                     <span>Filtros de Obra:</span>
                   </span>
 
@@ -3852,7 +3852,7 @@ export const CODProyectosView: React.FC = () => {
                     onChange={(e) =>
                       setExpCategoryFilter(e.target.value as 'ALL' | 'UNASSIGNED' | ExpenseCategory)
                     }
-                    className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer focus:outline-hidden focus:border-amber-500"
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
                   >
                     <option value="ALL">Todas las categorías / rubros</option>
                     <option value="UNASSIGNED">Sin clasificar</option>
@@ -3868,7 +3868,7 @@ export const CODProyectosView: React.FC = () => {
                   <select
                     value={expContractorFilter}
                     onChange={(e) => setExpContractorFilter(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer focus:outline-hidden focus:border-amber-500"
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
                   >
                     <option value="ALL">Todos los contratistas / beneficiarios</option>
                     <option value="NONE">Pago directo / Sin contratista</option>
@@ -3931,7 +3931,7 @@ export const CODProyectosView: React.FC = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-xs border-collapse">
                   <thead>
-                    <tr className="bg-[#0B2545] text-white">
+                    <tr className="bg-[#08264A] text-white">
                       <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                       <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
                       <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Rubro</th>
@@ -3984,7 +3984,7 @@ export const CODProyectosView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setExpCategoryFilter(exp.category!)}
-                                className="text-[11px] font-semibold text-slate-700 hover:text-[#0B2545] hover:underline cursor-pointer"
+                                className="text-[11px] font-semibold text-slate-700 hover:text-[#08264A] hover:underline cursor-pointer"
                                 title="Filtrar egresos por este rubro"
                               >
                                 {EXPENSE_CATEGORY_LABELS[exp.category]}
@@ -4015,7 +4015,7 @@ export const CODProyectosView: React.FC = () => {
                                 onClick={() => {
                                   if (exp.contractorId) setExpContractorFilter(exp.contractorId);
                                 }}
-                                className="font-semibold text-[#0B2545] hover:underline cursor-pointer text-left"
+                                className="font-semibold text-[#08264A] hover:underline cursor-pointer text-left"
                                 title="Ver solo pagos a este contratista"
                               >
                                 {exp.contractorName}
@@ -4328,7 +4328,7 @@ export const CODProyectosView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleSyncCommitmentsToBudget}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[11px] font-bold rounded-lg cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#08264A] hover:bg-black text-[#00ABD0] text-[11px] font-bold rounded-lg cursor-pointer shrink-0"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Sincronizar al Presupuesto por Rubro</span>
@@ -4351,7 +4351,7 @@ export const CODProyectosView: React.FC = () => {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-black text-slate-900 uppercase tracking-wide">
-                    <Briefcase className="w-4 h-4 text-[#0B2545]" />
+                    <Briefcase className="w-4 h-4 text-[#08264A]" />
                     <span>Registrar Contrato / Pedido con Contratista o Proveedor en esta Obra</span>
                   </div>
                   <span className="text-[11px] text-slate-500">
@@ -4435,7 +4435,7 @@ export const CODProyectosView: React.FC = () => {
                       required
                       value={contractContractorId}
                       onChange={(e) => setContractContractorId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
                     >
                       <option value="">-- Seleccionar --</option>
                       {activeContractors.map((ctr) => (
@@ -4454,7 +4454,7 @@ export const CODProyectosView: React.FC = () => {
                     <select
                       value={contractCategory}
                       onChange={(e) => setContractCategory(e.target.value as ExpenseCategory)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
                     >
                       {(Object.entries(EXPENSE_CATEGORY_LABELS) as [ExpenseCategory, string][]).map(
                         ([key, label]) => (
@@ -4476,7 +4476,7 @@ export const CODProyectosView: React.FC = () => {
                       value={contractDesc}
                       onChange={(e) => setContractDesc(e.target.value)}
                       placeholder="Ej. Mano de obra estructura"
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                     />
                   </div>
 
@@ -4492,7 +4492,7 @@ export const CODProyectosView: React.FC = () => {
                       value={contractAmount}
                       onChange={(e) => setContractAmount(e.target.value)}
                       placeholder="0.00"
-                      className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                     />
                   </div>
 
@@ -4504,7 +4504,7 @@ export const CODProyectosView: React.FC = () => {
                       <select
                         value={contractIncludesIva ? 'con_iva' : 'sin_iva'}
                         onChange={(e) => setContractIncludesIva(e.target.value === 'con_iva')}
-                        className="w-full px-2 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-amber-500"
+                        className="w-full px-2 py-2 text-xs bg-white border border-slate-300 rounded-xl cursor-pointer focus:outline-hidden focus:border-[#0166FE]"
                       >
                         <option value="con_iva">Total c/IVA</option>
                         <option value="sin_iva">Subtotal s/IVA</option>
@@ -4523,7 +4523,7 @@ export const CODProyectosView: React.FC = () => {
                         onChange={(e) => setContractRetentionPct(e.target.value)}
                         placeholder="0"
                         title="Porcentaje de Fondo de Garantía retenido (ej. 5 o 10)"
-                        className="w-full px-2 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                        className="w-full px-2 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                       />
                     </div>
                   </div>
@@ -4538,12 +4538,12 @@ export const CODProyectosView: React.FC = () => {
                         value={contractNotes}
                         onChange={(e) => setContractNotes(e.target.value)}
                         placeholder="Ej. 3 pagos"
-                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500"
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                       />
                     </div>
                     <button
                       type="submit"
-                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 h-[34px] self-end"
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 h-[34px] self-end"
                     >
                       Guardar
                     </button>
@@ -4557,7 +4557,7 @@ export const CODProyectosView: React.FC = () => {
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs border-collapse">
                     <thead>
-                      <tr className="bg-[#0B2545] text-white">
+                      <tr className="bg-[#08264A] text-white">
                         <th className="py-3 px-3 text-left font-bold">Contratista / Proveedor</th>
                         <th className="py-3 px-3 text-left font-bold">Rubro / Acuerdos</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Contratado</th>
@@ -5195,7 +5195,7 @@ export const CODProyectosView: React.FC = () => {
                                           <button
                                             type="button"
                                             onClick={() => handleAddContractAdjustment(pc.id)}
-                                            className="flex-1 px-3 py-1.5 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer"
+                                            className="flex-1 px-3 py-1.5 bg-[#08264A] hover:bg-black text-white text-xs font-bold rounded-lg cursor-pointer"
                                           >
                                             Guardar
                                           </button>
@@ -5298,7 +5298,7 @@ export const CODProyectosView: React.FC = () => {
                   Incluye tanto <strong>préstamos/tarjetas directos de esta obra</strong> como <strong>préstamos generales o tarjetas de crédito compartidas</strong> con los que se pagaron egresos de este proyecto.
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono font-black text-[#0B2545]">
+                  <span className="font-mono font-black text-[#08264A]">
                     Deuda obra: ${fmt(deudaPrestamos)}
                   </span>
                   <button
@@ -5324,7 +5324,7 @@ export const CODProyectosView: React.FC = () => {
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs border-collapse">
                     <thead>
-                      <tr className="bg-[#0B2545] text-white">
+                      <tr className="bg-[#08264A] text-white">
                         <th className="py-3 px-3 text-left font-bold">Fecha / Origen</th>
                         <th className="py-3 px-3 text-left font-bold">Concepto / Banco / Tarjeta</th>
                         <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Usado en esta Obra</th>
@@ -5383,7 +5383,7 @@ export const CODProyectosView: React.FC = () => {
                             <td className="py-3 px-3 text-right font-mono text-emerald-700 font-semibold">
                               ${fmt(row.allocatedPaid)}
                             </td>
-                            <td className="py-3 px-3 text-right font-mono font-black text-[#0B2545] bg-slate-50/70">
+                            <td className="py-3 px-3 text-right font-mono font-black text-[#08264A] bg-slate-50/70">
                               ${fmt(row.remainingForProject)}
                             </td>
                             <td className="py-3 px-3 text-center whitespace-nowrap">
@@ -5594,7 +5594,7 @@ export const CODProyectosView: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <HardHat className="w-6 h-6 text-amber-500" />
+            <FolderKanban className="w-6 h-6 text-[#0166FE]" />
             <span>Proyectos y Expedientes de Obra</span>
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -5628,7 +5628,7 @@ export const CODProyectosView: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowNewForm(!showNewForm)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
               <span>Nuevo Proyecto</span>
@@ -5671,7 +5671,7 @@ export const CODProyectosView: React.FC = () => {
               value={newProjName}
               onChange={(e) => setNewProjName(e.target.value)}
               placeholder="Ej. Residencial Cumbres Etapa 2"
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
             />
           </div>
           <div>
@@ -5725,7 +5725,7 @@ export const CODProyectosView: React.FC = () => {
                 value={newProjContractValue}
                 onChange={(e) => setNewProjContractValue(e.target.value)}
                 placeholder="Opcional"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
           )}
@@ -5741,7 +5741,7 @@ export const CODProyectosView: React.FC = () => {
                 value={newProjCostBudget}
                 onChange={(e) => setNewProjCostBudget(e.target.value)}
                 placeholder="Opcional"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
             {!isExpensesOnlyUser && (
@@ -5756,13 +5756,13 @@ export const CODProyectosView: React.FC = () => {
                   value={newProjForecastFee}
                   onChange={(e) => setNewProjForecastFee(e.target.value)}
                   placeholder="Opcional"
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
             )}
             <button
               type="submit"
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer h-[34px] self-end"
+              className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer h-[34px] self-end"
             >
               Crear
             </button>
@@ -5771,7 +5771,7 @@ export const CODProyectosView: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowNewCatBudgets(!showNewCatBudgets)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0B2545] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#08264A] hover:underline cursor-pointer"
             >
               <Sliders className="w-3.5 h-3.5 text-amber-600" />
               <span>
@@ -5796,7 +5796,7 @@ export const CODProyectosView: React.FC = () => {
                         setNewProjCatBudgets((prev) => ({ ...prev, [cat]: e.target.value }))
                       }
                       placeholder="0.00"
-                      className="w-full px-2 py-1.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-amber-500"
+                      className="w-full px-2 py-1.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-[#0166FE]"
                     />
                   </div>
                 ))}
@@ -5815,7 +5815,7 @@ export const CODProyectosView: React.FC = () => {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar proyecto por nombre, cliente o Empresa..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+            className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
           />
         </div>
 
@@ -5839,7 +5839,7 @@ export const CODProyectosView: React.FC = () => {
               onClick={() => setActiveFilter(st.id)}
               className={`px-3 py-1 rounded-lg font-bold cursor-pointer ${
                 activeFilter === st.id
-                  ? 'bg-slate-900 text-amber-400'
+                  ? 'bg-[#08264A] text-[#00ABD0]'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -5868,7 +5868,7 @@ export const CODProyectosView: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h2
-                        className={`text-sm font-black text-slate-900 group-hover:text-[#0B2545] truncate ${
+                        className={`text-sm font-black text-slate-900 group-hover:text-[#08264A] truncate ${
                           !isAct ? 'line-through' : ''
                         }`}
                       >
@@ -5884,7 +5884,7 @@ export const CODProyectosView: React.FC = () => {
                       {item.clientName} · {item.companyName}
                     </div>
                   </div>
-                  <div className="w-9 h-9 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#08264A] text-[#00ABD0] flex items-center justify-center shrink-0">
                     <FolderOpen className="w-4 h-4" />
                   </div>
                 </div>
@@ -5925,7 +5925,7 @@ export const CODProyectosView: React.FC = () => {
                       <span className="font-bold text-slate-600">Flujo / Utilidad</span>
                       <span
                         className={`font-black font-mono tabular-nums ${
-                          item.flujoNeto >= 0 ? 'text-[#0B2545]' : 'text-rose-700'
+                          item.flujoNeto >= 0 ? 'text-[#08264A]' : 'text-rose-700'
                         }`}
                       >
                         {item.flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(item.flujoNeto))}
@@ -5997,7 +5997,7 @@ export const CODProyectosView: React.FC = () => {
                       </button>
                     </>
                   )}
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] text-amber-300 text-[11px] font-bold rounded-lg ml-1">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#08264A] text-[#00ABD0] text-[11px] font-bold rounded-lg ml-1">
                     Abrir Expediente →
                   </span>
                 </div>
@@ -6008,7 +6008,7 @@ export const CODProyectosView: React.FC = () => {
 
         {filteredDirectory.length === 0 && (
           <div className="col-span-full bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-            <HardHat className="w-8 h-8 text-slate-300 mx-auto" />
+            <FolderKanban className="w-8 h-8 text-slate-300 mx-auto" />
             <div className="text-sm font-bold text-slate-700">
               No hay proyectos registrados con estos filtros
             </div>

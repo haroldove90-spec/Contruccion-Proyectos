@@ -4,17 +4,17 @@ import autoTable from 'jspdf-autotable';
 type RGB = [number, number, number];
 
 const COLORS = {
-  navy: [11, 37, 69] as RGB,
-  navyDeep: [7, 25, 48] as RGB,
-  navySoft: [22, 56, 99] as RGB,
-  amber: [217, 119, 6] as RGB,
-  amberBright: [245, 158, 11] as RGB,
-  amberLight: [255, 251, 235] as RGB,
-  blue: [37, 99, 235] as RGB,
-  blueLight: [239, 246, 255] as RGB,
+  navy: [8, 38, 74] as RGB,         // #08264A
+  navyDeep: [0, 0, 0] as RGB,       // #000000
+  navySoft: [15, 58, 108] as RGB,
+  amber: [0, 171, 208] as RGB,      // #00ABD0 (brand cyan)
+  amberBright: [0, 171, 208] as RGB,// #00ABD0
+  amberLight: [236, 251, 255] as RGB,
+  blue: [1, 102, 254] as RGB,       // #0166FE (brand blue)
+  blueLight: [235, 243, 255] as RGB,
   emerald: [5, 150, 105] as RGB,
   emeraldLight: [236, 253, 245] as RGB,
-  slate900: [15, 23, 42] as RGB,
+  slate900: [0, 0, 0] as RGB,
   slate700: [51, 65, 85] as RGB,
   slate600: [71, 85, 105] as RGB,
   slate400: [148, 163, 184] as RGB,
@@ -25,7 +25,7 @@ const COLORS = {
 };
 
 /**
- * Dibuja el logotipo vectorial oficial de PROYECTOS CONSTRUCCIONES
+ * Dibuja el logotipo vectorial oficial de CDO LT - Control de proyectos
  * directamente en PDF (nitidez vectorial en cualquier zoom o impresion).
  */
 function drawBrandMark(
@@ -48,66 +48,51 @@ function drawBrandMark(
     doc.lines(deltas, startX, startY, [1, 1], 'F', true);
   };
 
-  // Columna estructural principal
+  // Interlocking geometric hexagon emblem matching cdoltlogo.png
   drawPoly(
     [
-      [22, 102],
-      [48, 18],
-      [68, 18],
-      [42, 102],
+      [56, 12],
+      [94, 34],
+      [94, 62],
+      [78, 52],
+      [78, 42],
+      [56, 29],
+      [34, 42],
+      [34, 60],
+      [18, 50],
+      [18, 34],
     ],
-    variant === 'dark-bg' ? COLORS.white : COLORS.slate900
+    COLORS.amberBright
   );
 
-  // Brazo superior de grua (ambar construccion)
   drawPoly(
     [
-      [48, 18],
-      [104, 18],
-      [94, 36],
-      [56, 36],
-    ],
-    variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber
-  );
-
-  // Viga estructural media (azul acero)
-  drawPoly(
-    [
-      [51, 48],
-      [104, 48],
-      [94, 66],
-      [58, 66],
+      [98, 40],
+      [106, 45],
+      [106, 78],
+      [68, 100],
+      [52, 91],
+      [88, 70],
+      [88, 50],
     ],
     COLORS.blue
   );
 
-  // Base de cimentacion
   drawPoly(
     [
-      [40, 78],
-      [106, 78],
-      [96, 96],
-      [33, 96],
+      [22, 46],
+      [56, 26],
+      [72, 35],
+      [36, 56],
+      [36, 78],
+      [60, 92],
+      [74, 84],
+      [88, 92],
+      [60, 108],
+      [22, 86],
     ],
-    variant === 'dark-bg' ? COLORS.slate400 : COLORS.slate700
+    variant === 'dark-bg' ? COLORS.white : COLORS.navy
   );
-
-  // Pivote y cable tensor discontinuo
-  const accent = variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber;
-  doc.setFillColor(...accent);
-  doc.circle(x + 106 * s, y + 18 * s, 6 * s, 'F');
-
-  doc.setDrawColor(...accent);
-  doc.setLineWidth(Math.max(0.8, 3 * s));
-  const dashes: [number, number][] = [
-    [24, 29],
-    [32, 37],
-    [40, 45],
-    [47, 50],
-  ];
-  dashes.forEach(([y1, y2]) => {
-    doc.line(x + 106 * s, y + y1 * s, x + 106 * s, y + y2 * s);
-  });
 }
 
 function drawBrandLockup(
@@ -118,19 +103,22 @@ function drawBrandLockup(
   variant: 'light-bg' | 'dark-bg' = 'light-bg'
 ) {
   drawBrandMark(doc, x, y, iconSize, variant);
-  const textX = x + iconSize + iconSize * 0.26;
-  const titleSize = Math.max(9.5, iconSize * 0.42);
-  const subSize = Math.max(6.2, iconSize * 0.2);
+  const textX = x + iconSize + iconSize * 0.22;
+  const titleSize = Math.max(11, iconSize * 0.48);
+  const subSize = Math.max(6.2, iconSize * 0.19);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(titleSize);
-  doc.setTextColor(...(variant === 'dark-bg' ? COLORS.white : COLORS.slate900));
-  doc.text('PROYECTOS', textX, y + iconSize * 0.47);
+  doc.setTextColor(...(variant === 'dark-bg' ? COLORS.white : COLORS.navy));
+  doc.text('CDO', textX, y + iconSize * 0.5);
+  const cdoW = doc.getTextWidth('CDO ');
+  doc.setTextColor(...COLORS.amberBright);
+  doc.text('LT', textX + cdoW, y + iconSize * 0.5);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(subSize);
-  doc.setTextColor(...(variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber));
-  doc.text('CONSTRUCCIONES', textX, y + iconSize * 0.77);
+  doc.setTextColor(...(variant === 'dark-bg' ? [226, 232, 240] as RGB : COLORS.navy));
+  doc.text('CONTROL DE PROYECTOS', textX, y + iconSize * 0.8);
 }
 
 export function buildUserManualPDFDocument(): jsPDF {
@@ -138,11 +126,11 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   // Metadatos corporativos del documento PDF
   doc.setProperties({
-    title: 'Manual de Usuario y Especificaciones del Sistema - Proyectos Construcciones',
-    subject: 'Plataforma CDO - Control Financiero Inmobiliario y Gestion de Obra',
-    author: 'Proyectos Construcciones',
-    creator: 'Plataforma CDO - Control Financiero y de Obra',
-    keywords: 'Manual de Usuario, Especificaciones, CDO, Control Financiero, Proyectos Construcciones',
+    title: 'Manual de Usuario y Especificaciones del Sistema - CDO LT - Control de proyectos',
+    subject: 'CDO LT - Control de proyectos y Gestion Financiera Multiempresa',
+    author: 'CDO LT - Control de proyectos',
+    creator: 'CDO LT - Control de proyectos',
+    keywords: 'Manual de Usuario, Especificaciones, CDO LT, Control de proyectos, Control Financiero',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -178,11 +166,11 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(...COLORS.white);
-    doc.text('PROYECTOS CONSTRUCCIONES', marginX + 31, 22.5);
+    doc.text('CDO LT - CONTROL DE PROYECTOS', marginX + 31, 22.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
-    doc.setTextColor(251, 191, 36);
-    doc.text('PLATAFORMA CDO · CONTROL FINANCIERO Y DE OBRA', marginX + 31, 33.5);
+    doc.setTextColor(...COLORS.amberBright);
+    doc.text('PLATAFORMA MULTIEMPRESA · CONTROL DE PROYECTOS', marginX + 31, 33.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.2);
@@ -206,7 +194,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.roundedRect(marginX, y, 30, 26, 5, 5, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    doc.setTextColor(251, 191, 36);
+    doc.setTextColor(...COLORS.amberBright);
     doc.text(num, marginX + 15, y + 17, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
@@ -409,13 +397,11 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFillColor(...COLORS.blue);
   doc.rect(pageWidth - 180, 345, 180, 5, 'F');
 
-  // Tarjeta blanca elevada con logotipo vectorial oficial
-  doc.setFillColor(...COLORS.white);
-  doc.roundedRect(marginX, 34, 245, 62, 8, 8, 'F');
-  drawBrandLockup(doc, marginX + 14, 43, 44, 'light-bg');
+  // Logotipo vectorial oficial directo sin encapsular sobre portada
+  drawBrandLockup(doc, marginX, 38, 48, 'dark-bg');
 
   // Etiqueta superior derecha
-  doc.setFillColor(245, 158, 11);
+  doc.setFillColor(...COLORS.amberBright);
   doc.roundedRect(pageWidth - marginX - 168, 44, 168, 21, 4, 4, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.6);
@@ -425,7 +411,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(203, 213, 225);
-  doc.text('Plataforma CDO · Edición Corporativa', pageWidth - marginX, 80, { align: 'right' });
+  doc.text('CDO LT - Control de proyectos · Edición Corporativa', pageWidth - marginX, 80, { align: 'right' });
 
   // Titulos principales
   doc.setFont('helvetica', 'bold');
@@ -435,10 +421,10 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15.5);
-  doc.setTextColor(251, 191, 36);
+  doc.setTextColor(...COLORS.amberBright);
   doc.text('Y ESPECIFICACIONES DEL SISTEMA', marginX, 170);
 
-  doc.setDrawColor(251, 191, 36);
+  doc.setDrawColor(...COLORS.amberBright);
   doc.setLineWidth(2);
   doc.line(marginX, 184, marginX + 76, 184);
 
@@ -446,7 +432,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFontSize(10.2);
   doc.setTextColor(226, 232, 240);
   const coverDesc = doc.splitTextToSize(
-    'Documentación técnica y guía operativa completa de la plataforma integral de Control Financiero Inmobiliario, Gestión de Obras por Proyecto, Tesorería Multibancos y Efectivo por Empresa, Préstamos y Tarjetas trazables por Obra, Cruces entre Empresas, Permisos Granulares y Flujo de Autorizaciones en Tiempo Real.',
+    'Documentación técnica y guía operativa completa de CDO LT - Control de proyectos: plataforma integral para Control Financiero por Proyecto, Tesorería Multibancos y Efectivo por Empresa, Préstamos y Tarjetas trazables, Cruces entre Empresas, Permisos Granulares y Flujo de Autorizaciones en Tiempo Real.',
     contentWidth - 10
   );
   doc.text(coverDesc, marginX, 206);
@@ -457,8 +443,8 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.roundedRect(marginX, metaY, contentWidth, 50, 6, 6, 'F');
 
   const metaCols = [
-    { label: 'ORGANIZACIÓN', value: 'Proyectos Construcciones' },
-    { label: 'PLATAFORMA', value: 'Sistema CDO Web & PWA' },
+    { label: 'SISTEMA', value: 'CDO LT - Control de proyectos' },
+    { label: 'PLATAFORMA', value: 'Web & PWA Multidispositivo' },
     { label: 'VERSIÓN VIGENTE', value: 'v3.6 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
@@ -472,10 +458,10 @@ export function buildUserManualPDFDocument(): jsPDF {
     }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.8);
-    doc.setTextColor(251, 191, 36);
+    doc.setTextColor(...COLORS.amberBright);
     doc.text(m.label, mx, metaY + 19);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.6);
+    doc.setFontSize(8.2);
     doc.setTextColor(...COLORS.white);
     doc.text(m.value, mx, metaY + 35);
   });
@@ -521,7 +507,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.roundedRect(cx + 8, cy + 10, 24, 24, 4, 4, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.setTextColor(251, 191, 36);
+    doc.setTextColor(...COLORS.amberBright);
     doc.text(item.num, cx + 20, cy + 25.5, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
@@ -572,7 +558,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...COLORS.navy);
-  doc.text('PROYECTOS CONSTRUCCIONES · MANUAL OFICIAL DEL SISTEMA CDO', marginX, pageHeight - 28);
+  doc.text('CDO LT - CONTROL DE PROYECTOS · MANUAL OFICIAL DEL SISTEMA', marginX, pageHeight - 28);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLORS.slate400);
   doc.text('Uso Interno y Ejecutivo · Confidencial', pageWidth - marginX, pageHeight - 28, {
@@ -593,7 +579,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   );
 
   drawParagraph(
-    'La Plataforma CDO de Proyectos Construcciones es un sistema web empresarial multiempresa diseñado para centralizar la operación financiera, bancaria y administrativa de grupos constructores e inmobiliarios. Elimina hojas de cálculo dispersas, garantiza trazabilidad por proyecto y permite conocer la liquidez y utilidad real en cualquier momento desde computadora, tablet o teléfono móvil.',
+    'CDO LT - Control de proyectos es un sistema web empresarial multiempresa diseñado para centralizar la operación financiera, bancaria y administrativa de empresas y grupos que gestionan proyectos. Elimina hojas de cálculo dispersas, garantiza trazabilidad por proyecto y permite conocer la liquidez y utilidad real en cualquier momento desde computadora, tablet o teléfono móvil.',
     sec1
   );
 
@@ -910,7 +896,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.roundedRect(marginX + 10, y + 12, 54, 22, 4, 4, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.2);
-    doc.setTextColor(251, 191, 36);
+    doc.setTextColor(...COLORS.amberBright);
     doc.text(st.step, marginX + 37, y + 26, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
@@ -1282,12 +1268,12 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.8);
-  doc.setTextColor(251, 191, 36);
+  doc.setTextColor(...COLORS.amberBright);
   doc.text('DOCUMENTACIÓN OFICIAL DE OPERACIÓN', pageWidth - marginX - 16, y + 23, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Plataforma CDO · Versión 3.6 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`CDO LT - Control de proyectos · Versión 3.6 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 
@@ -1310,13 +1296,13 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.navy);
-    const brandFooter = 'PROYECTOS CONSTRUCCIONES';
+    const brandFooter = 'CDO LT - CONTROL DE PROYECTOS';
     doc.text(brandFooter, marginX, pageHeight - 21);
     const brandFooterW = doc.getTextWidth(brandFooter);
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...COLORS.slate400);
-    doc.text(' · Manual de Usuario y Especificaciones del Sistema CDO', marginX + brandFooterW + 3, pageHeight - 21);
+    doc.text(' · Manual de Usuario y Especificaciones', marginX + brandFooterW + 3, pageHeight - 21);
 
     doc.setFillColor(...COLORS.slate100);
     doc.roundedRect(pageWidth - marginX - 66, pageHeight - 30, 66, 14, 3, 3, 'F');
@@ -1333,5 +1319,5 @@ export function buildUserManualPDFDocument(): jsPDF {
 
 export function exportUserManualToPDF(): void {
   const doc = buildUserManualPDFDocument();
-  doc.save('Manual_de_Usuario_Proyectos_Construcciones.pdf');
+  doc.save('Manual_de_Usuario_CDO_LT.pdf');
 }

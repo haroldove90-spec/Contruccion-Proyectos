@@ -21,7 +21,7 @@ import {
 } from '../../lib/exportUtils';
 import {
   Users,
-  HardHat,
+  FolderKanban,
   Landmark,
   Building2,
   Tags,
@@ -1275,7 +1275,7 @@ export const CODCatalogosView: React.FC = () => {
       count: contractors.length,
       icon: Briefcase,
     },
-    { id: 'proyectos', label: 'Proyectos / Obras', count: filteredProjects.length, icon: HardHat },
+    { id: 'proyectos', label: 'Proyectos / Obras', count: filteredProjects.length, icon: FolderKanban },
     { id: 'bancos', label: 'Cuentas (Bancos y Efectivo)', count: visibleAccounts.length, icon: Landmark },
     { id: 'empresas', label: 'Empresas', count: visibleCompanies.length, icon: Building2 },
     { id: 'conceptos', label: 'Conceptos', count: concepts.length, icon: Tags },
@@ -1374,7 +1374,7 @@ export const CODCatalogosView: React.FC = () => {
                 onClick={() => setActiveFilter(st.id)}
                 className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
                   activeFilter === st.id
-                    ? 'bg-slate-900 text-amber-400'
+                    ? 'bg-[#08264A] text-[#00ABD0]'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1421,7 +1421,7 @@ export const CODCatalogosView: React.FC = () => {
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
                 placeholder="Ej. Constructora del Valle S.A. de C.V."
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
             <div>
@@ -1431,7 +1431,7 @@ export const CODCatalogosView: React.FC = () => {
                 value={clientRfc}
                 onChange={(e) => setClientRfc(e.target.value)}
                 placeholder="Ej. CVA200101ABC"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-mono uppercase"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white font-mono uppercase"
               />
             </div>
             <div className="flex gap-2">
@@ -1442,12 +1442,12 @@ export const CODCatalogosView: React.FC = () => {
                   value={clientContact}
                   onChange={(e) => setClientContact(e.target.value)}
                   placeholder="Nombre o Tel."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
               <button
                 type="submit"
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
+                className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                 <span>Agregar</span>
@@ -1460,7 +1460,7 @@ export const CODCatalogosView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-4 text-left font-bold">Cliente</th>
                     <th className="py-3 px-4 text-left font-bold">RFC</th>
                     <th className="py-3 px-4 text-left font-bold">Contacto</th>
@@ -1644,7 +1644,7 @@ export const CODCatalogosView: React.FC = () => {
                   value={contractorName}
                   onChange={(e) => setContractorName(e.target.value)}
                   placeholder="Ej. Eléctrica del Norte / Aceros del Norte"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
               <div>
@@ -1654,7 +1654,7 @@ export const CODCatalogosView: React.FC = () => {
                   onChange={(e) =>
                     setContractorEntityType(e.target.value as 'contratista' | 'proveedor')
                   }
-                  className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                  className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                 >
                   <option value="contratista">Contratista</option>
                   <option value="proveedor">Proveedor (Materiales)</option>
@@ -1669,7 +1669,7 @@ export const CODCatalogosView: React.FC = () => {
                   value={contractorSpecialty}
                   onChange={(e) => setContractorSpecialty(e.target.value)}
                   placeholder="Ej. Albañilería, Concreto..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
               <div>
@@ -1679,7 +1679,7 @@ export const CODCatalogosView: React.FC = () => {
                   value={contractorRfc}
                   onChange={(e) => setContractorRfc(e.target.value)}
                   placeholder="RFC"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-mono uppercase"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white font-mono uppercase"
                 />
               </div>
               <div className="flex gap-2">
@@ -1690,12 +1690,12 @@ export const CODCatalogosView: React.FC = () => {
                     value={contractorContact}
                     onChange={(e) => setContractorContact(e.target.value)}
                     placeholder="Tel. o correo"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
+                  className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
                 >
                   <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                   <span>Agregar</span>
@@ -1726,7 +1726,7 @@ export const CODCatalogosView: React.FC = () => {
                   onClick={() => setContractorTypeFilter(opt.id)}
                   className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
                     contractorTypeFilter === opt.id
-                      ? 'bg-[#0B2545] text-amber-300'
+                      ? 'bg-[#08264A] text-[#00ABD0]'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1743,7 +1743,7 @@ export const CODCatalogosView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-4 text-left font-bold">Contratista / Proveedor</th>
                     <th className="py-3 px-4 text-left font-bold">Especialidad / Giro</th>
                     <th className="py-3 px-4 text-right font-bold whitespace-nowrap">Contratado</th>
@@ -1942,7 +1942,7 @@ export const CODCatalogosView: React.FC = () => {
                                   type="button"
                                   onClick={() => setStatementContractorId(ctr.id)}
                                   title="Ver Estado de Cuenta Global (todas las obras)"
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-[#0B2545] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-[#08264A] bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer"
                                 >
                                   <Wallet className="w-3 h-3 text-amber-600" />
                                   <span>Edo. Cta.</span>
@@ -2035,7 +2035,7 @@ export const CODCatalogosView: React.FC = () => {
                   value={projName}
                   onChange={(e) => setProjName(e.target.value)}
                   placeholder="Ej. Torre Residencial Norte"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
               <div>
@@ -2043,7 +2043,7 @@ export const CODCatalogosView: React.FC = () => {
                 <select
                   value={projClientId}
                   onChange={(e) => setProjClientId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                 >
                   <option value="">-- Sin cliente específico --</option>
                   {activeClients.map((c) => (
@@ -2067,7 +2067,7 @@ export const CODCatalogosView: React.FC = () => {
                     <select
                       value={projCompanyId}
                       onChange={(e) => setProjCompanyId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                     >
                       <option value="">-- Sin Empresa fija (Multi-empresa) --</option>
                       {activeCompanies.map((c) => (
@@ -2080,7 +2080,7 @@ export const CODCatalogosView: React.FC = () => {
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
+                  className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px] self-end"
                 >
                   <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                   <span>Agregar</span>
@@ -2093,7 +2093,7 @@ export const CODCatalogosView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-4 text-left font-bold">Proyecto / Obra</th>
                     <th className="py-3 px-4 text-left font-bold">Cliente</th>
                     <th className="py-3 px-4 text-left font-bold">Empresa</th>
@@ -2230,7 +2230,7 @@ export const CODCatalogosView: React.FC = () => {
                                   type="button"
                                   onClick={() => openProjectDossier(obra.id)}
                                   title="Abrir expediente completo del proyecto"
-                                  className="inline-flex items-center gap-1 px-2 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 text-[10px] font-bold rounded-lg cursor-pointer mr-1"
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-[#08264A] hover:bg-black text-[#00ABD0] text-[10px] font-bold rounded-lg cursor-pointer mr-1"
                                 >
                                   <FolderOpen className="w-3 h-3" />
                                   <span>Expediente</span>
@@ -2321,7 +2321,7 @@ export const CODCatalogosView: React.FC = () => {
                   value={accName}
                   onChange={(e) => setAccName(e.target.value)}
                   placeholder="Ej. BBVA Cuenta 2 / Caja Chica Efectivo"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
               <div>
@@ -2331,7 +2331,7 @@ export const CODCatalogosView: React.FC = () => {
                   value={accNumber}
                   onChange={(e) => setAccNumber(e.target.value)}
                   placeholder="Ej. *4821"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-mono"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white font-mono"
                 />
               </div>
               <div>
@@ -2339,7 +2339,7 @@ export const CODCatalogosView: React.FC = () => {
                 <select
                   value={accType}
                   onChange={(e) => setAccType(e.target.value as 'banco' | 'efectivo')}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                 >
                   <option value="banco">Banco</option>
                   <option value="efectivo">Efectivo / Caja</option>
@@ -2359,7 +2359,7 @@ export const CODCatalogosView: React.FC = () => {
                     required
                     value={accCompanyId}
                     onChange={(e) => setAccCompanyId(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                   >
                     {activeCompanies.length === 0 && (
                       <option value="">-- Crea una Empresa primero --</option>
@@ -2387,7 +2387,7 @@ export const CODCatalogosView: React.FC = () => {
                     onChange={(e) => setAccInitial(e.target.value)}
                     className={`w-full px-3 py-2 text-xs font-mono font-bold border rounded-xl focus:outline-hidden ${
                       isAdmin
-                        ? 'bg-slate-50 border-slate-300 focus:border-amber-500 focus:bg-white'
+                        ? 'bg-slate-50 border-slate-300 focus:border-[#0166FE] focus:bg-white'
                         : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
                     }`}
                   />
@@ -2395,7 +2395,7 @@ export const CODCatalogosView: React.FC = () => {
                 <button
                   type="submit"
                   disabled={activeCompanies.length === 0}
-                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1 h-[34px] self-end"
+                  className="px-3.5 py-2 bg-slate-900 hover:bg-black disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1 h-[34px] self-end"
                 >
                   <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                   <span>Alta</span>
@@ -2408,7 +2408,7 @@ export const CODCatalogosView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-4 text-left font-bold">Cuenta (Banco o Efectivo)</th>
                     <th className="py-3 px-3 text-left font-bold">No. Cuenta</th>
                     <th className="py-3 px-3 text-center font-bold">Tipo</th>
@@ -2441,7 +2441,7 @@ export const CODCatalogosView: React.FC = () => {
                           ) : (
                             <div className="flex items-center gap-2">
                               {acc.type === 'banco' ? (
-                                <Landmark className="w-3.5 h-3.5 text-[#0B2545]" />
+                                <Landmark className="w-3.5 h-3.5 text-[#08264A]" />
                               ) : (
                                 <Banknote className="w-3.5 h-3.5 text-emerald-700" />
                               )}
@@ -2519,7 +2519,7 @@ export const CODCatalogosView: React.FC = () => {
                             `$${fmt(acc.initialBalance)}`
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-black text-[#0B2545]">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-black text-[#08264A]">
                           ${fmt(acc.currentBalance)}
                         </td>
                         <td className="py-3 px-3 text-center">
@@ -2660,7 +2660,7 @@ export const CODCatalogosView: React.FC = () => {
                     value={compName}
                     onChange={(e) => setCompName(e.target.value)}
                     placeholder="Ej. Constructora A / Comercializadora B"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                   />
                 </div>
                 <div className="md:col-span-3">
@@ -2670,7 +2670,7 @@ export const CODCatalogosView: React.FC = () => {
                     value={compRfc}
                     onChange={(e) => setCompRfc(e.target.value)}
                     placeholder="RFC"
-                    className="w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                    className="w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                   />
                 </div>
                 <div className="md:col-span-4 flex items-center gap-2">
@@ -2706,7 +2706,7 @@ export const CODCatalogosView: React.FC = () => {
                   )}
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px]"
+                    className="px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5 h-[34px]"
                   >
                     <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                     <span>Agregar</span>
@@ -2723,7 +2723,7 @@ export const CODCatalogosView: React.FC = () => {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B2545] text-white">
+                  <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-4 text-left font-bold">
                       Empresa (Columna en Resumen)
                     </th>
@@ -2953,7 +2953,7 @@ export const CODCatalogosView: React.FC = () => {
                   <select
                     value={conceptKind}
                     onChange={(e) => setConceptKind(e.target.value as 'ingreso' | 'egreso')}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                   >
                     <option value="ingreso">Concepto de Ingreso</option>
                     <option value="egreso">Concepto de Egreso</option>
@@ -2967,7 +2967,7 @@ export const CODCatalogosView: React.FC = () => {
                     value={conceptName}
                     onChange={(e) => setConceptName(e.target.value)}
                     placeholder="Ej. Pago de Permisos / Anticipo Proyecto"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                   />
                 </div>
                 <div className="md:col-span-3">
@@ -2975,7 +2975,7 @@ export const CODCatalogosView: React.FC = () => {
                   <select
                     value={conceptCompanyId}
                     onChange={(e) => setConceptCompanyId(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
                   >
                     <option value="">Universal (Todas las Empresas)</option>
                     {activeCompanies.map((co) => (
@@ -2988,7 +2988,7 @@ export const CODCatalogosView: React.FC = () => {
                 <div className="md:col-span-2">
                   <button
                     type="submit"
-                    className="w-full px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 h-[34px]"
+                    className="w-full px-4 py-2 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 h-[34px]"
                   >
                     <PlusCircle className="w-3.5 h-3.5 text-amber-400" />
                     <span>Agregar</span>
@@ -3027,7 +3027,7 @@ export const CODCatalogosView: React.FC = () => {
                   key={kind}
                   className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs"
                 >
-                  <div className="px-4 py-3 bg-[#0B2545] text-white text-xs font-bold uppercase tracking-wide">
+                  <div className="px-4 py-3 bg-[#08264A] text-white text-xs font-bold uppercase tracking-wide">
                     {kind === 'ingreso' ? 'Conceptos de Ingresos' : 'Conceptos de Egresos'} ({list.length})
                   </div>
                   <div className="divide-y divide-slate-100">
@@ -3289,7 +3289,7 @@ export const CODCatalogosView: React.FC = () => {
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0B2545] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-[#08264A] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
                   Estado de Cuenta Global Multi-Obra
@@ -3366,7 +3366,7 @@ export const CODCatalogosView: React.FC = () => {
                     pago(s) autorizado(s)
                   </div>
                 </div>
-                <div className="bg-[#0B2545] text-white rounded-xl p-3.5">
+                <div className="bg-[#08264A] text-white rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
                     Por Pagar Exigible
                   </div>
@@ -3422,7 +3422,7 @@ export const CODCatalogosView: React.FC = () => {
                         <th className="py-2.5 px-3 text-right font-bold">Contratado</th>
                         <th className="py-2.5 px-3 text-right font-bold">Retenido (Real vs. Teórico)</th>
                         <th className="py-2.5 px-3 text-right font-bold">Pagado</th>
-                        <th className="py-2.5 px-3 text-right font-black text-[#0B2545]">Por Pagar</th>
+                        <th className="py-2.5 px-3 text-right font-black text-[#08264A]">Por Pagar</th>
                         <th className="py-2.5 px-3 text-center font-bold">Expediente</th>
                       </tr>
                     </thead>
@@ -3466,7 +3466,7 @@ export const CODCatalogosView: React.FC = () => {
                                   setStatementContractorId(null);
                                   openProjectDossier(row.projectId);
                                 }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#08264A] hover:bg-black text-white text-[11px] font-bold rounded-lg cursor-pointer"
                               >
                                 <span>Abrir Obra</span>
                                 <ExternalLink className="w-3 h-3 text-amber-300" />

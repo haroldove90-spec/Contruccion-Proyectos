@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   Building2,
-  HardHat,
+  FolderKanban,
   TrendingUp,
   Receipt,
   Landmark,
@@ -49,40 +49,42 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-xs p-2 sm:p-6 overflow-y-auto">
       {/* Floating Action Controls (Hidden when printing) */}
-      <div className="fixed top-4 right-4 z-50 flex items-center gap-2 no-print">
+      <div className="fixed top-3 right-3 sm:top-4 sm:right-4 z-50 flex flex-wrap items-center justify-end gap-2 no-print max-w-[95vw]">
         <button
           type="button"
           onClick={() => exportClientUpdateReportPDF()}
-          className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-lg transition-transform active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#00ABD0] hover:bg-[#08264A] text-white font-bold text-xs sm:text-sm rounded-xl shadow-lg transition-colors active:scale-95 cursor-pointer"
         >
           <FileText className="w-4 h-4" />
-          <span>Reporte Cambios v3.6 PDF</span>
+          <span className="hidden sm:inline">Reporte Cambios v3.6 PDF</span>
+          <span className="sm:hidden">v3.6 PDF</span>
         </button>
 
         <button
           type="button"
           onClick={() => exportUserManualToPDF()}
-          className="flex items-center gap-2 px-4 py-2.5 bg-[#0B2545] hover:bg-slate-800 text-white font-bold text-sm rounded-xl shadow-lg transition-transform active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#08264A] hover:bg-black text-white font-bold text-xs sm:text-sm rounded-xl shadow-lg transition-colors active:scale-95 cursor-pointer"
         >
-          <BookOpen className="w-4 h-4 text-amber-400" />
-          <span>Descargar Manual + Especificaciones PDF</span>
+          <BookOpen className="w-4 h-4 text-[#00ABD0]" />
+          <span className="hidden sm:inline">Descargar Manual + Especificaciones PDF</span>
+          <span className="sm:hidden">Manual PDF</span>
         </button>
 
         <button
           type="button"
           onClick={handlePrint}
-          className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm rounded-xl shadow-lg transition-transform active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#0166FE] hover:bg-[#08264A] text-white font-bold text-xs sm:text-sm rounded-xl shadow-lg transition-colors active:scale-95 cursor-pointer"
         >
           <Printer className="w-4 h-4" />
-          <span>Imprimir Ficha</span>
+          <span>Imprimir</span>
         </button>
 
         <button
           type="button"
           onClick={onClose}
-          className="p-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl shadow-lg transition-colors cursor-pointer"
+          className="p-2 bg-black hover:bg-black text-white rounded-xl shadow-lg transition-colors cursor-pointer"
           title="Cerrar vista"
         >
           <X className="w-5 h-5" />
@@ -90,85 +92,85 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
       </div>
 
       {/* Main Document Content formatted as Corporate Dossier */}
-      <div className="printable-dossier w-full max-w-4xl bg-white text-slate-900 rounded-2xl shadow-2xl p-6 sm:p-12 my-8 border border-slate-200">
+      <div className="printable-dossier w-full max-w-4xl bg-white text-black rounded-2xl shadow-2xl p-5 sm:p-12 my-14 sm:my-8 border border-slate-200">
         {/* ==================== PORTADA EJECUTIVA ==================== */}
-        <div className="border-b-2 border-[#0B2545] pb-8 mb-8">
+        <div className="border-b-2 border-[#08264A] pb-8 mb-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <BrandLogo size="lg" showText={true} />
-            <div className="text-right">
-              <span className="text-xs font-mono font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md uppercase tracking-wider block sm:inline-block">
-                Ficha Oficial del Sistema CDO
+            <BrandLogo size="lg" />
+            <div className="sm:text-right">
+              <span className="text-xs font-mono font-bold text-[#08264A] bg-[#00ABD0]/15 border border-[#00ABD0]/40 px-2.5 py-1 rounded-md uppercase tracking-wider block sm:inline-block">
+                Ficha Oficial del Sistema CDO LT
               </span>
               <div className="text-xs text-slate-500 mt-1 font-mono">
-                CDO · Control Financiero Inmobiliario
+                CDO LT - Control de proyectos
               </div>
             </div>
           </div>
 
           <div className="mt-8">
-            <h1 className="text-2xl sm:text-3xl font-black text-[#0B2545] tracking-tight leading-tight">
+            <h1 className="text-2xl sm:text-3xl font-black text-[#08264A] tracking-tight leading-tight">
               ESPECIFICACIONES GENERALES Y ARQUITECTURA OPERATIVA
             </h1>
             <p className="text-sm sm:text-base font-medium text-slate-600 mt-2">
-              Plataforma corporativa multiempresa en la nube para control consolidado de ingresos, egresos con autorización entre roles, bancos, préstamos y expedientes individuales por obra.
+              Plataforma corporativa multiempresa en la nube para control consolidado de ingresos, egresos con autorización entre roles, bancos, préstamos y expedientes individuales por proyecto.
             </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-200 text-xs">
             <div>
-              <span className="text-slate-400 block font-medium">EMPRESA:</span>
-              <span className="font-bold text-slate-800">Proyectos Construcciones</span>
+              <span className="text-slate-400 block font-medium">SISTEMA:</span>
+              <span className="font-bold text-[#08264A]">CDO LT - Control de proyectos</span>
             </div>
             <div>
               <span className="text-slate-400 block font-medium">ESTRUCTURA ACTUAL:</span>
-              <span className="font-bold text-slate-800">
+              <span className="font-bold text-black">
                 {activeCompanies.length} Empresas · {activeAccounts.length} Cuentas · {activeProjects.length} Proyectos
               </span>
             </div>
             <div>
               <span className="text-slate-400 block font-medium">ROLES ACTIVOS:</span>
-              <span className="font-bold text-slate-800">
+              <span className="font-bold text-black">
                 Admin y Administración ({activeUsers.length} usuarios)
               </span>
             </div>
             <div>
               <span className="text-slate-400 block font-medium">FECHA DE EMISIÓN:</span>
-              <span className="font-bold text-slate-800 capitalize">{todayFormatted}</span>
+              <span className="font-bold text-black capitalize">{todayFormatted}</span>
             </div>
           </div>
         </div>
 
         {/* ==================== 1. FLUJO OPERATIVO Y AUTORIZACIONES ==================== */}
         <section className="mb-8 avoid-break-inside">
-          <h2 className="text-base font-black text-[#0B2545] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
-            <span className="text-amber-600">01.</span>
+          <h2 className="text-base font-black text-[#08264A] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
+            <span className="text-[#00ABD0]">01.</span>
             <span>Flujo de Trabajo y Control entre Roles</span>
           </h2>
 
           <div className="mt-3 text-xs sm:text-sm text-slate-700 leading-relaxed space-y-3">
             <p>
-              El sistema CDO centraliza toda la operación financiera de sus Empresas bajo una sola base de datos en tiempo real, garantizando trazabilidad completa desde el registro hasta la conciliación bancaria.
+              El sistema CDO LT centraliza toda la operación financiera de sus Empresas bajo una sola base de datos en tiempo real, garantizando trazabilidad completa desde el registro hasta la conciliación bancaria.
             </p>
 
-            <div className="p-4 bg-[#0B2545] text-white rounded-xl my-4 text-xs">
-              <div className="font-bold text-amber-400 mb-2.5 uppercase tracking-wider">
+            <div className="p-4 bg-[#08264A] text-white rounded-xl my-4 text-xs">
+              <div className="font-bold text-[#00ABD0] mb-2.5 uppercase tracking-wider">
                 Ciclo de Autorización Admin ↔ Administración:
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
-                <div className="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
-                  <span className="text-amber-400 font-bold block">1. CAPTURA</span>
+                <div className="bg-black/35 p-2.5 rounded-lg border border-white/10">
+                  <span className="text-[#00ABD0] font-bold block">1. CAPTURA</span>
                   <span>Administración registra egreso, préstamo o crédito ligado a Empresa, Cuenta o Tarjeta y Proyecto opcional.</span>
                 </div>
-                <div className="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
-                  <span className="text-amber-400 font-bold block">2. NOTIFICACIÓN</span>
+                <div className="bg-black/35 p-2.5 rounded-lg border border-white/10">
+                  <span className="text-[#00ABD0] font-bold block">2. NOTIFICACIÓN</span>
                   <span>El registro queda como Pendiente (sin afectar cuenta) y notifica en vivo al Admin.</span>
                 </div>
-                <div className="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
-                  <span className="text-amber-400 font-bold block">3. AUTORIZACIÓN</span>
+                <div className="bg-black/35 p-2.5 rounded-lg border border-white/10">
+                  <span className="text-[#00ABD0] font-bold block">3. AUTORIZACIÓN</span>
                   <span>El Admin autoriza o rechaza con motivo desde Notificaciones, Egresos o Préstamos.</span>
                 </div>
-                <div className="bg-emerald-900/60 p-2.5 rounded-lg border border-emerald-500">
-                  <span className="text-emerald-300 font-bold block">4. SINCRONIZACIÓN</span>
+                <div className="bg-[#0166FE]/30 p-2.5 rounded-lg border border-[#0166FE]/60">
+                  <span className="text-[#00ABD0] font-bold block">4. SINCRONIZACIÓN</span>
                   <span>Al autorizar, se descuenta la cuenta o se carga a la tarjeta, se actualiza el Proyecto, el Resumen y se avisa de regreso.</span>
                 </div>
               </div>
@@ -176,43 +178,43 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-                <span className="font-bold text-[#0B2545] flex items-center gap-1.5 mb-1.5">
-                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span className="font-bold text-[#08264A] flex items-center gap-1.5 mb-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#00ABD0]" />
                   Rol Admin (Dirección / Socios)
                 </span>
                 <ul className="space-y-1 text-slate-600">
                   <li className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0166FE] shrink-0 mt-0.5" />
                     <span>Autoriza o rechaza salidas de dinero, préstamos y tarjetas bancarias.</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0166FE] shrink-0 mt-0.5" />
                     <span>Control exclusivo de usuarios, permisos por módulo/empresa, saldos iniciales y Zona Avanzada.</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0166FE] shrink-0 mt-0.5" />
                     <span>Aplica egresos y abonos directos con reflejo inmediato en bancos.</span>
                   </li>
                 </ul>
               </div>
 
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-                <span className="font-bold text-[#0B2545] flex items-center gap-1.5 mb-1.5">
-                  <UserCircle2 className="w-4 h-4 text-blue-600" />
+                <span className="font-bold text-[#08264A] flex items-center gap-1.5 mb-1.5">
+                  <UserCircle2 className="w-4 h-4 text-[#0166FE]" />
                   Rol Administración (Contabilidad / Tesorería)
                 </span>
                 <ul className="space-y-1 text-slate-600">
                   <li className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0166FE] shrink-0 mt-0.5" />
                     <span>Registra ingresos (cálculo exacto de IVA 16%) y gestiona catálogos operativos.</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0166FE] shrink-0 mt-0.5" />
                     <span>Captura solicitudes de egresos, préstamos y abonos para autorización del Admin.</span>
                   </li>
                   <li className="flex items-start gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Consulta reportes, expedientes de obra y exporta cualquier vista a Excel y PDF.</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0166FE] shrink-0 mt-0.5" />
+                    <span>Consulta reportes, expedientes de proyecto y exporta cualquier vista a Excel y PDF.</span>
                   </li>
                 </ul>
               </div>
@@ -222,26 +224,26 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
 
         {/* ==================== 2. LOS 9 MÓDULOS INTEGRADOS ==================== */}
         <section className="mb-8 avoid-break-inside page-break-before">
-          <h2 className="text-base font-black text-[#0B2545] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
-            <span className="text-amber-600">02.</span>
+          <h2 className="text-base font-black text-[#08264A] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
+            <span className="text-[#00ABD0]">02.</span>
             <span>Los 9 Módulos Sincronizados del Sistema</span>
           </h2>
 
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-amber-600" />
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-[#00ABD0]" />
                 <span>1. Resumen Consolidado</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Matriz en vivo por cada Empresa y Consolidado Global con alternador c/IVA y s/IVA.
+                Matriz en vivo en Montos Reales por Empresa y Consolidado Global, con Honorarios Reconocibles vs. Gastos de Oficina.
               </p>
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <HardHat className="w-4 h-4 text-amber-600" />
-                <span>2. Proyectos / Obras</span>
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <FolderKanban className="w-4 h-4 text-[#0166FE]" />
+                <span>2. Proyectos</span>
               </h3>
               <p className="text-slate-600 mt-1">
                 Expediente individual por proyecto: ingresos cobrados, egresos, contratistas/proveedores, deuda en préstamos y exportación Excel/PDF.
@@ -249,7 +251,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
                 <TrendingUp className="w-4 h-4 text-emerald-600" />
                 <span>3. Ingresos</span>
               </h3>
@@ -259,28 +261,28 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
                 <Receipt className="w-4 h-4 text-rose-600" />
                 <span>4. Egresos</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Captura manual o pegando mensaje de WhatsApp, cálculo exacto s/IVA o c/IVA y vínculo a obra y banco.
+                Captura manual o pegando mensaje de WhatsApp, cálculo exacto s/IVA o c/IVA y vínculo a proyecto y cuenta.
               </p>
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <Landmark className="w-4 h-4 text-[#0B2545]" />
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <Landmark className="w-4 h-4 text-[#08264A]" />
                 <span>5. Control Bancario</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Conciliación automática de cuentas bancarias ilimitadas y cajas de efectivo con auxiliar de movimientos.
+                Conciliación automática de cuentas bancarias ilimitadas y cajas de efectivo con auxiliar de movimientos y cruces entre Empresas.
               </p>
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-indigo-600" />
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4 text-[#0166FE]" />
                 <span>6. Préstamos y Tarjetas</span>
               </h3>
               <p className="text-slate-600 mt-1">
@@ -289,8 +291,8 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <Bell className="w-4 h-4 text-amber-600" />
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <Bell className="w-4 h-4 text-[#00ABD0]" />
                 <span>7. Notificaciones</span>
               </h3>
               <p className="text-slate-600 mt-1">
@@ -299,8 +301,8 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <FolderCog className="w-4 h-4 text-slate-700" />
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <FolderCog className="w-4 h-4 text-black" />
                 <span>8. Catálogos y Clientes</span>
               </h3>
               <p className="text-slate-600 mt-1">
@@ -309,12 +311,12 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             </div>
 
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <UserCircle2 className="w-4 h-4 text-blue-700" />
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <UserCircle2 className="w-4 h-4 text-[#0166FE]" />
                 <span>9. Mi Perfil y Equipo</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Datos personales, cambio de contraseña segura (SHA-256) y administración de cuentas del equipo.
+                Datos personales, cambio de contraseña segura (SHA-256) y administración de cuentas y perfiles del equipo.
               </p>
             </div>
           </div>
@@ -322,15 +324,15 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
 
         {/* ==================== 3. ESPECIFICACIONES TÉCNICAS Y SEGURIDAD ==================== */}
         <section className="mb-4 avoid-break-inside">
-          <h2 className="text-base font-black text-[#0B2545] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
-            <span className="text-amber-600">03.</span>
+          <h2 className="text-base font-black text-[#08264A] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
+            <span className="text-[#00ABD0]">03.</span>
             <span>Especificaciones Técnicas, Base de Datos y PWA</span>
           </h2>
 
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-              <span className="font-bold text-[#0B2545] flex items-center gap-1.5">
-                <Database className="w-4 h-4 text-emerald-600" />
+              <span className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-[#00ABD0]" />
                 Nube y Persistencia (PostgreSQL / Supabase)
               </span>
               <p className="text-slate-600">
@@ -345,8 +347,8 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             </div>
 
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-              <span className="font-bold text-[#0B2545] flex items-center gap-1.5">
-                <Smartphone className="w-4 h-4 text-blue-600" />
+              <span className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-[#0166FE]" />
                 Aplicación Web Progresiva (PWA) y Seguridad
               </span>
               <p className="text-slate-600">
@@ -364,7 +366,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
 
         {/* Footer Documento */}
         <div className="mt-8 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 font-mono">
-          <span>Proyectos Construcciones · Sistema CDO</span>
+          <span>CDO LT - Control de proyectos</span>
           <span>Ficha Técnica Oficial · Uso Corporativo</span>
         </div>
       </div>

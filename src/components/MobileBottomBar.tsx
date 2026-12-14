@@ -2,7 +2,7 @@ import React from 'react';
 import { useCOD } from '../context/CODContext';
 import {
   PieChart,
-  HardHat,
+  FolderKanban,
   TrendingUp,
   Receipt,
   Landmark,
@@ -14,7 +14,7 @@ import {
 
 const CDO_MOBILE_TABS = [
   { id: 'cdo_resumen', label: 'Resumen', icon: PieChart },
-  { id: 'cdo_proyectos', label: 'Proyectos', icon: HardHat },
+  { id: 'cdo_proyectos', label: 'Proyectos', icon: FolderKanban },
   { id: 'cdo_ingresos', label: 'Ingresos', icon: TrendingUp },
   { id: 'cdo_egresos', label: 'Egresos', icon: Receipt },
   { id: 'cdo_bancos', label: 'Bancos', icon: Landmark },
@@ -43,7 +43,7 @@ export const MobileBottomBar: React.FC = () => {
 
   return (
     <nav
-      aria-label="Navegación móvil CDO"
+      aria-label="Navegación móvil CDO LT"
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 flex items-center justify-start sm:justify-around gap-1 overflow-x-auto shadow-lg"
     >
       {CDO_MOBILE_TABS.filter((tab) => canAccessModule(tab.id)).map((tab) => {
@@ -60,16 +60,19 @@ export const MobileBottomBar: React.FC = () => {
               }
               setActiveModule(tab.id);
             }}
-            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-lg transition-colors cursor-pointer min-w-[58px] shrink-0 ${
+            className={`relative flex flex-col items-center justify-center py-1.5 px-2 rounded-lg transition-colors cursor-pointer min-w-[60px] shrink-0 ${
               isActive
-                ? 'text-amber-600 font-bold'
-                : 'text-slate-500 hover:text-slate-900 font-medium'
+                ? 'text-[#0166FE] bg-[#0166FE]/8 font-bold'
+                : 'text-slate-500 hover:text-[#08264A] font-medium'
             }`}
           >
+            {isActive && (
+              <span className="absolute top-0 left-2 right-2 h-0.5 rounded-full bg-[#00ABD0]" />
+            )}
             <div className="relative">
               <Icon
                 className={`w-5 h-5 ${
-                  isActive ? 'text-amber-600 stroke-[2.2]' : 'text-slate-500'
+                  isActive ? 'text-[#0166FE] stroke-[2.2]' : 'text-slate-500'
                 }`}
               />
               {isNotif && notifCount > 0 && (

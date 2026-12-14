@@ -33,7 +33,7 @@ import {
   Trash2,
   Building2,
   Landmark,
-  HardHat,
+  FolderKanban,
   Receipt,
   Sparkles,
   Plus,
@@ -1173,7 +1173,7 @@ export const CODEgresosView: React.FC = () => {
             <button
               type="button"
               onClick={handleReturnToProject}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#08264A] hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-amber-400" />
               <span>Volver a {returnProject.name}</span>
@@ -1309,7 +1309,7 @@ export const CODEgresosView: React.FC = () => {
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
                     active
-                      ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                      ? 'bg-[#08264A] text-white border-[#08264A]'
                       : locked
                       ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-50 cursor-not-allowed'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
@@ -1569,7 +1569,7 @@ export const CODEgresosView: React.FC = () => {
                   ? 'Ej. Disposición Tarjeta Banorte Materiales'
                   : 'Ej. Concreto Premezclado · Cemex'
               }
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
             />
           </div>
 
@@ -1580,14 +1580,14 @@ export const CODEgresosView: React.FC = () => {
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white font-mono"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white font-mono"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
-                <HardHat className="w-3.5 h-3.5 text-amber-600" />
+                <FolderKanban className="w-3.5 h-3.5 text-[#0166FE]" />
                 <span>{hasRestrictedProjects ? '1. Obra / Proyecto Asignado *' : '1. Obra / Proyecto (Opcional)'}</span>
               </label>
               {!hasRestrictedProjects && (
@@ -1604,7 +1604,7 @@ export const CODEgresosView: React.FC = () => {
               required={hasRestrictedProjects}
               value={projectId}
               onChange={(e) => handleProjectChange(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white cursor-pointer"
             >
               {!hasRestrictedProjects && (
                 <option value="">-- Sin obra / Operación General (Oficina) --</option>
@@ -1628,7 +1628,7 @@ export const CODEgresosView: React.FC = () => {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value as ExpenseCategory | '')}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white cursor-pointer"
             >
               <option value="">-- Sin clasificar --</option>
               {(Object.entries(EXPENSE_CATEGORY_LABELS) as [ExpenseCategory, string][]).map(
@@ -1658,7 +1658,7 @@ export const CODEgresosView: React.FC = () => {
             <select
               value={contractorId}
               onChange={(e) => handleContractorChange(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white cursor-pointer"
             >
               <option value="">-- Pago directo / Sin contratista o proveedor --</option>
               {selectableContractors.map((ctr) => (
@@ -1688,7 +1688,7 @@ export const CODEgresosView: React.FC = () => {
             <select
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white cursor-pointer"
             >
               <option value="">-- Sin cliente específico --</option>
               {selectableClients.map((cli) => (
@@ -1720,7 +1720,7 @@ export const CODEgresosView: React.FC = () => {
                 required
                 value={companyId}
                 onChange={(e) => handleCompanyChange(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+                className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white cursor-pointer"
               >
                 {selectableCompanies.length === 0 && (
                   <option value="">-- Da de alta una Empresa en Catálogos --</option>
@@ -1823,7 +1823,7 @@ export const CODEgresosView: React.FC = () => {
                   required
                   value={accountId}
                   onChange={(e) => setAccountId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white cursor-pointer"
+                  className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white cursor-pointer"
                 >
                   {selectableAccounts.length === 0 && (
                     <option value="">-- Esta Empresa aún no tiene cuentas activas --</option>
@@ -2166,7 +2166,7 @@ export const CODEgresosView: React.FC = () => {
               value={invoiceFolio}
               onChange={(e) => setInvoiceFolio(e.target.value)}
               placeholder="Ej. FAC-1042, Nota 25, Ticket 504"
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-amber-500 focus:bg-white"
+              className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
             />
           </div>
           <div className="md:col-span-2">
@@ -2250,7 +2250,7 @@ export const CODEgresosView: React.FC = () => {
                   type="button"
                   onClick={() => handleCopyFolio(feedback.folio!)}
                   title="Copia este folio para ponerlo en la referencia o concepto de tu transferencia bancaria"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#0B2545] hover:bg-slate-800 text-amber-300 font-mono text-[11px] font-black rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#08264A] hover:bg-black text-[#00ABD0] font-mono text-[11px] font-black rounded-lg cursor-pointer"
                 >
                   {copiedFolio === feedback.folio ? (
                     <>
@@ -2269,7 +2269,7 @@ export const CODEgresosView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleReturnToProject}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B2545] text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#08264A] text-white text-[11px] font-bold rounded-lg cursor-pointer"
                 >
                   <ArrowLeft className="w-3 h-3 text-amber-300" />
                   <span>Volver a {returnProject.name}</span>
@@ -2298,7 +2298,7 @@ export const CODEgresosView: React.FC = () => {
           <button
             type="submit"
             disabled={!companyId || (!isUsingDirectCard && !accountId) || (isUsingDirectCard && !fundedByLoanId)}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-40"
           >
             <PlusCircle className="w-4 h-4 text-amber-400" />
             <span>
@@ -2323,7 +2323,7 @@ export const CODEgresosView: React.FC = () => {
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-black text-[#0B2545] uppercase tracking-wide">
+            <h2 className="text-sm font-black text-[#08264A] uppercase tracking-wide">
               REGISTRO CENTRALIZADO DE EGRESOS ({filteredExpenses.length})
             </h2>
             {pendingCount > 0 && (
@@ -2435,7 +2435,7 @@ export const CODEgresosView: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-[#0B2545] text-white">
+              <tr className="bg-[#08264A] text-white">
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
                 <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto / Tipo</th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
@@ -2513,7 +2513,7 @@ export const CODEgresosView: React.FC = () => {
                           </span>
                         )}
                         {row.contractorName && (
-                          <span className="font-semibold text-[#0B2545]">
+                          <span className="font-semibold text-[#08264A]">
                             · {row.contractorName}
                           </span>
                         )}

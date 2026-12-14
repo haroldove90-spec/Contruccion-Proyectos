@@ -169,12 +169,12 @@ export const ReceiptAttachmentInput: React.FC<ReceiptAttachmentInputProps> = ({
             value={linkDraft}
             onChange={(e) => setLinkDraft(e.target.value)}
             placeholder="https://drive.google.com/..."
-            className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-amber-500"
+            className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
           />
           <button
             type="button"
             onClick={handleApplyLink}
-            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer"
+            className="px-3 py-1.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-lg cursor-pointer"
           >
             Adjuntar
           </button>
@@ -215,7 +215,7 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
         className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 bg-[#0B2545] text-white flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 bg-[#08264A] text-white flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-sm font-black truncate">
               {title || 'Comprobante Digital'}
@@ -270,7 +270,7 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
             />
           ) : (
             <div className="bg-white border border-slate-200 rounded-xl p-6 text-center max-w-md space-y-3">
-              <FileText className="w-10 h-10 text-[#0B2545] mx-auto" />
+              <FileText className="w-10 h-10 text-[#08264A] mx-auto" />
               <div className="text-sm font-bold text-slate-900">
                 {receiptName || 'Comprobante externo'}
               </div>
@@ -280,7 +280,7 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
                   href={receiptUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B2545] hover:bg-slate-800 text-white text-xs font-bold rounded-xl"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#08264A] hover:bg-black text-white text-xs font-bold rounded-xl"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Abrir comprobante en nueva pestaña</span>

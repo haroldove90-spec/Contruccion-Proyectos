@@ -1,10 +1,18 @@
 @import "tailwindcss";
 
+:root {
+  --brand-cyan: #00ABD0;
+  --brand-blue: #0166FE;
+  --brand-navy: #08264A;
+  --brand-black: #000000;
+}
+
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #000000;
   }
-  
+
   .font-mono,
   .tabular-nums {
     font-family: 'JetBrains Mono', monospace;
@@ -21,11 +29,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #94a3b8;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #08264A;
 }
 
 /* Print Styles for Executive PDF Generation */
@@ -37,7 +45,7 @@
 
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     font-size: 11pt;
   }
 

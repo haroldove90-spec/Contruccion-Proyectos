@@ -4,19 +4,19 @@ import autoTable from 'jspdf-autotable';
 type RGB = [number, number, number];
 
 const COLORS = {
-  navy: [11, 37, 69] as RGB,
-  navyDeep: [7, 25, 48] as RGB,
-  navySoft: [22, 56, 99] as RGB,
-  amber: [217, 119, 6] as RGB,
-  amberBright: [245, 158, 11] as RGB,
-  amberLight: [255, 251, 235] as RGB,
-  blue: [37, 99, 235] as RGB,
-  blueLight: [239, 246, 255] as RGB,
+  navy: [8, 38, 74] as RGB,         // #08264A
+  navyDeep: [0, 0, 0] as RGB,       // #000000
+  navySoft: [15, 58, 108] as RGB,
+  amber: [0, 171, 208] as RGB,      // #00ABD0 (brand cyan accent)
+  amberBright: [0, 171, 208] as RGB,// #00ABD0
+  amberLight: [236, 251, 255] as RGB,
+  blue: [1, 102, 254] as RGB,       // #0166FE (brand royal blue)
+  blueLight: [235, 243, 255] as RGB,
   emerald: [5, 150, 105] as RGB,
   emeraldLight: [236, 253, 245] as RGB,
   rose: [225, 29, 72] as RGB,
   roseLight: [255, 241, 242] as RGB,
-  slate900: [15, 23, 42] as RGB,
+  slate900: [0, 0, 0] as RGB,
   slate700: [51, 65, 85] as RGB,
   slate600: [71, 85, 105] as RGB,
   slate400: [148, 163, 184] as RGB,
@@ -46,56 +46,59 @@ function drawBrandMark(
     doc.lines(deltas, startX, startY, [1, 1], 'F', true);
   };
 
+  // Interlocking hexagonal ribbon CDO LT emblem
   drawPoly(
     [
-      [22, 102],
-      [48, 18],
-      [68, 18],
-      [42, 102],
+      [56, 12],
+      [94, 34],
+      [94, 62],
+      [78, 52],
+      [78, 42],
+      [56, 29],
+      [34, 42],
+      [34, 60],
+      [18, 50],
+      [18, 34],
     ],
-    variant === 'dark-bg' ? COLORS.white : COLORS.slate900
+    COLORS.amberBright
   );
   drawPoly(
     [
-      [48, 18],
-      [104, 18],
-      [94, 36],
-      [56, 36],
-    ],
-    variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber
-  );
-  drawPoly(
-    [
-      [51, 48],
-      [104, 48],
-      [94, 66],
-      [58, 66],
+      [98, 40],
+      [106, 45],
+      [106, 78],
+      [68, 100],
+      [52, 91],
+      [88, 70],
+      [88, 50],
     ],
     COLORS.blue
   );
   drawPoly(
     [
-      [40, 78],
-      [106, 78],
-      [96, 96],
-      [33, 96],
+      [22, 46],
+      [56, 26],
+      [72, 35],
+      [36, 56],
+      [36, 78],
+      [60, 92],
+      [74, 84],
+      [88, 92],
+      [60, 108],
+      [22, 86],
     ],
-    variant === 'dark-bg' ? COLORS.slate400 : COLORS.slate700
+    variant === 'dark-bg' ? COLORS.white : COLORS.navy
   );
-
-  const accent = variant === 'dark-bg' ? COLORS.amberBright : COLORS.amber;
-  doc.setFillColor(...accent);
-  doc.circle(x + 106 * s, y + 18 * s, 6 * s, 'F');
 }
 
 export function buildClientUpdateReportPDFDocument(): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
 
   doc.setProperties({
-    title: 'Reporte de Actualizacion v3.6 y Guia Rapida - Proyectos Construcciones',
-    subject: 'Resumen de mejoras implementadas v3.6 y guia sencilla paso a paso para el cliente',
-    author: 'Proyectos Construcciones',
-    creator: 'Plataforma CDO v3.6',
+    title: 'Reporte de Actualizacion v3.6 y Guia Rapida - CDO LT - Control de proyectos',
+    subject: 'Resumen de mejoras implementadas v3.6 y guia sencilla paso a paso',
+    author: 'CDO LT - Control de proyectos',
+    creator: 'CDO LT - Control de proyectos v3.6',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -123,12 +126,12 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
     drawBrandMark(doc, marginX, 10, 22, 'dark-bg');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.2);
+    doc.setFontSize(9.5);
     doc.setTextColor(...COLORS.white);
-    doc.text('PROYECTOS CONSTRUCCIONES', marginX + 29, 21.5);
+    doc.text('CDO LT - CONTROL DE PROYECTOS', marginX + 29, 21.5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
-    doc.setTextColor(251, 191, 36);
+    doc.setTextColor(...COLORS.amberBright);
     doc.text('REPORTE DE ACTUALIZACION · VERSION 3.6', marginX + 29, 32.5);
 
     doc.setFont('helvetica', 'bold');
@@ -236,18 +239,20 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFillColor(...COLORS.amberBright);
   doc.rect(0, 175, pageWidth, 4.5, 'F');
 
-  doc.setFillColor(...COLORS.white);
-  doc.roundedRect(marginX, 24, 198, 44, 7, 7, 'F');
-  drawBrandMark(doc, marginX + 10, 31, 30, 'light-bg');
+  // Unencapsulated clean brand mark + wordmark on dark cover
+  drawBrandMark(doc, marginX, 24, 38, 'dark-bg');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(...COLORS.slate900);
-  doc.text('PROYECTOS', marginX + 48, 45);
-  doc.setFontSize(7.2);
-  doc.setTextColor(...COLORS.amber);
-  doc.text('CONSTRUCCIONES', marginX + 48, 56);
+  doc.setFontSize(17);
+  doc.setTextColor(...COLORS.white);
+  doc.text('CDO', marginX + 46, 44);
+  doc.setTextColor(...COLORS.amberBright);
+  doc.text('LT', marginX + 87, 44);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(226, 232, 240);
+  doc.text('CONTROL DE PROYECTOS', marginX + 46, 56);
 
-  doc.setFillColor(245, 158, 11);
+  doc.setFillColor(...COLORS.amberBright);
   doc.roundedRect(pageWidth - marginX - 150, 31, 150, 20, 4, 4, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
@@ -270,8 +275,8 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(251, 191, 36);
-  doc.text(`Emitido el ${today}   |   Sistema CDO v3.6   |   Manual PDF Generico Incluido`, marginX, 160);
+  doc.setTextColor(...COLORS.amberBright);
+  doc.text(`Emitido el ${today}   |   CDO LT - Control de proyectos v3.6   |   Manual PDF Incluido`, marginX, 160);
 
   y = 196;
 
@@ -388,7 +393,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.4);
-  doc.setTextColor(251, 191, 36);
+  doc.setTextColor(...COLORS.amberBright);
   doc.text('TU RUTINA DIARIA v3.6 EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
 
   const quickTips = [
@@ -419,7 +424,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.navy);
-    doc.text('PROYECTOS CONSTRUCCIONES · REPORTE DE ACTUALIZACION v3.6', marginX, pageHeight - 20);
+    doc.text('CDO LT - CONTROL DE PROYECTOS · REPORTE DE ACTUALIZACION v3.6', marginX, pageHeight - 20);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
@@ -434,5 +439,5 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
 export function exportClientUpdateReportPDF(): void {
   const doc = buildClientUpdateReportPDFDocument();
-  doc.save('Reporte_Actualizacion_v3.6_Guia_Cliente.pdf');
+  doc.save('Reporte_Actualizacion_v3.6_CDO_LT.pdf');
 }

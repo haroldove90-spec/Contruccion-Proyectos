@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useCOD } from '../context/CODContext';
 import {
   PieChart,
-  HardHat,
+  FolderKanban,
   TrendingUp,
   Receipt,
   Landmark,
@@ -36,8 +36,8 @@ const CDO_MODULES: CDOModuleItem[] = [
     id: 'cdo_proyectos',
     label: 'Proyectos',
     sublabel: 'Dashboard y Expedientes',
-    icon: HardHat,
-    badge: 'Obras',
+    icon: FolderKanban,
+    badge: 'Control',
   },
   {
     id: 'cdo_ingresos',
@@ -122,27 +122,27 @@ export const DesktopSidebar: React.FC = () => {
         {!collapsed && (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 pl-1">
-              <span className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                CDO
+              <span className="text-xs font-black text-[#08264A] uppercase tracking-wider">
+                CDO <span className="text-[#00ABD0]">LT</span>
               </span>
               <span
                 className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                   currentRole === 'admin'
-                    ? 'bg-slate-900 text-amber-400'
-                    : 'bg-blue-50 text-blue-700 border border-blue-200'
+                    ? 'bg-black text-[#00ABD0]'
+                    : 'bg-[#0166FE]/10 text-[#0166FE] border border-[#0166FE]/25'
                 }`}
               >
                 {roleLabel}
               </span>
             </div>
             <span className="text-[11px] text-slate-500 pl-1 block truncate">
-              {currentUser?.fullName || 'Control Total y Sincronización'}
+              {currentUser?.fullName || 'Control de proyectos'}
             </span>
           </div>
         )}
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer ml-auto"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-[#08264A] hover:bg-slate-100 transition-colors cursor-pointer ml-auto"
           title={collapsed ? 'Expandir menú' : 'Colapsar menú'}
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -174,8 +174,8 @@ export const DesktopSidebar: React.FC = () => {
               }}
               className={`w-full group flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer relative ${
                 isActive
-                  ? 'bg-slate-900 text-white shadow-xs font-semibold'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'bg-[#08264A] text-white shadow-xs font-semibold'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-[#08264A]'
               }`}
               title={collapsed ? mod.label : undefined}
             >
@@ -183,8 +183,8 @@ export const DesktopSidebar: React.FC = () => {
                 <Icon
                   className={`w-5 h-5 ${
                     isActive
-                      ? 'text-amber-400'
-                      : 'text-slate-500 group-hover:text-slate-900'
+                      ? 'text-[#00ABD0]'
+                      : 'text-slate-500 group-hover:text-[#0166FE]'
                   }`}
                 />
                 {collapsed && isNotif && notifCount > 0 && (
@@ -193,7 +193,7 @@ export const DesktopSidebar: React.FC = () => {
                 {collapsed && isLoans && loanAlertsTotal > 0 && (
                   <span
                     className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ${
-                      overdueLoansCount > 0 ? 'bg-rose-600' : 'bg-amber-500'
+                      overdueLoansCount > 0 ? 'bg-rose-600' : 'bg-[#0166FE]'
                     }`}
                   />
                 )}
@@ -211,9 +211,9 @@ export const DesktopSidebar: React.FC = () => {
                             : isLoans && loanAlertsTotal > 0
                             ? overdueLoansCount > 0
                               ? 'bg-rose-600 text-white'
-                              : 'bg-amber-500 text-white'
+                              : 'bg-[#0166FE] text-white'
                             : isActive
-                            ? 'bg-amber-400/20 text-amber-300'
+                            ? 'bg-[#00ABD0]/20 text-[#00ABD0]'
                             : 'bg-slate-100 text-slate-500'
                         }`}
                       >
@@ -221,7 +221,11 @@ export const DesktopSidebar: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] truncate text-slate-400">
+                  <div
+                    className={`text-[11px] truncate ${
+                      isActive ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
                     {mod.sublabel}
                   </div>
                 </div>
@@ -273,7 +277,7 @@ export const DesktopSidebar: React.FC = () => {
 
       {!collapsed && (
         <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
-          <span className="truncate">CDO · {roleLabel}</span>
+          <span className="truncate font-semibold text-[#08264A]/70">CDO LT · {roleLabel}</span>
           <span className="font-mono shrink-0">v3.6</span>
         </div>
       )}
