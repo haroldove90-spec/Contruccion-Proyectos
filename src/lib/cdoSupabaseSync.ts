@@ -15,6 +15,8 @@ import type {
   CODExpense,
   CDOLoanCredit,
   CDONotification,
+  CDOFeeCutoff,
+  CDOFeeCutoffProjectSnapshot,
   CDOUser,
   ExpenseKind,
   ExpenseCategory,
@@ -32,6 +34,7 @@ export interface CDOHydratedData {
   transfersLoaded: boolean;
   projectAdjustmentsLoaded: boolean;
   contractAdjustmentsLoaded: boolean;
+  feeCutoffsLoaded: boolean;
   companies: CODCompany[];
   clients: CODClient[];
   contractors: CODContractor[];
@@ -46,6 +49,7 @@ export interface CDOHydratedData {
   expenses: CODExpense[];
   loansCredits: CDOLoanCredit[];
   notifications: CDONotification[];
+  feeCutoffs: CDOFeeCutoff[];
 }
 
 let lastSupabaseSyncError: string | null = null;
@@ -185,6 +189,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       transferRes,
       projAdjRes,
       contractAdjRes,
+      feeCutoffRes,
     ] = await Promise.all([
       supabase.from('cdo_users').select('*').order('created_at', { ascending: true }),
       supabase.from('cdo_companies').select('*').order('created_at', { ascending: true }),
@@ -201,6 +206,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       supabase.from('cdo_bank_transfers').select('*').order('timestamp_ms', { ascending: false }),
       supabase.from('cdo_project_adjustments').select('*').order('timestamp_ms', { ascending: false }),
       supabase.from('cdo_contract_adjustments').select('*').order('timestamp_ms', { ascending: false }),
+      supabase.from('cdo_fee_cutoffs').select('*').order('cutoff_date', { ascending: false }),
     ]);
 
     const coreErrors = [
@@ -252,6 +258,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       transfersLoaded: !transferRes.error,
       projectAdjustmentsLoaded: !projAdjRes.error,
       contractAdjustmentsLoaded: !contractAdjRes.error,
+      feeCutoffsLoaded: !feeCutoffRes.error,
       companies: (coRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
@@ -520,6 +527,31 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               readByUserIds: Array.isArray(r.read_by_user_ids) ? r.read_by_user_ids : [],
               actionStatus: (r.action_status || undefined) as CDONotification['actionStatus'],
               rejectionReason: r.rejection_reason || undefined,
+              timestamp: Number(r.timestamp_ms) || Date.now(),
+            })),
+      feeCutoffs:
+        feeCutoffRes.error || !feeCutoffRes.data
+          ? []
+          : feeCutoffRes.data.map((r) => ({
+              id: r.id,
+              label: r.label,
+              cutoffDate: r.cutoff_date,
+              periodStartDate: r.period_start_date || undefined,
+              companyId: r.company_id || undefined,
+              companyName: r.company_name || 'Consolidado Global',
+              totalForecastAtCutoff: Number(r.total_forecast_at_cutoff) || 0,
+              totalCumulativeRecognized: Number(r.total_cumulative_recognized) || 0,
+              totalPreviouslyCutoff: Number(r.total_previously_cutoff) || 0,
+              totalPeriodRecognized: Number(r.total_period_recognized) || 0,
+              totalPeriodOfficeExpenses: Number(r.total_period_office_expenses) || 0,
+              totalPeriodFeeWithdrawals: Number(r.total_period_fee_withdrawals) || 0,
+              netPeriodUtility: Number(r.net_period_utility) || 0,
+              projectSnapshots: Array.isArray(r.project_snapshots)
+                ? (r.project_snapshots as CDOFeeCutoffProjectSnapshot[])
+                : [],
+              notes: r.notes || undefined,
+              createdByUserId: r.created_by_user_id || undefined,
+              createdByName: r.created_by_name || undefined,
               timestamp: Number(r.timestamp_ms) || Date.now(),
             })),
     };
@@ -1027,6 +1059,38 @@ export async function dbDeleteUser(id: string) {
   assertOk(res, 'Eliminar Usuario');
 }
 
+export async function dbUpsertFeeCutoff(c: CDOFeeCutoff) {
+  await upsertRow(
+    'cdo_fee_cutoffs',
+    {
+      id: c.id,
+      label: c.label,
+      cutoff_date: c.cutoffDate,
+      period_start_date: c.periodStartDate || null,
+      company_id: c.companyId || null,
+      company_name: c.companyName,
+      total_forecast_at_cutoff: c.totalForecastAtCutoff,
+      total_cumulative_recognized: c.totalCumulativeRecognized,
+      total_previously_cutoff: c.totalPreviouslyCutoff,
+      total_period_recognized: c.totalPeriodRecognized,
+      total_period_office_expenses: c.totalPeriodOfficeExpenses,
+      total_period_fee_withdrawals: c.totalPeriodFeeWithdrawals,
+      net_period_utility: c.netPeriodUtility,
+      project_snapshots: c.projectSnapshots,
+      notes: c.notes || null,
+      created_by_user_id: c.createdByUserId || null,
+      created_by_name: c.createdByName || null,
+      timestamp_ms: c.timestamp,
+    },
+    'Guardar Corte de Honorarios'
+  );
+}
+
+export async function dbDeleteFeeCutoff(id: string) {
+  const res = await supabase.from('cdo_fee_cutoffs').delete().eq('id', id);
+  assertOk(res, 'Eliminar Corte de Honorarios');
+}
+
 export async function dbClearMovementsToZero() {
   const results = await Promise.all([
     supabase.from('cdo_notifications').delete().neq('id', ''),
@@ -1041,6 +1105,7 @@ export async function dbClearMovementsToZero() {
     supabase.from('cdo_project_adjustments').delete().neq('id', ''),
     supabase.from('cdo_project_contracts').delete().neq('id', ''),
     supabase.from('cdo_bank_transfers').delete().neq('id', ''),
+    supabase.from('cdo_fee_cutoffs').delete().neq('id', ''),
   ]);
 }
 
@@ -1058,6 +1123,7 @@ export async function dbClearAllDataToZero() {
     supabase.from('cdo_project_adjustments').delete().neq('id', ''),
     supabase.from('cdo_project_contracts').delete().neq('id', ''),
     supabase.from('cdo_bank_transfers').delete().neq('id', ''),
+    supabase.from('cdo_fee_cutoffs').delete().neq('id', ''),
   ]);
 
   const delRefs = await Promise.all([
@@ -1183,6 +1249,7 @@ const REALTIME_TABLES = [
   'cdo_expenses',
   'cdo_loans_credits',
   'cdo_notifications',
+  'cdo_fee_cutoffs',
 ] as const;
 
 export function subscribeToCDORealtime(onRemoteChange: () => void): () => void {

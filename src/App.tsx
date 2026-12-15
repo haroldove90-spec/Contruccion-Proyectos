@@ -80,10 +80,11 @@ const DashboardContent: React.FC = () => {
     setActiveModule(tabId);
   };
 
+  const safeModule = canAccessModule(activeModule)
+    ? activeModule
+    : visibleTabs[0]?.id || 'cdo_perfil';
+
   const renderCDOModule = () => {
-    const safeModule = canAccessModule(activeModule)
-      ? activeModule
-      : visibleTabs[0]?.id || 'cdo_perfil';
     switch (safeModule) {
       case 'cdo_proyectos':
         return <CODProyectosView />;
@@ -103,7 +104,7 @@ const DashboardContent: React.FC = () => {
         return <CODPerfilView />;
       case 'cdo_resumen':
       default:
-        return <CODResumenView />;
+        return currentUser.role === 'admin' ? <CODResumenView /> : <CODProyectosView />;
     }
   };
 
@@ -167,8 +168,7 @@ const DashboardContent: React.FC = () => {
 
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2.5 overflow-x-auto">
             {visibleTabs.map((tab) => {
-              const isActive =
-                activeModule === tab.id || (!activeModule && tab.id === 'cdo_resumen');
+              const isActive = safeModule === tab.id;
               const isNotif = tab.id === 'cdo_notificaciones';
               const isLoans = tab.id === 'cdo_prestamos';
               const loanAlertsTotal = overdueLoansCount + upcomingLoansCount;

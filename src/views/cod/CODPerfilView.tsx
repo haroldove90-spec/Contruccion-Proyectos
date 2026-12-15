@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 
 const PERMISSION_MODULES = [
-  { id: 'cdo_resumen', label: 'Resumen' },
   { id: 'cdo_proyectos', label: 'Proyectos' },
   { id: 'cdo_ingresos', label: 'Ingresos' },
   { id: 'cdo_egresos', label: 'Egresos' },
@@ -779,7 +778,7 @@ export const CODPerfilView: React.FC = () => {
                     setTeamProfileLabel('Socio / Consulta');
                     setTeamAccessLevel('consulta');
                     setTeamOnlyExpensesView(false);
-                    setTeamAllowedModules(['cdo_resumen', 'cdo_proyectos', 'cdo_bancos']);
+                    setTeamAllowedModules(['cdo_proyectos', 'cdo_bancos']);
                   }}
                   className="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-800 font-bold cursor-pointer"
                 >
@@ -1007,7 +1006,7 @@ export const CODPerfilView: React.FC = () => {
                         })}
                       </div>
                       <p className="text-[10px] text-slate-400">
-                        Sin selección = acceso a todos los módulos permitidos.
+                        Sin selección = todos los módulos operativos. El módulo <strong>Resumen</strong> es exclusivo del rol Admin.
                       </p>
                     </div>
 

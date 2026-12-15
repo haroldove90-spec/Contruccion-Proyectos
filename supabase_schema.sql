@@ -312,6 +312,29 @@ CREATE TABLE IF NOT EXISTS public.cdo_notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 10. CORTES PERIÓDICOS / MENSUALES DE HONORARIOS EN RESUMEN (Solo Admin)
+CREATE TABLE IF NOT EXISTS public.cdo_fee_cutoffs (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  cutoff_date TEXT NOT NULL,
+  period_start_date TEXT,
+  company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
+  company_name TEXT NOT NULL DEFAULT 'Consolidado Global',
+  total_forecast_at_cutoff NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_cumulative_recognized NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_previously_cutoff NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_period_recognized NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_period_office_expenses NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_period_fee_withdrawals NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  net_period_utility NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  project_snapshots JSONB NOT NULL DEFAULT '[]'::jsonb,
+  notes TEXT,
+  created_by_user_id TEXT,
+  created_by_name TEXT,
+  timestamp_ms BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================================
 -- MIGRACIÓN IDEMPOTENTE (Agrega columnas nuevas a tablas existentes sin borrar datos)
 -- ============================================================================
@@ -432,6 +455,8 @@ CREATE INDEX IF NOT EXISTS idx_cdo_transfers_to ON public.cdo_bank_transfers(to_
 CREATE INDEX IF NOT EXISTS idx_cdo_transfers_date ON public.cdo_bank_transfers(date);
 CREATE INDEX IF NOT EXISTS idx_cdo_transfers_kind ON public.cdo_bank_transfers(transfer_kind);
 CREATE INDEX IF NOT EXISTS idx_cdo_transfers_linked ON public.cdo_bank_transfers(linked_transfer_id);
+CREATE INDEX IF NOT EXISTS idx_cdo_fee_cutoffs_date ON public.cdo_fee_cutoffs(cutoff_date);
+CREATE INDEX IF NOT EXISTS idx_cdo_fee_cutoffs_company ON public.cdo_fee_cutoffs(company_id);
 
 -- ============================================================================
 -- VISTAS EN TIEMPO REAL (SOLO REGISTROS ACTIVOS Y EGRESOS AUTORIZADOS)
@@ -555,6 +580,7 @@ ALTER TABLE public.cdo_project_adjustments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_contract_adjustments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_loans_credits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cdo_fee_cutoffs ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "cdo_users_all" ON public.cdo_users;
 CREATE POLICY "cdo_users_all" ON public.cdo_users FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
@@ -601,6 +627,9 @@ CREATE POLICY "cdo_loans_credits_all" ON public.cdo_loans_credits FOR ALL TO ano
 DROP POLICY IF EXISTS "cdo_notifications_all" ON public.cdo_notifications;
 CREATE POLICY "cdo_notifications_all" ON public.cdo_notifications FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "cdo_fee_cutoffs_all" ON public.cdo_fee_cutoffs;
+CREATE POLICY "cdo_fee_cutoffs_all" ON public.cdo_fee_cutoffs FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
 -- ============================================================================
 -- USUARIOS BASE (Mantiene tus credenciales sin sobrescribir datos actualizados)
 -- ============================================================================
@@ -633,7 +662,8 @@ BEGIN
     'cdo_project_adjustments',
     'cdo_contract_adjustments',
     'cdo_loans_credits',
-    'cdo_notifications'
+    'cdo_notifications',
+    'cdo_fee_cutoffs'
   ] LOOP
     IF NOT EXISTS (
       SELECT 1

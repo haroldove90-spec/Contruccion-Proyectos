@@ -32,6 +32,8 @@ import {
   dbDeleteLoanCredit,
   dbUpsertNotification,
   dbDeleteNotification,
+  dbUpsertFeeCutoff,
+  dbDeleteFeeCutoff,
   dbUpsertUser,
   dbDeleteUser,
   dbClearMovementsToZero,
@@ -95,6 +97,47 @@ export interface CODCostCenter {
   feeWithdrawnAmount?: number;
   isActive?: boolean;
 }
+
+export interface CDOFeeCutoffProjectSnapshot {
+  projectId: string;
+  projectName: string;
+  companyId?: string;
+  companyName: string;
+  effectiveCostBudget: number;
+  spentAtCutoff: number;
+  progressPctAtCutoff: number;
+  forecastFeeAtCutoff: number;
+  cumulativeRecognizedAtCutoff: number;
+  previouslyCutoffAmount: number;
+  periodRecognizedAmount: number;
+  cumulativeWithdrawnAtCutoff: number;
+}
+
+export interface CDOFeeCutoff {
+  id: string;
+  label: string;
+  cutoffDate: string;
+  periodStartDate?: string;
+  companyId?: string;
+  companyName: string;
+  totalForecastAtCutoff: number;
+  totalCumulativeRecognized: number;
+  totalPreviouslyCutoff: number;
+  totalPeriodRecognized: number;
+  totalPeriodOfficeExpenses: number;
+  totalPeriodFeeWithdrawals: number;
+  netPeriodUtility: number;
+  projectSnapshots: CDOFeeCutoffProjectSnapshot[];
+  notes?: string;
+  createdByUserId?: string;
+  createdByName?: string;
+  timestamp: number;
+}
+
+export type AddCDOFeeCutoffInput = Omit<
+  CDOFeeCutoff,
+  'id' | 'timestamp' | 'createdByUserId' | 'createdByName'
+>;
 
 export interface ProjectFeeMetrics {
   forecastFeeTotal: number;
@@ -710,6 +753,7 @@ interface CODContextType {
   loanAnalyticsById: Record<string, CDOLoanUsageSummary>;
   projectLoanExposuresByProjectId: Record<string, CDOProjectLoanExposure[]>;
   notifications: CDONotification[];
+  feeCutoffs: CDOFeeCutoff[];
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
   overdueLoansCount: number;
@@ -838,6 +882,10 @@ interface CODContextType {
   toggleContractAdjustmentActive: (id: string) => void;
   deleteContractAdjustment: (id: string) => void;
 
+  // Periodic Fee Cutoffs (Cortes Mensuales / Periódicos de Honorarios en Resumen — Solo Admin)
+  addFeeCutoff: (input: AddCDOFeeCutoffInput) => CDOFeeCutoff | null;
+  deleteFeeCutoff: (id: string) => void;
+
   // Client Data Reset / Start from Zero (Supabase + Browser Cache)
   clearMovementsToZero: () => Promise<{ ok: true } | { ok: false; error: string }>;
   clearAllToZero: () => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -863,6 +911,7 @@ const STORAGE_KEYS = {
   expenses: 'pc_cdo_v3_expenses',
   loans: 'pc_cdo_v3_loans',
   notifications: 'pc_cdo_v3_notifications',
+  feeCutoffs: 'pc_cdo_v3_fee_cutoffs',
 };
 
 const LEGACY_STORAGE_KEYS = [
@@ -1507,6 +1556,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notifications, setNotifications] = useState<CDONotification[]>(() =>
     loadCODStored(STORAGE_KEYS.notifications, [])
   );
+  const [feeCutoffs, setFeeCutoffs] = useState<CDOFeeCutoff[]>(() =>
+    loadCODStored(STORAGE_KEYS.feeCutoffs, [])
+  );
   const [lastSync, setLastSync] = useState<CODSyncBanner | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastRemoteSyncAt, setLastRemoteSyncAt] = useState<number | null>(null);
@@ -1565,6 +1617,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (remote.transfersLoaded) {
       setRawBankTransfers(remote.bankTransfers);
+    }
+    if (remote.feeCutoffsLoaded) {
+      setFeeCutoffs(remote.feeCutoffs);
     }
     setLastRemoteSyncAt(Date.now());
   }, []);
@@ -1723,6 +1778,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const canAccessModule = useCallback(
     (moduleId: string): boolean => {
       if (moduleId === 'cdo_perfil') return true;
+      // Resumen Financiero Consolidado es exclusivo del rol Admin
+      if (moduleId === 'cdo_resumen') return currentUser?.role === 'admin';
       if (!currentUser || currentUser.role === 'admin') return true;
       if (currentUser.onlyExpensesView && moduleId === 'cdo_ingresos') return false;
       if (!currentUser.allowedModules || currentUser.allowedModules.length === 0) return true;
@@ -1879,6 +1936,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications));
   }, [notifications]);
 
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.feeCutoffs, JSON.stringify(feeCutoffs));
+  }, [feeCutoffs]);
+
   const login = async (
     username: string,
     password: string
@@ -1921,6 +1982,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReturnToProjectId(null);
     setSelectedProjectId(null);
     setPendingAction(null);
+    if (matched.role !== 'admin') {
+      const firstAllowed =
+        matched.allowedModules?.find(
+          (m) => m !== 'cdo_resumen' && VALID_CDO_MODULES.has(m)
+        ) || 'cdo_proyectos';
+      setActiveModule(firstAllowed);
+    }
     try {
       localStorage.setItem(STORAGE_KEYS.sessionUserId, matched.id);
       sessionStorage.setItem(STORAGE_KEYS.sessionUserId, matched.id);
@@ -2063,7 +2131,12 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       data.role === 'admin'
         ? undefined
         : data.allowedModules && data.allowedModules.length > 0
-        ? Array.from(new Set([...data.allowedModules, 'cdo_perfil']))
+        ? Array.from(
+            new Set([
+              ...data.allowedModules.filter((m) => m !== 'cdo_resumen'),
+              'cdo_perfil',
+            ])
+          )
         : undefined;
     const cleanAllowedCompanyIds =
       data.role === 'admin'
@@ -5561,6 +5634,106 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // PERIODIC FEE CUTOFFS (Cortes Mensuales / Periódicos de Honorarios en Resumen — Solo Admin)
+  const addFeeCutoff = (input: AddCDOFeeCutoffInput): CDOFeeCutoff | null => {
+    if (currentUser?.role !== 'admin') return null;
+    const label = input.label.trim();
+    if (!label || !input.cutoffDate) return null;
+
+    const record: CDOFeeCutoff = {
+      ...input,
+      id: makeId('fcut'),
+      label,
+      companyName: input.companyName || 'Consolidado Global',
+      totalForecastAtCutoff: round2(input.totalForecastAtCutoff),
+      totalCumulativeRecognized: round2(input.totalCumulativeRecognized),
+      totalPreviouslyCutoff: round2(input.totalPreviouslyCutoff),
+      totalPeriodRecognized: round2(input.totalPeriodRecognized),
+      totalPeriodOfficeExpenses: round2(input.totalPeriodOfficeExpenses),
+      totalPeriodFeeWithdrawals: round2(input.totalPeriodFeeWithdrawals),
+      netPeriodUtility: round2(input.netPeriodUtility),
+      projectSnapshots: input.projectSnapshots.map((s) => ({
+        ...s,
+        effectiveCostBudget: round2(s.effectiveCostBudget),
+        spentAtCutoff: round2(s.spentAtCutoff),
+        progressPctAtCutoff: round2(s.progressPctAtCutoff),
+        forecastFeeAtCutoff: round2(s.forecastFeeAtCutoff),
+        cumulativeRecognizedAtCutoff: round2(s.cumulativeRecognizedAtCutoff),
+        previouslyCutoffAmount: round2(s.previouslyCutoffAmount),
+        periodRecognizedAmount: round2(s.periodRecognizedAmount),
+        cumulativeWithdrawnAtCutoff: round2(s.cumulativeWithdrawnAtCutoff),
+      })),
+      notes: input.notes?.trim() || undefined,
+      createdByUserId: currentUser?.id,
+      createdByName: currentUser?.fullName || 'Admin',
+      timestamp: Date.now(),
+    };
+
+    setFeeCutoffs((prev) => {
+      const next = [record, ...prev].sort(
+        (a, b) => b.cutoffDate.localeCompare(a.cutoffDate) || b.timestamp - a.timestamp
+      );
+      writeCacheSync(STORAGE_KEYS.feeCutoffs, next);
+      return next;
+    });
+
+    persistToSupabase(
+      dbUpsertFeeCutoff(record),
+      'Error al guardar corte de honorarios en Supabase',
+      () => {
+        setFeeCutoffs((prev) => {
+          const next = prev.filter((c) => c.id !== record.id);
+          writeCacheSync(STORAGE_KEYS.feeCutoffs, next);
+          return next;
+        });
+      }
+    );
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'catalogo',
+      title: `Corte "${record.label}" registrado`,
+      detail: `${record.companyName} · Honorarios del periodo: $${record.totalPeriodRecognized.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      timestamp: Date.now(),
+    });
+
+    return record;
+  };
+
+  const deleteFeeCutoff = (id: string) => {
+    if (currentUser?.role !== 'admin') return;
+    const existing = feeCutoffs.find((c) => c.id === id);
+    if (!existing) return;
+
+    setFeeCutoffs((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      writeCacheSync(STORAGE_KEYS.feeCutoffs, next);
+      return next;
+    });
+
+    persistToSupabase(
+      dbDeleteFeeCutoff(id),
+      'Error al eliminar corte de honorarios en Supabase',
+      () => {
+        setFeeCutoffs((prev) => {
+          const next = [existing, ...prev].sort(
+            (a, b) => b.cutoffDate.localeCompare(a.cutoffDate) || b.timestamp - a.timestamp
+          );
+          writeCacheSync(STORAGE_KEYS.feeCutoffs, next);
+          return next;
+        });
+      }
+    );
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'catalogo',
+      title: `Corte "${existing.label}" eliminado`,
+      detail: 'Los honorarios de ese corte volvieron a quedar disponibles en el periodo actual.',
+      timestamp: Date.now(),
+    });
+  };
+
   // RESET / START FROM ZERO (Admin-only, awaits Supabase + purges localStorage data keys synchronously)
   const clearMovementsToZero = async (): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (currentUser?.role !== 'admin') {
@@ -5576,6 +5749,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRawContractAdjustments([]);
       setRawBankTransfers([]);
       setNotifications([]);
+      setFeeCutoffs([]);
       setBaseAccounts((prev) => {
         const next = prev.map((a) => ({ ...a, initialBalance: 0 }));
         writeCacheSync(STORAGE_KEYS.accounts, next);
@@ -5589,6 +5763,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       writeCacheSync(STORAGE_KEYS.contractAdjustments, []);
       writeCacheSync(STORAGE_KEYS.bankTransfers, []);
       writeCacheSync(STORAGE_KEYS.notifications, []);
+      writeCacheSync(STORAGE_KEYS.feeCutoffs, []);
       setLastSync({
         id: makeId('sync'),
         kind: 'catalogo',
@@ -5631,6 +5806,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRawExpenses([]);
       setRawLoans([]);
       setNotifications([]);
+      setFeeCutoffs([]);
       setSelectedCompanyFilter('ALL');
       try {
         [
@@ -5648,6 +5824,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           STORAGE_KEYS.expenses,
           STORAGE_KEYS.loans,
           STORAGE_KEYS.notifications,
+          STORAGE_KEYS.feeCutoffs,
         ].forEach((k) => localStorage.removeItem(k));
       } catch {
         // ignore
@@ -5712,6 +5889,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loanAnalyticsById,
         projectLoanExposuresByProjectId,
         notifications,
+        feeCutoffs,
         unreadNotificationsCount,
         pendingApprovalsCount,
         overdueLoansCount,
@@ -5793,6 +5971,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateContractAdjustment,
         toggleContractAdjustmentActive,
         deleteContractAdjustment,
+        addFeeCutoff,
+        deleteFeeCutoff,
         clearMovementsToZero,
         clearAllToZero,
       }}
