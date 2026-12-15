@@ -58,6 +58,7 @@ export interface CDOUser {
   allowedCompanyIds?: string[];
   allowedProjectIds?: string[];
   onlyExpensesView?: boolean;
+  autoApproveExpenses?: boolean;
   accessLevel?: 'captura' | 'consulta';
   isActive?: boolean;
 }
@@ -74,6 +75,7 @@ export interface CODCompany {
 export interface CODClient {
   id: string;
   name: string;
+  companyId?: string;
   rfc?: string;
   contact?: string;
   isActive?: boolean;
@@ -100,6 +102,8 @@ export interface ProjectFeeMetrics {
   erogadoProgressPct: number;
   progressPct: number;
   recognizedFeeAmount: number;
+  manualWithdrawnFee: number;
+  bankWithdrawnFee: number;
   withdrawnFeeAmount: number;
   availableToWithdraw: number;
   overWithdrawn: number;
@@ -109,7 +113,8 @@ export function computeProjectFeeMetrics(
   project: CODCostCenter,
   effectiveCostBudget: number,
   totalAuthorizedEgresos: number,
-  effectiveContractValue = 0
+  effectiveContractValue = 0,
+  bankFeeWithdrawals = 0
 ): ProjectFeeMetrics {
   const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
   const manualFee = Math.max(0, Number(project.forecastFeeAmount) || 0);
@@ -129,7 +134,9 @@ export function computeProjectFeeMetrics(
     recognizedFeeAmount = r2(totalAuthorizedEgresos * (feePct / 100));
   }
 
-  const withdrawnFeeAmount = r2(Math.max(0, Number(project.feeWithdrawnAmount) || 0));
+  const manualWithdrawnFee = r2(Math.max(0, Number(project.feeWithdrawnAmount) || 0));
+  const bankWithdrawnFee = r2(Math.max(0, Number(bankFeeWithdrawals) || 0));
+  const withdrawnFeeAmount = r2(manualWithdrawnFee + bankWithdrawnFee);
   const availableToWithdraw = r2(Math.max(0, recognizedFeeAmount - withdrawnFeeAmount));
   const overWithdrawn = r2(Math.max(0, withdrawnFeeAmount - recognizedFeeAmount));
 
@@ -139,6 +146,8 @@ export function computeProjectFeeMetrics(
     erogadoProgressPct,
     progressPct: erogadoProgressPct,
     recognizedFeeAmount,
+    manualWithdrawnFee,
+    bankWithdrawnFee,
     withdrawnFeeAmount,
     availableToWithdraw,
     overWithdrawn,
@@ -197,7 +206,12 @@ export interface CODIncome {
   timestamp: number;
 }
 
-export type ExpenseKind = 'gasto' | 'prestamo' | 'credito_bancario' | 'abono_prestamo';
+export type ExpenseKind =
+  | 'gasto'
+  | 'prestamo'
+  | 'credito_bancario'
+  | 'abono_prestamo'
+  | 'retiro_honorarios';
 export type ExpenseApprovalStatus = 'pendiente' | 'autorizado' | 'rechazado';
 export type ExpenseCategory =
   | 'mano_obra'
@@ -426,6 +440,7 @@ export interface CDOLoanCredit {
   accountId?: string;
   accountName?: string;
   depositToAccount?: boolean;
+  isUniversal?: boolean;
   originalAmount: number;
   directCardCharges?: number;
   totalDebt?: number;
@@ -443,6 +458,8 @@ export interface CDOLoanCredit {
 export interface CDOLoanProjectShare {
   projectId: string;
   projectName: string;
+  companyId?: string;
+  companyName?: string;
   spentAmount: number;
   directCardAmount: number;
   fromAccountAmount: number;
@@ -559,6 +576,9 @@ export type CDOPendingAction =
       projectId: string;
       contractorId?: string;
       category?: ExpenseCategory;
+      expenseKind?: ExpenseKind;
+      amount?: number;
+      concept?: string;
       returnToProjectId?: string;
     }
   | { type: 'edit_income'; recordId: string; returnToProjectId?: string }
@@ -611,6 +631,7 @@ export interface AddCDOLoanCreditInput {
   projectId?: string;
   accountId?: string;
   depositToAccount?: boolean;
+  isUniversal?: boolean;
   originalAmount: number;
   paidAmount?: number;
   notes?: string;
@@ -657,6 +678,7 @@ interface CODContextType {
     allowedCompanyIds?: string[];
     allowedProjectIds?: string[];
     onlyExpensesView?: boolean;
+    autoApproveExpenses?: boolean;
     accessLevel?: 'captura' | 'consulta';
   }) => Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }>;
   deleteTeamUser: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -748,7 +770,7 @@ interface CODContextType {
   deleteCompany: (id: string) => boolean;
 
   // Clients CRUD
-  addClient: (name: string, rfc?: string, contact?: string) => CODClient;
+  addClient: (name: string, rfc?: string, contact?: string, companyId?: string) => CODClient;
   updateClient: (id: string, data: Partial<Omit<CODClient, 'id'>>) => void;
   toggleClientActive: (id: string) => void;
   deleteClient: (id: string) => void;
@@ -1896,6 +1918,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, error: 'Usuario o contraseña incorrectos.' };
     }
     setCurrentUserId(matched.id);
+    setReturnToProjectId(null);
+    setSelectedProjectId(null);
+    setPendingAction(null);
     try {
       localStorage.setItem(STORAGE_KEYS.sessionUserId, matched.id);
       sessionStorage.setItem(STORAGE_KEYS.sessionUserId, matched.id);
@@ -1908,6 +1933,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = () => {
     setCurrentUserId(null);
     setPendingAction(null);
+    setReturnToProjectId(null);
+    setSelectedProjectId(null);
     setActiveModule('cdo_resumen');
     try {
       localStorage.removeItem(STORAGE_KEYS.sessionUserId);
@@ -2013,6 +2040,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     allowedCompanyIds?: string[];
     allowedProjectIds?: string[];
     onlyExpensesView?: boolean;
+    autoApproveExpenses?: boolean;
     accessLevel?: 'captura' | 'consulta';
   }): Promise<{ ok: true; user: CDOUser } | { ok: false; error: string }> => {
     const cleanFullName = data.fullName.trim();
@@ -2067,6 +2095,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       allowedCompanyIds: cleanAllowedCompanyIds,
       allowedProjectIds: cleanAllowedProjectIds,
       onlyExpensesView: data.role === 'admin' ? false : Boolean(data.onlyExpensesView),
+      autoApproveExpenses: data.role === 'admin' ? true : Boolean(data.autoApproveExpenses),
       accessLevel: data.role === 'admin' ? 'captura' : data.accessLevel || 'captura',
       isActive: existing ? existing.isActive !== false : true,
     };
@@ -2297,12 +2326,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (e) => e.expenseKind === 'gasto' && e.fundedByLoanId === loan.id
       );
 
-      // Group funded expenses by projectId ('' = Operación General / Oficina)
+      // Group funded expenses by (companyId + projectId) so universal cards show breakdown per Empresa + Obra
       const shareMap = new Map<
         string,
         {
           projectId: string;
           projectName: string;
+          companyId?: string;
+          companyName?: string;
           spentAmount: number;
           directCardAmount: number;
           fromAccountAmount: number;
@@ -2312,10 +2343,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       fundedExpenses.forEach((exp) => {
         const pid = exp.projectId || '';
+        const cid = exp.companyId || '';
+        const key = loan.isUniversal ? `${cid}__${pid}` : pid;
         const pname = pid ? exp.projectName : 'Operación General / Oficina';
-        const cur = shareMap.get(pid) || {
+        const cur = shareMap.get(key) || {
           projectId: pid,
           projectName: pname,
+          companyId: cid || undefined,
+          companyName: exp.companyName || undefined,
           spentAmount: 0,
           directCardAmount: 0,
           fromAccountAmount: 0,
@@ -2328,7 +2363,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           cur.fromAccountAmount = round2(cur.fromAccountAmount + exp.total);
         }
         cur.expenseCount += 1;
-        shareMap.set(pid, cur);
+        shareMap.set(key, cur);
       });
 
       const totalTrackedSpent = round2(
@@ -2342,16 +2377,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // If loan is assigned to a specific project AND has remaining unallocated initial balance,
       // include that unallocated portion under its assigned project so project exposure reflects full responsibility.
       if (loan.projectId && unallocatedCash > 0) {
-        const cur = shareMap.get(loan.projectId) || {
+        const key = loan.isUniversal ? `${loan.companyId || ''}__${loan.projectId}` : loan.projectId;
+        const cur = shareMap.get(key) || {
           projectId: loan.projectId,
           projectName: loan.projectName || 'Proyecto',
+          companyId: loan.companyId || undefined,
+          companyName: loan.companyName || undefined,
           spentAmount: 0,
           directCardAmount: 0,
           fromAccountAmount: 0,
           expenseCount: 0,
         };
         cur.spentAmount = round2(cur.spentAmount + unallocatedCash);
-        shareMap.set(loan.projectId, cur);
+        shareMap.set(key, cur);
       }
 
       // Compute abonos assigned specifically to a project vs general abonos
@@ -2700,10 +2738,25 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const unreadNotificationsCount = useMemo(() => {
     if (!currentUser) return 0;
-    return notifications.filter(
-      (n) => n.targetRole === currentUser.role && !n.readByUserIds.includes(currentUser.id)
-    ).length;
-  }, [notifications, currentUser]);
+    const isRestrictedProj =
+      currentUser.role !== 'admin' &&
+      Array.isArray(currentUser.allowedProjectIds) &&
+      currentUser.allowedProjectIds.length > 0;
+    const allowedProjSet = new Set(currentUser.allowedProjectIds || []);
+    return notifications.filter((n) => {
+      if (n.readByUserIds.includes(currentUser.id)) return false;
+      const isMine = n.targetRole === currentUser.role || n.createdByUserId === currentUser.id;
+      if (!isMine) return false;
+      if (isRestrictedProj) {
+        if (n.createdByUserId === currentUser.id) return true;
+        const linkedExp = n.expenseId ? expenses.find((e) => e.id === n.expenseId) : undefined;
+        const linkedLoan = n.loanId ? loansCredits.find((l) => l.id === n.loanId) : undefined;
+        const pid = linkedExp?.projectId || linkedLoan?.projectId || '';
+        return Boolean(pid && allowedProjSet.has(pid));
+      }
+      return n.targetRole === currentUser.role;
+    }).length;
+  }, [notifications, currentUser, expenses, loansCredits]);
 
   const pendingApprovalsCount = useMemo(() => {
     return (
@@ -2934,7 +2987,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const now = Date.now();
     const isAdmin = currentUser?.role === 'admin';
-    const approvalStatus: ExpenseApprovalStatus = isAdmin ? 'autorizado' : 'pendiente';
+    const isAutoApprovedUser = isAdmin || Boolean(currentUser?.autoApproveExpenses);
+    const approvalStatus: ExpenseApprovalStatus = isAutoApprovedUser ? 'autorizado' : 'pendiente';
     const expenseKind: ExpenseKind = input.expenseKind || 'gasto';
     const expenseId = makeId('egr');
 
@@ -2965,7 +3019,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         paidAmount: 0,
         remainingAmount: total,
         sourceExpenseId: expenseId,
-        status: isAdmin ? 'activo' : 'pendiente_autorizacion',
+        status: isAutoApprovedUser ? 'activo' : 'pendiente_autorizacion',
         notes: `Sincronizado desde Egreso ${trackingFolio}`,
         requestedByUserId: currentUser?.id,
         requestedByName: currentUser?.fullName,
@@ -2978,7 +3032,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       persistToSupabase(dbUpsertLoanCredit(newLoan), 'Error al guardar préstamo en Supabase');
-    } else if (expenseKind === 'abono_prestamo' && linkedLoanId && isAdmin) {
+    } else if (expenseKind === 'abono_prestamo' && linkedLoanId && isAutoApprovedUser) {
       const targetLoan = rawLoans.find((l) => l.id === linkedLoanId);
       const computedTarget = loansCredits.find((l) => l.id === linkedLoanId);
       if (targetLoan) {
@@ -3034,9 +3088,13 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       approvalStatus,
       requestedByUserId: currentUser?.id,
       requestedByName: currentUser?.fullName || 'Usuario',
-      reviewedByUserId: isAdmin ? currentUser?.id : undefined,
-      reviewedByName: isAdmin ? currentUser?.fullName : undefined,
-      reviewedAt: isAdmin ? now : undefined,
+      reviewedByUserId: isAutoApprovedUser ? currentUser?.id : undefined,
+      reviewedByName: isAutoApprovedUser
+        ? isAdmin
+          ? currentUser?.fullName
+          : 'Auto-aplicado (Solo Notificar)'
+        : undefined,
+      reviewedAt: isAutoApprovedUser ? now : undefined,
       invoiceFolio: input.invoiceFolio?.trim() || undefined,
       receiptUrl: input.receiptUrl?.trim() || undefined,
       receiptName: input.receiptName?.trim() || undefined,
@@ -3065,24 +3123,38 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? 'Crédito / Tarjeta Bancaria'
           : expenseKind === 'abono_prestamo'
           ? 'Abono a Préstamo/Crédito'
+          : expenseKind === 'retiro_honorarios'
+          ? 'Retiro de Honorarios / Utilidad'
           : 'Egreso';
 
       const notif: CDONotification = {
         id: makeId('notif'),
-        type:
-          expenseKind === 'prestamo' || expenseKind === 'credito_bancario'
-            ? 'solicitud_prestamo'
-            : 'solicitud_egreso',
+        type: isAutoApprovedUser
+          ? 'egreso_autorizado'
+          : expenseKind === 'prestamo' || expenseKind === 'credito_bancario'
+          ? 'solicitud_prestamo'
+          : 'solicitud_egreso',
         targetRole: 'admin',
-        title: `Solicitud ${trackingFolio} · ${kindLabel} ($${total.toLocaleString('es-MX', {
-          minimumFractionDigits: 2,
-        })})`,
-        message: `${currentUser?.fullName || 'Administración'} solicita retirar $${total.toLocaleString(
-          'es-MX',
-          { minimumFractionDigits: 2 }
-        )} de la cuenta ${record.accountName} (${record.companyName}) · Proyecto: ${
-          record.projectName
-        }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}. Concepto: ${record.concept} · Folio seguimiento banco: ${trackingFolio}`,
+        title: isAutoApprovedUser
+          ? `Aviso Informativo ${trackingFolio} · ${kindLabel} ($${total.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })})`
+          : `Solicitud ${trackingFolio} · ${kindLabel} ($${total.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })})`,
+        message: isAutoApprovedUser
+          ? `${currentUser?.fullName || 'Usuario'} registró y aplicó automáticamente $${total.toLocaleString(
+              'es-MX',
+              { minimumFractionDigits: 2 }
+            )} en ${record.accountName} (${record.companyName}) · Proyecto: ${
+              record.projectName
+            }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}. Concepto: ${record.concept} · Folio: ${trackingFolio} (Modo Solo Notificar activo).`
+          : `${currentUser?.fullName || 'Administración'} solicita retirar $${total.toLocaleString(
+              'es-MX',
+              { minimumFractionDigits: 2 }
+            )} de la cuenta ${record.accountName} (${record.companyName}) · Proyecto: ${
+              record.projectName
+            }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}. Concepto: ${record.concept} · Folio seguimiento banco: ${trackingFolio}`,
         expenseId: record.id,
         loanId: linkedLoanId,
         trackingFolio,
@@ -3094,8 +3166,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expenseKind,
         createdByUserId: currentUser?.id || 'usr-contadora',
         createdByName: currentUser?.fullName || 'Administración',
-        readByUserIds: [],
-        actionStatus: 'pendiente',
+        readByUserIds: isAutoApprovedUser && currentUser?.id ? [currentUser.id] : [],
+        actionStatus: isAutoApprovedUser ? 'autorizado' : 'pendiente',
         timestamp: now,
       };
       setNotifications((prev) => [notif, ...prev]);
@@ -3104,10 +3176,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLastSync({
         id: makeId('sync'),
         kind: 'notificacion',
-        title: `Solicitud ${trackingFolio} enviada al Admin`,
-        detail: `Pendiente de autorizar salida de $${total.toLocaleString('es-MX', {
-          minimumFractionDigits: 2,
-        })} en ${record.accountName} · Folio banco: ${trackingFolio}`,
+        title: isAutoApprovedUser
+          ? `Egreso ${trackingFolio} aplicado y notificado al Admin`
+          : `Solicitud ${trackingFolio} enviada al Admin`,
+        detail: isAutoApprovedUser
+          ? `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} aplicado al instante en ${record.accountName} · Aviso informativo enviado al Admin`
+          : `Pendiente de autorizar salida de $${total.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })} en ${record.accountName} · Folio banco: ${trackingFolio}`,
         timestamp: now,
       });
     } else {
@@ -3119,6 +3195,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? `Egreso ${trackingFolio} y Préstamo sincronizados`
             : expenseKind === 'credito_bancario'
             ? `Egreso ${trackingFolio} y Crédito Bancario sincronizados`
+            : expenseKind === 'retiro_honorarios'
+            ? `Retiro de Honorarios ${trackingFolio} sincronizado`
             : `Egreso ${trackingFolio} (${input.capturedVia}) sincronizado`,
         detail: `-$${total.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${
           iva === 0 ? 'Sin IVA (0%)' : 'c/IVA'
@@ -3174,15 +3252,23 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const expFolio = getDisplayTrackingFolio('E', target);
     const updatedNotifs: CDONotification[] = [];
     const nextNotifList = notifications.map((n) => {
       if (n.expenseId === expenseId && n.actionStatus === 'pendiente') {
         const nextN: CDONotification = {
           ...n,
+          type: 'egreso_autorizado',
+          title: `Egreso ${expFolio} Autorizado ($${target.total.toLocaleString('es-MX', {
+            minimumFractionDigits: 2,
+          })})`,
+          message: `${n.createdByName} solicitó · Autorizado por ${currentUser.fullName} ($${target.total.toLocaleString(
+            'es-MX',
+            { minimumFractionDigits: 2 }
+          )} de ${target.accountName} · ${target.concept}) · Folio: ${expFolio}. Aplicado a bancos y módulos.`,
           actionStatus: 'autorizado',
-          readByUserIds: n.readByUserIds.includes(currentUser.id)
-            ? n.readByUserIds
-            : [...n.readByUserIds, currentUser.id],
+          readByUserIds: [currentUser.id],
+          timestamp: now,
         };
         updatedNotifs.push(nextN);
         return nextN;
@@ -3190,37 +3276,39 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return n;
     });
 
-    const expFolio = getDisplayTrackingFolio('E', target);
-    const replyNotif: CDONotification = {
-      id: `notif-res-${now}`,
-      type: 'egreso_autorizado',
-      targetRole: 'administracion',
-      title: `Egreso ${expFolio} Autorizado`,
-      message: `${currentUser.fullName} autorizó la salida de $${target.total.toLocaleString(
-        'es-MX',
-        { minimumFractionDigits: 2 }
-      )} de ${target.accountName} (${target.concept}) · Folio banco: ${expFolio}. Aplicado a bancos y módulos.`,
-      expenseId: target.id,
-      loanId: target.linkedLoanId,
-      trackingFolio: expFolio,
-      amount: target.total,
-      accountName: target.accountName,
-      companyName: target.companyName,
-      projectName: target.projectName,
-      clientName: target.clientName,
-      expenseKind: target.expenseKind,
-      createdByUserId: currentUser.id,
-      createdByName: currentUser.fullName,
-      readByUserIds: [],
-      actionStatus: 'autorizado',
-      timestamp: now,
-    };
-
-    setNotifications([replyNotif, ...nextNotifList]);
-    updatedNotifs.forEach((n) =>
-      persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
-    );
-    persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    if (updatedNotifs.length > 0) {
+      setNotifications(nextNotifList);
+      updatedNotifs.forEach((n) =>
+        persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
+      );
+    } else {
+      const replyNotif: CDONotification = {
+        id: `notif-res-${now}`,
+        type: 'egreso_autorizado',
+        targetRole: 'administracion',
+        title: `Egreso ${expFolio} Autorizado`,
+        message: `${currentUser.fullName} autorizó la salida de $${target.total.toLocaleString(
+          'es-MX',
+          { minimumFractionDigits: 2 }
+        )} de ${target.accountName} (${target.concept}) · Folio banco: ${expFolio}. Aplicado a bancos y módulos.`,
+        expenseId: target.id,
+        loanId: target.linkedLoanId,
+        trackingFolio: expFolio,
+        amount: target.total,
+        accountName: target.accountName,
+        companyName: target.companyName,
+        projectName: target.projectName,
+        clientName: target.clientName,
+        expenseKind: target.expenseKind,
+        createdByUserId: target.requestedByUserId || currentUser.id,
+        createdByName: target.requestedByName || currentUser.fullName,
+        readByUserIds: [currentUser.id],
+        actionStatus: 'autorizado',
+        timestamp: now,
+      };
+      setNotifications([replyNotif, ...nextNotifList]);
+      persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    }
 
     setLastSync({
       id: `sync-${now}`,
@@ -3265,16 +3353,24 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const expFolio = getDisplayTrackingFolio('E', target);
     const updatedNotifs: CDONotification[] = [];
     const nextNotifList = notifications.map((n) => {
       if (n.expenseId === expenseId && n.actionStatus === 'pendiente') {
         const nextN: CDONotification = {
           ...n,
+          type: 'egreso_rechazado',
+          title: `Egreso ${expFolio} Rechazado ($${target.total.toLocaleString('es-MX', {
+            minimumFractionDigits: 2,
+          })})`,
+          message: `${n.createdByName} solicitó · Rechazado por ${currentUser.fullName} ($${target.total.toLocaleString(
+            'es-MX',
+            { minimumFractionDigits: 2 }
+          )} en ${target.accountName}). Motivo: ${cleanReason}`,
           actionStatus: 'rechazado',
           rejectionReason: cleanReason,
-          readByUserIds: n.readByUserIds.includes(currentUser.id)
-            ? n.readByUserIds
-            : [...n.readByUserIds, currentUser.id],
+          readByUserIds: [currentUser.id],
+          timestamp: now,
         };
         updatedNotifs.push(nextN);
         return nextN;
@@ -3282,38 +3378,40 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return n;
     });
 
-    const expFolio = getDisplayTrackingFolio('E', target);
-    const replyNotif: CDONotification = {
-      id: `notif-rej-${now}`,
-      type: 'egreso_rechazado',
-      targetRole: 'administracion',
-      title: `Egreso ${expFolio} Rechazado`,
-      message: `${currentUser.fullName} rechazó el movimiento ${expFolio} de $${target.total.toLocaleString(
-        'es-MX',
-        { minimumFractionDigits: 2 }
-      )} en ${target.accountName}. Motivo: ${cleanReason}`,
-      expenseId: target.id,
-      loanId: target.linkedLoanId,
-      trackingFolio: expFolio,
-      amount: target.total,
-      accountName: target.accountName,
-      companyName: target.companyName,
-      projectName: target.projectName,
-      clientName: target.clientName,
-      expenseKind: target.expenseKind,
-      createdByUserId: currentUser.id,
-      createdByName: currentUser.fullName,
-      readByUserIds: [],
-      actionStatus: 'rechazado',
-      rejectionReason: cleanReason,
-      timestamp: now,
-    };
-
-    setNotifications([replyNotif, ...nextNotifList]);
-    updatedNotifs.forEach((n) =>
-      persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
-    );
-    persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    if (updatedNotifs.length > 0) {
+      setNotifications(nextNotifList);
+      updatedNotifs.forEach((n) =>
+        persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
+      );
+    } else {
+      const replyNotif: CDONotification = {
+        id: `notif-rej-${now}`,
+        type: 'egreso_rechazado',
+        targetRole: 'administracion',
+        title: `Egreso ${expFolio} Rechazado`,
+        message: `${currentUser.fullName} rechazó el movimiento ${expFolio} de $${target.total.toLocaleString(
+          'es-MX',
+          { minimumFractionDigits: 2 }
+        )} en ${target.accountName}. Motivo: ${cleanReason}`,
+        expenseId: target.id,
+        loanId: target.linkedLoanId,
+        trackingFolio: expFolio,
+        amount: target.total,
+        accountName: target.accountName,
+        companyName: target.companyName,
+        projectName: target.projectName,
+        clientName: target.clientName,
+        expenseKind: target.expenseKind,
+        createdByUserId: target.requestedByUserId || currentUser.id,
+        createdByName: target.requestedByName || currentUser.fullName,
+        readByUserIds: [currentUser.id],
+        actionStatus: 'rechazado',
+        rejectionReason: cleanReason,
+        timestamp: now,
+      };
+      setNotifications([replyNotif, ...nextNotifList]);
+      persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    }
   };
 
   const updateExpense = (id: string, input: AddCODExpenseInput) => {
@@ -3756,12 +3854,14 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const now = Date.now();
     const isAdmin = currentUser?.role === 'admin';
+    const isAutoApprovedUser = isAdmin || Boolean(currentUser?.autoApproveExpenses);
     const originalAmount = round2(Math.max(0, input.originalAmount));
     const paidAmount = round2(Math.max(0, input.paidAmount || 0));
     const remainingAmount = round2(Math.max(0, originalAmount - paidAmount));
     const shouldDepositToAccount =
       Boolean(account?.id) &&
       (input.depositToAccount !== undefined ? input.depositToAccount : input.kind === 'prestamo');
+    const isUniversal = input.kind === 'credito_bancario' && Boolean(input.isUniversal);
 
     const record: CDOLoanCredit = {
       id: makeId('loan'),
@@ -3772,7 +3872,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       date: input.date,
       dueDate: input.dueDate?.trim() || undefined,
       companyId: company?.id || input.companyId,
-      companyName: company?.name || input.companyId,
+      companyName: isUniversal ? 'Universal (Todas las Empresas)' : company?.name || input.companyId,
       clientId: client?.id,
       clientName: client?.name,
       projectId: project?.id,
@@ -3780,10 +3880,11 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accountId: account?.id,
       accountName: account?.name,
       depositToAccount: shouldDepositToAccount,
+      isUniversal,
       originalAmount,
       paidAmount,
       remainingAmount,
-      status: isAdmin
+      status: isAutoApprovedUser
         ? originalAmount > 0 && remainingAmount <= 0
           ? 'liquidado'
           : 'activo'
@@ -3804,18 +3905,28 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const label = input.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta Bancaria';
       const notif: CDONotification = {
         id: makeId('notif-loan'),
-        type: 'solicitud_prestamo',
+        type: isAutoApprovedUser ? 'egreso_autorizado' : 'solicitud_prestamo',
         targetRole: 'admin',
-        title: `Solicitud de ${label} ($${originalAmount.toLocaleString('es-MX', {
-          minimumFractionDigits: 2,
-        })})`,
-        message: `${currentUser?.fullName || 'Administración'} registró solicitud de ${label} "${
-          record.title
-        }" (${record.institution}) por $${originalAmount.toLocaleString('es-MX', {
-          minimumFractionDigits: 2,
-        })}${record.accountName ? ` · Cuenta: ${record.accountName}` : ''}${
-          record.projectName ? ` · Proyecto: ${record.projectName}` : ''
-        }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}.`,
+        title: isAutoApprovedUser
+          ? `Aviso Informativo · ${label} ($${originalAmount.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })})`
+          : `Solicitud de ${label} ($${originalAmount.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })})`,
+        message: isAutoApprovedUser
+          ? `${currentUser?.fullName || 'Usuario'} registró y aplicó automáticamente ${label} "${
+              record.title
+            }" (${record.institution}) por $${originalAmount.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })} (Modo Solo Notificar activo).`
+          : `${currentUser?.fullName || 'Administración'} registró solicitud de ${label} "${
+              record.title
+            }" (${record.institution}) por $${originalAmount.toLocaleString('es-MX', {
+              minimumFractionDigits: 2,
+            })}${record.accountName ? ` · Cuenta: ${record.accountName}` : ''}${
+              record.projectName ? ` · Proyecto: ${record.projectName}` : ''
+            }${record.clientName ? ` · Cliente: ${record.clientName}` : ''}.`,
         loanId: record.id,
         amount: originalAmount,
         accountName: record.accountName || record.institution,
@@ -3825,8 +3936,8 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expenseKind: input.kind,
         createdByUserId: currentUser?.id || 'usr-contadora',
         createdByName: currentUser?.fullName || 'Administración',
-        readByUserIds: [],
-        actionStatus: 'pendiente',
+        readByUserIds: isAutoApprovedUser && currentUser?.id ? [currentUser.id] : [],
+        actionStatus: isAutoApprovedUser ? 'autorizado' : 'pendiente',
         timestamp: now,
       };
       setNotifications((prev) => [notif, ...prev]);
@@ -3836,7 +3947,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLastSync({
       id: makeId('sync'),
       kind: 'prestamo',
-      title: isAdmin
+      title: isAutoApprovedUser
         ? `${input.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta / Crédito'} registrado`
         : 'Solicitud enviada al Admin para autorización',
       detail: `${record.title} · $${originalAmount.toLocaleString('es-MX', {
@@ -4086,43 +4197,52 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (n.loanId === loanId && n.actionStatus === 'pendiente') {
         const nextN: CDONotification = {
           ...n,
+          type: 'egreso_autorizado',
+          title: `${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta'} Autorizado`,
+          message: `${n.createdByName} solicitó · Autorizado por ${currentUser.fullName}: "${loan.title}" por $${loan.originalAmount.toLocaleString(
+            'es-MX',
+            { minimumFractionDigits: 2 }
+          )}.`,
           actionStatus: 'autorizado',
-          readByUserIds: n.readByUserIds.includes(currentUser.id)
-            ? n.readByUserIds
-            : [...n.readByUserIds, currentUser.id],
+          readByUserIds: [currentUser.id],
+          timestamp: now,
         };
         updatedNotifs.push(nextN);
         return nextN;
       }
       return n;
     });
-    const replyNotif: CDONotification = {
-      id: `notif-loan-ok-${now}`,
-      type: 'egreso_autorizado',
-      targetRole: 'administracion',
-      title: `${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'} Autorizado`,
-      message: `${currentUser.fullName} autorizó "${loan.title}" por $${loan.originalAmount.toLocaleString(
-        'es-MX',
-        { minimumFractionDigits: 2 }
-      )}.`,
-      loanId: loan.id,
-      amount: loan.originalAmount,
-      accountName: loan.accountName || loan.institution,
-      companyName: loan.companyName,
-      projectName: loan.projectName,
-      clientName: loan.clientName,
-      expenseKind: loan.kind,
-      createdByUserId: currentUser.id,
-      createdByName: currentUser.fullName,
-      readByUserIds: [],
-      actionStatus: 'autorizado',
-      timestamp: now,
-    };
-    setNotifications([replyNotif, ...nextList]);
-    updatedNotifs.forEach((n) =>
-      persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
-    );
-    persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    if (updatedNotifs.length > 0) {
+      setNotifications(nextList);
+      updatedNotifs.forEach((n) =>
+        persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
+      );
+    } else {
+      const replyNotif: CDONotification = {
+        id: `notif-loan-ok-${now}`,
+        type: 'egreso_autorizado',
+        targetRole: 'administracion',
+        title: `${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'} Autorizado`,
+        message: `${currentUser.fullName} autorizó "${loan.title}" por $${loan.originalAmount.toLocaleString(
+          'es-MX',
+          { minimumFractionDigits: 2 }
+        )}.`,
+        loanId: loan.id,
+        amount: loan.originalAmount,
+        accountName: loan.accountName || loan.institution,
+        companyName: loan.companyName,
+        projectName: loan.projectName,
+        clientName: loan.clientName,
+        expenseKind: loan.kind,
+        createdByUserId: loan.requestedByUserId || currentUser.id,
+        createdByName: loan.requestedByName || currentUser.fullName,
+        readByUserIds: [currentUser.id],
+        actionStatus: 'autorizado',
+        timestamp: now,
+      };
+      setNotifications([replyNotif, ...nextList]);
+      persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    }
   };
 
   const rejectLoanDirect = (loanId: string, reason?: string) => {
@@ -4142,42 +4262,48 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (n.loanId === loanId && n.actionStatus === 'pendiente') {
         const nextN: CDONotification = {
           ...n,
+          type: 'egreso_rechazado',
+          title: `${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito / Tarjeta'} Rechazado`,
+          message: `${n.createdByName} solicitó · Rechazado por ${currentUser.fullName}: "${loan.title}". Motivo: ${cleanReason}`,
           actionStatus: 'rechazado',
           rejectionReason: cleanReason,
-          readByUserIds: n.readByUserIds.includes(currentUser.id)
-            ? n.readByUserIds
-            : [...n.readByUserIds, currentUser.id],
+          readByUserIds: [currentUser.id],
+          timestamp: now,
         };
         updatedNotifs.push(nextN);
         return nextN;
       }
       return n;
     });
-    const replyNotif: CDONotification = {
-      id: `notif-loan-rej-${now}`,
-      type: 'egreso_rechazado',
-      targetRole: 'administracion',
-      title: `${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'} Rechazado`,
-      message: `${currentUser.fullName} rechazó "${loan.title}". Motivo: ${cleanReason}`,
-      loanId: loan.id,
-      amount: loan.originalAmount,
-      accountName: loan.accountName || loan.institution,
-      companyName: loan.companyName,
-      projectName: loan.projectName,
-      clientName: loan.clientName,
-      expenseKind: loan.kind,
-      createdByUserId: currentUser.id,
-      createdByName: currentUser.fullName,
-      readByUserIds: [],
-      actionStatus: 'rechazado',
-      rejectionReason: cleanReason,
-      timestamp: now,
-    };
-    setNotifications([replyNotif, ...nextList]);
-    updatedNotifs.forEach((n) =>
-      persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
-    );
-    persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    if (updatedNotifs.length > 0) {
+      setNotifications(nextList);
+      updatedNotifs.forEach((n) =>
+        persistToSupabase(dbUpsertNotification(n), 'Error al actualizar notificación en Supabase')
+      );
+    } else {
+      const replyNotif: CDONotification = {
+        id: `notif-loan-rej-${now}`,
+        type: 'egreso_rechazado',
+        targetRole: 'administracion',
+        title: `${loan.kind === 'prestamo' ? 'Préstamo' : 'Crédito Bancario'} Rechazado`,
+        message: `${currentUser.fullName} rechazó "${loan.title}". Motivo: ${cleanReason}`,
+        loanId: loan.id,
+        amount: loan.originalAmount,
+        accountName: loan.accountName || loan.institution,
+        companyName: loan.companyName,
+        projectName: loan.projectName,
+        clientName: loan.clientName,
+        expenseKind: loan.kind,
+        createdByUserId: loan.requestedByUserId || currentUser.id,
+        createdByName: loan.requestedByName || currentUser.fullName,
+        readByUserIds: [currentUser.id],
+        actionStatus: 'rechazado',
+        rejectionReason: cleanReason,
+        timestamp: now,
+      };
+      setNotifications([replyNotif, ...nextList]);
+      persistToSupabase(dbUpsertNotification(replyNotif), 'Error al enviar notificación en Supabase');
+    }
   };
 
   const toggleLoanCreditActive = (id: string) => {
@@ -4416,10 +4542,19 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // CLIENTS CRUD
-  const addClient = (name: string, rfc?: string, contact?: string): CODClient => {
+  const addClient = (
+    name: string,
+    rfc?: string,
+    contact?: string,
+    companyId?: string
+  ): CODClient => {
+    const resolvedCompanyId =
+      companyId?.trim() ||
+      (selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : undefined);
     const newClient: CODClient = {
       id: makeId('cli'),
       name: name.trim(),
+      companyId: resolvedCompanyId,
       rfc: rfc?.trim() || undefined,
       contact: contact?.trim() || undefined,
       isActive: true,
@@ -4432,7 +4567,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: makeId('sync'),
       kind: 'catalogo',
       title: `Cliente "${newClient.name}" agregado`,
-      detail: 'Disponible en Proyectos, Ingresos y Catálogos',
+      detail: resolvedCompanyId
+        ? `Asignado a ${companies.find((c) => c.id === resolvedCompanyId)?.name || 'la Empresa activa'}`
+        : 'Disponible en Proyectos, Ingresos y Catálogos',
       timestamp: Date.now(),
     });
     return newClient;

@@ -39,6 +39,7 @@ const DashboardContent: React.FC = () => {
     activeModule,
     setActiveModule,
     setSelectedProjectId,
+    setReturnToProjectId,
     canAccessModule,
     isReadOnlyUser,
     unreadNotificationsCount,
@@ -72,6 +73,7 @@ const DashboardContent: React.FC = () => {
       : unreadNotificationsCount;
 
   const handleTabClick = (tabId: string) => {
+    setReturnToProjectId(null);
     if (tabId === 'cdo_proyectos') {
       setSelectedProjectId(null);
     }

@@ -104,6 +104,7 @@ const EXPENSE_KIND_LABELS: Record<ExpenseKind, string> = {
   prestamo: 'Préstamo',
   credito_bancario: 'Crédito / Tarjeta',
   abono_prestamo: 'Abono a Préstamo',
+  retiro_honorarios: 'Retiro de Honorarios / Utilidad',
 };
 
 export const CODEgresosView: React.FC = () => {
@@ -146,13 +147,24 @@ export const CODEgresosView: React.FC = () => {
   } = useCOD();
 
   const isAdmin = currentUser?.role === 'admin';
+  const isAutoApprovedUser = isAdmin || Boolean(currentUser?.autoApproveExpenses);
+  const isSupervisorMode = Boolean(!isAdmin && currentUser?.onlyExpensesView);
   const companies = visibleCompanies;
 
   const [quickConceptScope, setQuickConceptScope] = useState<'company' | 'universal'>('company');
 
   const activeLoansForPayment = useMemo(
-    () => loansCredits.filter((l) => l.isActive !== false && l.status === 'activo' && l.remainingAmount > 0),
-    [loansCredits]
+    () =>
+      loansCredits.filter(
+        (l) =>
+          l.isActive !== false &&
+          l.status === 'activo' &&
+          l.remainingAmount > 0 &&
+          (selectedCompanyFilter === 'ALL' ||
+            l.companyId === selectedCompanyFilter ||
+            Boolean(l.isUniversal))
+      ),
+    [loansCredits, selectedCompanyFilter]
   );
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -212,7 +224,7 @@ export const CODEgresosView: React.FC = () => {
   // Advanced Filters
   const [filter, setFilter] = useState<AdvancedFilterState>(INITIAL_ADVANCED_FILTER);
   const [statusFilter, setStatusFilter] = useState<'ALL' | ExpenseApprovalStatus>('ALL');
-  const [kindFilter, setKindFilter] = useState<'ALL' | ExpenseKind>('ALL');
+  const [kindFilter, setKindFilter] = useState<'ALL' | ExpenseKind | 'pagos_tarjeta'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'UNASSIGNED' | ExpenseCategory>('ALL');
   const [contractorFilter, setContractorFilter] = useState<'ALL' | 'NONE' | string>('ALL');
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
@@ -271,6 +283,9 @@ export const CODEgresosView: React.FC = () => {
       }),
     [accounts, companyId, accountId, editingId]
   );
+  const effectiveFilterCompanyId =
+    companyId || (selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : '');
+
   const selectableCreditCards = useMemo(
     () =>
       loansCredits.filter(
@@ -278,9 +293,12 @@ export const CODEgresosView: React.FC = () => {
           l.isActive !== false &&
           l.kind === 'credito_bancario' &&
           (l.status === 'activo' || l.status === 'liquidado' || l.id === fundedByLoanId) &&
-          (!companyId || l.companyId === companyId || l.id === fundedByLoanId)
+          (!effectiveFilterCompanyId ||
+            l.companyId === effectiveFilterCompanyId ||
+            Boolean(l.isUniversal) ||
+            l.id === fundedByLoanId)
       ),
-    [loansCredits, companyId, fundedByLoanId]
+    [loansCredits, effectiveFilterCompanyId, fundedByLoanId]
   );
   const selectableLoansForFunding = useMemo(
     () =>
@@ -288,13 +306,24 @@ export const CODEgresosView: React.FC = () => {
         (l) =>
           l.isActive !== false &&
           (l.status === 'activo' || l.status === 'liquidado' || l.id === fundedByLoanId) &&
-          (!companyId || l.companyId === companyId || l.id === fundedByLoanId)
+          (!effectiveFilterCompanyId ||
+            l.companyId === effectiveFilterCompanyId ||
+            Boolean(l.isUniversal) ||
+            l.id === fundedByLoanId)
       ),
-    [loansCredits, companyId, fundedByLoanId]
+    [loansCredits, effectiveFilterCompanyId, fundedByLoanId]
   );
   const selectableClients = useMemo(
-    () => clients.filter((c) => c.isActive !== false || c.id === clientId),
-    [clients, clientId]
+    () =>
+      clients.filter((c) => {
+        if (c.id === clientId) return true;
+        if (c.isActive === false) return false;
+        if (effectiveFilterCompanyId && c.companyId && c.companyId !== effectiveFilterCompanyId) {
+          return false;
+        }
+        return true;
+      }),
+    [clients, clientId, effectiveFilterCompanyId]
   );
   const selectableContractors = useMemo(
     () => contractors.filter((c) => c.isActive !== false || c.id === contractorId),
@@ -316,10 +345,13 @@ export const CODEgresosView: React.FC = () => {
       visibleCostCenters.filter((p) => {
         if (p.id === projectId) return true;
         if (p.isActive === false) return false;
-        if (isCompanyLocked && p.companyId && p.companyId !== selectedCompanyFilter) return false;
+        // Point 5: Always scope projects to active Empresa (even while editing!)
+        if (effectiveFilterCompanyId && p.companyId && p.companyId !== effectiveFilterCompanyId) {
+          return false;
+        }
         return true;
       }),
-    [visibleCostCenters, projectId, isCompanyLocked, selectedCompanyFilter]
+    [visibleCostCenters, projectId, effectiveFilterCompanyId]
   );
 
   const editingExpense = useMemo(
@@ -704,7 +736,7 @@ export const CODEgresosView: React.FC = () => {
     if (!quickText.trim()) return;
     const resolvedCompanyId = companyId || selectableCompanies[0]?.id || '';
     if (quickAdd === 'client') {
-      const created = addClient(quickText);
+      const created = addClient(quickText, undefined, undefined, resolvedCompanyId || undefined);
       setClientId(created.id);
     } else if (quickAdd === 'contractor') {
       const created = addContractor(quickText);
@@ -817,7 +849,7 @@ export const CODEgresosView: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Consume quick-create, edit jump, or filter_expenses shortcut (Fix 5)
+  // Consume quick-create, edit jump, or filter_expenses shortcut (Fix 5 + Part A Retiro Honorarios)
   useEffect(() => {
     if (!pendingAction) return;
     if (pendingAction.type === 'new_expense') {
@@ -825,6 +857,16 @@ export const CODEgresosView: React.FC = () => {
       handleProjectChange(pendingAction.projectId);
       if (pendingAction.contractorId) setContractorId(pendingAction.contractorId);
       if (pendingAction.category) setCategory(pendingAction.category);
+      if (pendingAction.expenseKind) {
+        setExpenseKind(pendingAction.expenseKind);
+        if (pendingAction.expenseKind === 'retiro_honorarios') {
+          setAmountInputType('exento');
+        }
+      }
+      if (pendingAction.concept) setConcept(pendingAction.concept);
+      if (pendingAction.amount && pendingAction.amount > 0) {
+        setAmountInput(String(pendingAction.amount));
+      }
       clearPendingAction();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (pendingAction.type === 'edit_expense') {
@@ -970,13 +1012,35 @@ export const CODEgresosView: React.FC = () => {
       if (hasRestrictedProjects && (!item.projectId || !canAccessProject(item.projectId))) {
         return false;
       }
+      if (isSupervisorMode && item.expenseKind === 'retiro_honorarios') {
+        return false;
+      }
       if (selectedCompanyFilter !== 'ALL' && item.companyId !== selectedCompanyFilter) {
         return false;
       }
       if (statusFilter !== 'ALL' && item.approvalStatus !== statusFilter) {
         return false;
       }
-      if (kindFilter !== 'ALL' && item.expenseKind !== kindFilter) {
+
+      const fundedLoan = item.fundedByLoanId
+        ? loansCredits.find((l) => l.id === item.fundedByLoanId)
+        : undefined;
+      const linkedLoan = item.linkedLoanId
+        ? loansCredits.find((l) => l.id === item.linkedLoanId)
+        : undefined;
+      const isDirectCardCharge =
+        (!item.accountId && Boolean(item.fundedByLoanId)) ||
+        fundedLoan?.kind === 'credito_bancario';
+      const isCardRelated =
+        isDirectCardCharge ||
+        item.expenseKind === 'credito_bancario' ||
+        (item.expenseKind === 'abono_prestamo' && linkedLoan?.kind === 'credito_bancario');
+
+      if (kindFilter === 'pagos_tarjeta') {
+        if (!isCardRelated) return false;
+      } else if (kindFilter === 'credito_bancario') {
+        if (item.expenseKind !== 'credito_bancario' && !isDirectCardCharge) return false;
+      } else if (kindFilter !== 'ALL' && item.expenseKind !== kindFilter) {
         return false;
       }
       if (categoryFilter === 'UNASSIGNED' && item.category) {
@@ -1007,6 +1071,8 @@ export const CODEgresosView: React.FC = () => {
         item.category ? EXPENSE_CATEGORY_LABELS[item.category] : '',
         item.companyName,
         item.accountName,
+        item.fundedByLoanName || '',
+        isCardRelated ? 'tarjeta credito pago con tarjeta pagos con tarjeta tdc' : '',
         item.capturedVia,
         EXPENSE_KIND_LABELS[item.expenseKind],
         item.approvalStatus,
@@ -1027,9 +1093,11 @@ export const CODEgresosView: React.FC = () => {
     });
   }, [
     expenses,
+    loansCredits,
     allowedCompanyIdSet,
     hasRestrictedProjects,
     canAccessProject,
+    isSupervisorMode,
     selectedCompanyFilter,
     statusFilter,
     kindFilter,
@@ -1160,10 +1228,12 @@ export const CODEgresosView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            Módulo de Egresos
+            {isSupervisorMode ? 'Egresos de Mis Proyectos' : 'Módulo de Egresos'}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Registra gastos de obra o gastos generales de oficina (indirectos), préstamos o créditos · s/IVA, c/IVA o 0% Efectivo
+            {isSupervisorMode
+              ? 'Vista simplificada de obra: captura y consulta los gastos de tus proyectos asignados'
+              : 'Registra gastos de obra, gastos de oficina (indirectos), retiros de honorarios, préstamos o créditos · s/IVA, c/IVA o 0%'}
           </p>
         </div>
 
@@ -1210,10 +1280,28 @@ export const CODEgresosView: React.FC = () => {
 
       {/* Role Workflow Banner */}
       {!isAdmin && !isReadOnlyUser && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center gap-3 text-xs text-amber-900">
-          <Bell className="w-4 h-4 text-amber-600 shrink-0" />
+        <div
+          className={`border rounded-2xl px-4 py-3 flex items-center gap-3 text-xs ${
+            isAutoApprovedUser
+              ? 'bg-sky-50 border-sky-200 text-[#08264A]'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <Bell className={`w-4 h-4 shrink-0 ${isAutoApprovedUser ? 'text-[#0166FE]' : 'text-amber-600'}`} />
           <span>
-            <strong>Flujo de Autorización Activo:</strong> Al registrar un egreso, préstamo o crédito bancario, se enviará una notificación automática al <strong>Admin</strong> indicando la cuenta o tarjeta de origen para su autorización antes de descontar el saldo.
+            {isAutoApprovedUser ? (
+              <>
+                <strong>Modo Solo Notificación Activo:</strong> Tus registros se aplican automáticamente y envían un aviso informativo al <strong>Admin</strong> sin requerir autorización previa.
+              </>
+            ) : isSupervisorMode ? (
+              <>
+                <strong>Envío a Autorización:</strong> Al registrar un gasto de obra se notificará al <strong>Admin</strong> para su visto bueno.
+              </>
+            ) : (
+              <>
+                <strong>Flujo de Autorización Activo:</strong> Al registrar un egreso, préstamo o crédito bancario, se enviará una notificación automática al <strong>Admin</strong> indicando la cuenta o tarjeta de origen para su autorización antes de descontar el saldo.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -1274,7 +1362,8 @@ export const CODEgresosView: React.FC = () => {
           </div>
         )}
 
-        {/* Expense Classification Selector (Syncs with Préstamos y Tarjetas Bancarias) */}
+        {/* Expense Classification Selector (hidden in Supervisor Mode; includes Retiro Honorarios) */}
+        {!isSupervisorMode && (
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
@@ -1291,6 +1380,7 @@ export const CODEgresosView: React.FC = () => {
             {(
               [
                 { id: 'gasto', label: 'Gasto / Compra (Obra u Oficina)', icon: Receipt },
+                { id: 'retiro_honorarios', label: 'Retiro de Honorarios / Utilidad', icon: Sparkles },
                 { id: 'prestamo', label: 'Préstamo (Sincroniza a Préstamos)', icon: HandCoins },
                 { id: 'credito_bancario', label: 'Crédito / Tarjeta Bancaria', icon: CreditCard },
                 { id: 'abono_prestamo', label: 'Abono a Préstamo / Tarjeta', icon: CheckCircle2 },
@@ -1305,23 +1395,40 @@ export const CODEgresosView: React.FC = () => {
                   type="button"
                   disabled={Boolean(editingId)}
                   onClick={() => {
-                    if (!editingId) setExpenseKind(opt.id);
+                    if (editingId) return;
+                    setExpenseKind(opt.id);
+                    if (opt.id === 'retiro_honorarios') {
+                      setPaymentSourceMode('account');
+                      setFundedByLoanId('');
+                      setContractorId('');
+                      setCategory('');
+                      setAmountInputType('exento');
+                    }
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
                     active
-                      ? 'bg-[#08264A] text-white border-[#08264A]'
+                      ? opt.id === 'retiro_honorarios'
+                        ? 'bg-[#0166FE] text-white border-[#0166FE]'
+                        : 'bg-[#08264A] text-white border-[#08264A]'
                       : locked
                       ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-50 cursor-not-allowed'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 cursor-pointer'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-amber-400' : 'text-slate-500'}`} />
+                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#00ABD0]' : 'text-slate-500'}`} />
                   <span>{opt.label}</span>
                 </button>
               );
             })}
           </div>
+          {expenseKind === 'retiro_honorarios' && (
+            <div className="bg-sky-50 border border-sky-200 rounded-xl px-3.5 py-2.5 text-[11px] text-[#08264A]">
+              <strong>Retiro de Honorarios / Utilidad:</strong> Descuenta el dinero real de tu cuenta bancaria/efectivo y se refleja en el Resumen separado de tus <strong>Indirectos Reales de Oficina</strong>.{' '}
+              <strong>NO</strong> duplica ni infla el % de avance erogado de la obra ni el gasto fijo de oficina.
+            </div>
+          )}
         </div>
+        )}
 
         {/* Concept Quick Suggestions (v3.6: Empresa-scoped + inline delete + manage shortcut) */}
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1671,6 +1778,7 @@ export const CODEgresosView: React.FC = () => {
             </select>
           </div>
 
+          {!isSupervisorMode && expenseKind !== 'retiro_honorarios' && (
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
@@ -1698,7 +1806,9 @@ export const CODEgresosView: React.FC = () => {
               ))}
             </select>
           </div>
+          )}
 
+          {!isSupervisorMode && (
           <div>
             <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
               <Building2 className="w-3.5 h-3.5 text-slate-500" />
@@ -1733,7 +1843,9 @@ export const CODEgresosView: React.FC = () => {
               </select>
             )}
           </div>
+          )}
 
+          {!isSupervisorMode && (
           <div className="md:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
               <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
@@ -1809,7 +1921,8 @@ export const CODEgresosView: React.FC = () => {
                   {selectableCreditCards.map((card) => (
                     <option key={card.id} value={card.id}>
                       {card.title} ({card.institution}
-                      {card.cardLast4 ? ` •••• ${card.cardLast4}` : ''}) · Deuda actual: ${fmt(card.remainingAmount)}
+                      {card.cardLast4 ? ` •••• ${card.cardLast4}` : ''})
+                      {card.isUniversal ? ' [Universal]' : ''} · Deuda actual: ${fmt(card.remainingAmount)}
                     </option>
                   ))}
                 </select>
@@ -1843,8 +1956,9 @@ export const CODEgresosView: React.FC = () => {
               </>
             )}
           </div>
+          )}
 
-          {expenseKind === 'gasto' && !isUsingDirectCard && (
+          {!isSupervisorMode && expenseKind === 'gasto' && !isUsingDirectCard && (
             <div className="md:col-span-2">
               <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1">
                 <HandCoins className="w-3.5 h-3.5 text-indigo-600" />
@@ -1858,7 +1972,8 @@ export const CODEgresosView: React.FC = () => {
                 <option value="">-- Recursos propios (sin vincular a préstamo) --</option>
                 {selectableLoansForFunding.map((l) => (
                   <option key={l.id} value={l.id}>
-                    {l.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta'}: {l.title} ({l.institution}) · Saldo ${fmt(l.remainingAmount)}
+                    {l.kind === 'prestamo' ? 'Préstamo' : 'Tarjeta'}: {l.title} ({l.institution})
+                    {l.isUniversal ? ' [Universal]' : ''} · Saldo ${fmt(l.remainingAmount)}
                   </option>
                 ))}
               </select>
@@ -1905,9 +2020,9 @@ export const CODEgresosView: React.FC = () => {
                         ? 'bg-rose-700 text-white'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
-                    title="Sin IVA / Pago en efectivo (IVA = $0.00)"
+                    title="Tasa 0% / Sin IVA (IVA = $0.00)"
                   >
-                    0% Efec.
+                    0%
                   </button>
                 </div>
               </div>
@@ -1929,7 +2044,7 @@ export const CODEgresosView: React.FC = () => {
                   {effectiveRetentionAmount > 0
                     ? 'Importe Bruto:'
                     : amountInputType === 'exento'
-                    ? 'IVA 0% (Efectivo / Exento):'
+                    ? 'IVA 0% (Sin IVA):'
                     : amountInputType === 'con_iva'
                     ? 'Subtotal s/IVA:'
                     : 'IVA (16%):'}
@@ -2285,13 +2400,15 @@ export const CODEgresosView: React.FC = () => {
           ) : (
             <span className="text-[11px] text-slate-500">
               {amountInputType === 'exento'
-                ? 'Modo 0% Efectivo / Sin IVA (IVA = $0.00). '
+                ? 'Modo 0% (IVA = $0.00). '
                 : ''}
               {isUsingDirectCard
                 ? 'Cargo directo a Tarjeta: aumenta la deuda de la tarjeta y se suma al proyecto sin tocar tus cuentas bancarias/efectivo.'
-                : isAdmin
-                ? 'Como Admin, el egreso se autoriza automáticamente y actualiza Cuentas y Préstamos en tiempo real.'
-                : 'Al enviar, el Admin recibirá la notificación para autorizar la salida de la cuenta.'}
+                : isAutoApprovedUser
+                ? isAdmin
+                  ? 'Como Admin, el egreso se autoriza automáticamente y actualiza Cuentas y Préstamos en tiempo real.'
+                  : 'Tu perfil está en Modo Solo Notificación: se aplica al instante y avisa al Admin.'
+                : 'Al enviar, el Admin recibirá la notificación para autorizar este gasto.'}
             </span>
           )}
 
@@ -2306,10 +2423,12 @@ export const CODEgresosView: React.FC = () => {
                 ? 'Corregir y Reenviar a Autorización'
                 : editingId
                 ? 'Guardar Cambios del Egreso'
-                : !isAdmin
+                : !isAutoApprovedUser
                 ? 'Enviar Solicitud al Admin'
                 : isUsingDirectCard
                 ? 'Registrar Cargo en Tarjeta de Crédito'
+                : expenseKind === 'retiro_honorarios'
+                ? 'Registrar Retiro de Honorarios'
                 : captureMode === 'WhatsApp OCR'
                 ? 'Confirmar Ticket OCR y Descontar'
                 : 'Registrar Egreso y Descontar de Cuenta'}
@@ -2353,15 +2472,19 @@ export const CODEgresosView: React.FC = () => {
           </div>
         </div>
 
-        {/* Multi-criteria search bar: Month, Day, Project, Client, Amount, Free text + Status & Kind */}
+        {/* Multi-criteria search bar: simplified for Supervisor Mode (Point 14) + Card Filter (Point 15) */}
         <AdvancedFilterBar
           filter={filter}
           onChange={setFilter}
           projects={visibleCostCenters}
-          clients={clients}
-          includeUnassignedProject={!hasRestrictedProjects}
+          clients={isSupervisorMode ? [] : selectableClients}
+          includeUnassignedProject={!hasRestrictedProjects && !isSupervisorMode}
           unassignedProjectLabel="Sin obra / Operación General (Oficina)"
-          placeholder="Buscar concepto, folio/factura, proveedor, Empresa, cuenta..."
+          placeholder={
+            isSupervisorMode
+              ? 'Buscar concepto, folio/nota, contratista o proveedor...'
+              : 'Buscar concepto, tarjeta, folio/factura, proveedor, Empresa, cuenta...'
+          }
           extraSlot={
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -2375,17 +2498,21 @@ export const CODEgresosView: React.FC = () => {
                 <option value="rechazado">Rechazados</option>
               </select>
 
-              <select
-                value={kindFilter}
-                onChange={(e) => setKindFilter(e.target.value as 'ALL' | ExpenseKind)}
-                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
-              >
-                <option value="ALL">Todos los tipos</option>
-                <option value="gasto">Gasto Operativo</option>
-                <option value="prestamo">Préstamo</option>
-                <option value="credito_bancario">Crédito / Tarjeta</option>
-                <option value="abono_prestamo">Abono a Préstamo</option>
-              </select>
+              {!isSupervisorMode && (
+                <select
+                  value={kindFilter}
+                  onChange={(e) => setKindFilter(e.target.value as 'ALL' | ExpenseKind | 'pagos_tarjeta')}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  <option value="ALL">Todos los tipos</option>
+                  <option value="gasto">Gasto Operativo</option>
+                  <option value="pagos_tarjeta">Pagos con Tarjeta de Crédito</option>
+                  <option value="retiro_honorarios">Retiro de Honorarios / Utilidad</option>
+                  <option value="prestamo">Préstamo</option>
+                  <option value="credito_bancario">Crédito / Tarjeta</option>
+                  <option value="abono_prestamo">Abono a Préstamo / Tarjeta</option>
+                </select>
+              )}
 
               <select
                 value={categoryFilter}
@@ -2419,15 +2546,17 @@ export const CODEgresosView: React.FC = () => {
                 ))}
               </select>
 
-              <select
-                value={activeFilter}
-                onChange={(e) => setActiveFilter(e.target.value as 'ALL' | 'active' | 'inactive')}
-                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
-              >
-                <option value="ALL">Activos e Inactivos</option>
-                <option value="active">Solo Activos</option>
-                <option value="inactive">Solo Inactivos</option>
-              </select>
+              {!isSupervisorMode && (
+                <select
+                  value={activeFilter}
+                  onChange={(e) => setActiveFilter(e.target.value as 'ALL' | 'active' | 'inactive')}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  <option value="ALL">Activos e Inactivos</option>
+                  <option value="active">Solo Activos</option>
+                  <option value="inactive">Solo Inactivos</option>
+                </select>
+              )}
             </div>
           }
         />
@@ -2437,14 +2566,28 @@ export const CODEgresosView: React.FC = () => {
             <thead>
               <tr className="bg-[#08264A] text-white">
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Folio Seg.</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[200px]">Concepto / Tipo</th>
+                <th className="py-3 px-3 text-left font-bold min-w-[200px]">
+                  {isSupervisorMode ? 'Concepto / Rubro / Contratista' : 'Concepto / Tipo'}
+                </th>
                 <th className="py-3 px-3 text-left font-bold whitespace-nowrap">Fecha</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[150px]">Proyecto / Cliente</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[140px]">Empresa</th>
-                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Monto s/IVA</th>
-                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">IVA (16%)</th>
-                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Total c/IVA</th>
-                <th className="py-3 px-3 text-left font-bold min-w-[140px]">Cuenta / Tarjeta</th>
+                <th className="py-3 px-3 text-left font-bold min-w-[150px]">
+                  {isSupervisorMode ? 'Proyecto / Obra' : 'Proyecto / Cliente'}
+                </th>
+                {!isSupervisorMode && (
+                  <th className="py-3 px-3 text-left font-bold min-w-[140px]">Empresa</th>
+                )}
+                {!isSupervisorMode && (
+                  <th className="py-3 px-3 text-right font-bold whitespace-nowrap">Monto s/IVA</th>
+                )}
+                {!isSupervisorMode && (
+                  <th className="py-3 px-3 text-right font-bold whitespace-nowrap">IVA (16%)</th>
+                )}
+                <th className="py-3 px-3 text-right font-bold whitespace-nowrap">
+                  {isSupervisorMode ? 'Monto Total' : 'Total c/IVA'}
+                </th>
+                {!isSupervisorMode && (
+                  <th className="py-3 px-3 text-left font-bold min-w-[140px]">Cuenta / Tarjeta</th>
+                )}
                 <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Estatus</th>
                 <th className="py-3 px-3 text-center font-bold whitespace-nowrap">Acciones</th>
               </tr>
@@ -2494,19 +2637,23 @@ export const CODEgresosView: React.FC = () => {
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
-                        <span
-                          className={`inline-block font-bold px-1.5 py-0.2 rounded ${
-                            row.expenseKind === 'prestamo'
-                              ? 'bg-blue-50 text-blue-800'
-                              : row.expenseKind === 'credito_bancario'
-                              ? 'bg-indigo-50 text-indigo-800'
-                              : row.expenseKind === 'abono_prestamo'
-                              ? 'bg-teal-50 text-teal-800'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {EXPENSE_KIND_LABELS[row.expenseKind]}
-                        </span>
+                        {!isSupervisorMode && (
+                          <span
+                            className={`inline-block font-bold px-1.5 py-0.2 rounded ${
+                              row.expenseKind === 'retiro_honorarios'
+                                ? 'bg-sky-100 text-[#08264A] border border-sky-300'
+                                : row.expenseKind === 'prestamo'
+                                ? 'bg-blue-50 text-blue-800'
+                                : row.expenseKind === 'credito_bancario'
+                                ? 'bg-indigo-50 text-indigo-800'
+                                : row.expenseKind === 'abono_prestamo'
+                                ? 'bg-teal-50 text-teal-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {EXPENSE_KIND_LABELS[row.expenseKind]}
+                          </span>
+                        )}
                         {row.category && (
                           <span className="font-semibold text-slate-700">
                             {EXPENSE_CATEGORY_LABELS[row.category]}
@@ -2517,7 +2664,7 @@ export const CODEgresosView: React.FC = () => {
                             · {row.contractorName}
                           </span>
                         )}
-                        {row.fundedByLoanName && (
+                        {!isSupervisorMode && row.fundedByLoanName && (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-50 border border-indigo-200 font-bold text-indigo-800">
                             {!row.accountId ? 'Cargo Tarjeta:' : 'Financiado:'} {row.fundedByLoanName}
                           </span>
@@ -2532,17 +2679,23 @@ export const CODEgresosView: React.FC = () => {
                     </td>
                     <td className="py-3 px-3">
                       <div className="font-semibold text-amber-800">{row.projectName}</div>
-                      {row.clientName && (
+                      {!isSupervisorMode && row.clientName && (
                         <div className="text-[10px] text-slate-500">{row.clientName}</div>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 font-medium">{row.companyName}</td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
-                      ${fmt(row.subtotal)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
-                      ${fmt(row.iva)}
-                    </td>
+                    {!isSupervisorMode && (
+                      <td className="py-3 px-3 text-slate-700 font-medium">{row.companyName}</td>
+                    )}
+                    {!isSupervisorMode && (
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800">
+                        ${fmt(row.subtotal)}
+                      </td>
+                    )}
+                    {!isSupervisorMode && (
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600">
+                        ${fmt(row.iva)}
+                      </td>
+                    )}
                     <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-rose-700">
                       <div>${fmt(row.total)}</div>
                       {(row.retentionAmount || 0) > 0 ? (
@@ -2559,12 +2712,14 @@ export const CODEgresosView: React.FC = () => {
                         </div>
                       ) : null}
                     </td>
-                    <td className="py-3 px-3 font-semibold text-slate-800">
-                      <div>{row.accountName}</div>
-                      {!row.accountId && row.fundedByLoanName && (
-                        <div className="text-[10px] font-bold text-indigo-700">Sin cargo bancario</div>
-                      )}
-                    </td>
+                    {!isSupervisorMode && (
+                      <td className="py-3 px-3 font-semibold text-slate-800">
+                        <div>{row.accountName}</div>
+                        {!row.accountId && row.fundedByLoanName && (
+                          <div className="text-[10px] font-bold text-indigo-700">Sin cargo bancario</div>
+                        )}
+                      </td>
+                    )}
                     <td className="py-3 px-3 text-center whitespace-nowrap">
                       {row.approvalStatus === 'autorizado' && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
@@ -2681,7 +2836,7 @@ export const CODEgresosView: React.FC = () => {
               })}
               {filteredExpenses.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={isSupervisorMode ? 7 : 11} className="py-8 text-center text-slate-400 text-xs">
                     No se encontraron egresos con los filtros aplicados.
                   </td>
                 </tr>
@@ -2689,7 +2844,7 @@ export const CODEgresosView: React.FC = () => {
             </tbody>
             <tfoot>
               <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
-                <td colSpan={5} className="py-3 px-3 text-right uppercase text-[11px]">
+                <td colSpan={isSupervisorMode ? 4 : 5} className="py-3 px-3 text-right uppercase text-[11px]">
                   Totales Autorizados Activos ({totals.authorizedCount} de {filteredExpenses.length})
                   {totals.pendingFilteredCount > 0 && (
                     <span className="ml-2 font-semibold normal-case text-amber-800">
@@ -2697,16 +2852,20 @@ export const CODEgresosView: React.FC = () => {
                     </span>
                   )}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums">
-                  ${fmt(totals.subtotal)}
-                </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums">
-                  ${fmt(totals.iva)}
-                </td>
+                {!isSupervisorMode && (
+                  <td className="py-3 px-3 text-right font-mono tabular-nums">
+                    ${fmt(totals.subtotal)}
+                  </td>
+                )}
+                {!isSupervisorMode && (
+                  <td className="py-3 px-3 text-right font-mono tabular-nums">
+                    ${fmt(totals.iva)}
+                  </td>
+                )}
                 <td className="py-3 px-3 text-right font-mono tabular-nums text-rose-800">
                   ${fmt(totals.total)}
                 </td>
-                <td colSpan={3} />
+                <td colSpan={isSupervisorMode ? 2 : 3} />
               </tr>
             </tfoot>
           </table>

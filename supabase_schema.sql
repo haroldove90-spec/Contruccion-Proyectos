@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_users (
   allowed_company_ids JSONB,
   allowed_project_ids JSONB,
   only_expenses_view BOOLEAN NOT NULL DEFAULT false,
+  auto_approve_expenses BOOLEAN NOT NULL DEFAULT false,
   access_level TEXT NOT NULL DEFAULT 'captura' CHECK (access_level IN ('captura', 'consulta')),
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -44,12 +45,13 @@ CREATE TABLE IF NOT EXISTS public.cdo_companies (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. CLIENTES
+-- 2. CLIENTES (Independientes por Empresa)
 CREATE TABLE IF NOT EXISTS public.cdo_clients (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   rfc TEXT,
   contact TEXT,
+  company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -138,7 +140,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_expenses (
   account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
   account_name TEXT NOT NULL,
   captured_via TEXT NOT NULL CHECK (captured_via IN ('Manual', 'WhatsApp OCR')),
-  expense_kind TEXT NOT NULL DEFAULT 'gasto' CHECK (expense_kind IN ('gasto', 'prestamo', 'credito_bancario', 'abono_prestamo')),
+  expense_kind TEXT NOT NULL DEFAULT 'gasto' CHECK (expense_kind IN ('gasto', 'prestamo', 'credito_bancario', 'abono_prestamo', 'retiro_honorarios')),
   linked_loan_id TEXT,
   funded_by_loan_id TEXT,
   funded_by_loan_name TEXT,
@@ -271,6 +273,7 @@ CREATE TABLE IF NOT EXISTS public.cdo_loans_credits (
   account_id TEXT REFERENCES public.cdo_accounts(id) ON DELETE SET NULL,
   account_name TEXT,
   deposit_to_account BOOLEAN NOT NULL DEFAULT false,
+  is_universal BOOLEAN NOT NULL DEFAULT false,
   original_amount NUMERIC(14, 2) NOT NULL CHECK (original_amount >= 0),
   paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
   remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (remaining_amount >= 0),
@@ -382,6 +385,18 @@ ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS profile_label TEXT;
 ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS only_expenses_view BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS allowed_project_ids JSONB;
 ALTER TABLE public.cdo_concepts ADD COLUMN IF NOT EXISTS company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL;
+
+-- Migraciones v3.7 (Clientes por Empresa, Tarjetas Universales, Solo Notificar y Retiro de Honorarios)
+ALTER TABLE public.cdo_clients ADD COLUMN IF NOT EXISTS company_id TEXT REFERENCES public.cdo_companies(id) ON DELETE SET NULL;
+ALTER TABLE public.cdo_loans_credits ADD COLUMN IF NOT EXISTS is_universal BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.cdo_users ADD COLUMN IF NOT EXISTS auto_approve_expenses BOOLEAN NOT NULL DEFAULT false;
+
+-- Actualizar restricción CHECK de expense_kind para permitir 'retiro_honorarios'
+ALTER TABLE public.cdo_expenses DROP CONSTRAINT IF EXISTS cdo_expenses_expense_kind_check;
+ALTER TABLE public.cdo_expenses ADD CONSTRAINT cdo_expenses_expense_kind_check
+  CHECK (expense_kind IN ('gasto', 'prestamo', 'credito_bancario', 'abono_prestamo', 'retiro_honorarios'));
+
+CREATE INDEX IF NOT EXISTS idx_cdo_clients_company ON public.cdo_clients(company_id);
 
 -- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA

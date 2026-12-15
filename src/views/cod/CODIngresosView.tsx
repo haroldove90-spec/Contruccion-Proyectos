@@ -171,19 +171,33 @@ export const CODIngresosView: React.FC = () => {
       }),
     [accounts, companyId, accountId, editingId]
   );
+  const effectiveFilterCompanyId =
+    companyId || (selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : '');
+
   const selectableClients = useMemo(
-    () => clients.filter((c) => c.isActive !== false || c.id === clientId),
-    [clients, clientId]
+    () =>
+      clients.filter((c) => {
+        if (c.id === clientId) return true;
+        if (c.isActive === false) return false;
+        if (effectiveFilterCompanyId && c.companyId && c.companyId !== effectiveFilterCompanyId) {
+          return false;
+        }
+        return true;
+      }),
+    [clients, clientId, effectiveFilterCompanyId]
   );
   const selectableProjects = useMemo(
     () =>
       costCenters.filter((p) => {
         if (p.id === projectId) return true;
         if (p.isActive === false) return false;
-        if (isCompanyLocked && p.companyId && p.companyId !== selectedCompanyFilter) return false;
+        // Point 5: Always scope projects to the active form Empresa (even while editing!)
+        if (effectiveFilterCompanyId && p.companyId && p.companyId !== effectiveFilterCompanyId) {
+          return false;
+        }
         return true;
       }),
-    [costCenters, projectId, isCompanyLocked, selectedCompanyFilter]
+    [costCenters, projectId, effectiveFilterCompanyId]
   );
 
   // Sync form company with global top S.A. filter when not editing
@@ -283,7 +297,7 @@ export const CODIngresosView: React.FC = () => {
     if (!quickText.trim()) return;
     const resolvedCompanyId = companyId || selectableCompanies[0]?.id || '';
     if (quickAdd === 'client') {
-      const created = addClient(quickText);
+      const created = addClient(quickText, undefined, undefined, resolvedCompanyId || undefined);
       setClientId(created.id);
     } else if (quickAdd === 'project') {
       const created = addCostCenter(quickText, resolvedCompanyId || undefined, clientId || undefined);
@@ -524,7 +538,7 @@ export const CODIngresosView: React.FC = () => {
             Módulo de Ingresos
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Captura Monto s/IVA (+16%), c/IVA o Sin IVA (0% / Efectivo), selecciona Cliente, Proyecto opcional, Empresa y Cuenta de Depósito (Banco o Efectivo)
+            Captura Monto s/IVA (+16%), c/IVA o 0% (Sin IVA), selecciona Cliente, Proyecto opcional, Empresa y Cuenta de Depósito (Banco o Efectivo)
           </p>
         </div>
 
@@ -896,9 +910,9 @@ export const CODIngresosView: React.FC = () => {
                         ? 'bg-emerald-700 text-white'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
-                    title="Sin IVA / Pago en efectivo (IVA = $0.00)"
+                    title="Tasa 0% / Sin IVA (IVA = $0.00)"
                   >
-                    0% Efec.
+                    0%
                   </button>
                 </div>
               </div>
@@ -918,7 +932,7 @@ export const CODIngresosView: React.FC = () => {
               <div className="flex items-center justify-between text-xs text-slate-300">
                 <span>
                   {amountInputType === 'exento'
-                    ? 'IVA 0% (Efectivo / Exento):'
+                    ? 'IVA 0% (Sin IVA):'
                     : amountInputType === 'con_iva'
                     ? 'Subtotal s/IVA:'
                     : 'IVA (16%):'}
@@ -1011,7 +1025,7 @@ export const CODIngresosView: React.FC = () => {
           ) : (
             <span className="text-[11px] text-slate-500">
               {amountInputType === 'exento'
-                ? 'Modo 0% Efectivo / Sin IVA: Se guarda sin impuesto (IVA = $0.00, Total = Monto capturado).'
+                ? 'Modo 0% (Sin IVA): Se guarda sin impuesto (IVA = $0.00, Total = Monto capturado).'
                 : amountInputType === 'sin_iva'
                 ? 'Modo s/IVA: IVA (16%) = Monto × 0.16 · Total c/IVA = Monto + IVA'
                 : 'Modo c/IVA: Desglose exacto automático de Subtotal s/IVA e IVA (16%) desde el depósito total'}

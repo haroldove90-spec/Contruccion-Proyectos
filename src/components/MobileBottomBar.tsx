@@ -29,6 +29,7 @@ export const MobileBottomBar: React.FC = () => {
     activeModule,
     setActiveModule,
     setSelectedProjectId,
+    setReturnToProjectId,
     canAccessModule,
     currentUser,
     unreadNotificationsCount,
@@ -55,6 +56,7 @@ export const MobileBottomBar: React.FC = () => {
           <button
             key={tab.id}
             onClick={() => {
+              setReturnToProjectId(null);
               if (tab.id === 'cdo_proyectos') {
                 setSelectedProjectId(null);
               }

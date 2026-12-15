@@ -94,6 +94,7 @@ export const DesktopSidebar: React.FC = () => {
     activeModule,
     setActiveModule,
     setSelectedProjectId,
+    setReturnToProjectId,
     canAccessModule,
     lastSync,
     currentUser,
@@ -167,6 +168,7 @@ export const DesktopSidebar: React.FC = () => {
             <button
               key={mod.id}
               onClick={() => {
+                setReturnToProjectId(null);
                 if (mod.id === 'cdo_proyectos') {
                   setSelectedProjectId(null);
                 }
@@ -278,7 +280,7 @@ export const DesktopSidebar: React.FC = () => {
       {!collapsed && (
         <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
           <span className="truncate font-semibold text-[#08264A]/70">CDO LT · {roleLabel}</span>
-          <span className="font-mono shrink-0">v3.6</span>
+          <span className="font-mono shrink-0">v3.7</span>
         </div>
       )}
     </aside>

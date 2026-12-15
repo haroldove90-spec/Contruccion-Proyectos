@@ -159,7 +159,9 @@ export const CODResumenView: React.FC = () => {
       .filter(
         (l) =>
           l.isActive !== false &&
-          (selectedCompanyFilter === 'ALL' || l.companyId === selectedCompanyFilter) &&
+          (selectedCompanyFilter === 'ALL' ||
+            l.companyId === selectedCompanyFilter ||
+            Boolean(l.isUniversal)) &&
           l.status === 'activo'
       )
       .reduce((s, l) => s + l.remainingAmount, 0);
@@ -176,31 +178,37 @@ export const CODResumenView: React.FC = () => {
     });
   }, [interUnitNetPairs, selectedCompanyFilter]);
 
-  // Gasto acumulado por Obra (Centro de Costos) - Montos Reales
+  // Gasto acumulado por Obra (Centro de Costos) - Montos Reales (excluyendo retiros de honorarios para no duplicar cálculo)
   const costCenterSummary = useMemo(() => {
     return activeCostCenters
       .map((obra) => {
         const companyName = obra.companyId
           ? companies.find((c) => c.id === obra.companyId)?.name || 'Sin Empresa fija'
           : 'Multi-empresa';
-        const obraExpenses = authorizedExpenses.filter(
+        const obraAllAuth = authorizedExpenses.filter(
           (e) =>
             e.projectId === obra.id &&
             (selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter)
         );
+        const obraExpenses = obraAllAuth.filter((e) => e.expenseKind !== 'retiro_honorarios');
+        const obraFeeWithdrawals = obraAllAuth
+          .filter((e) => e.expenseKind === 'retiro_honorarios')
+          .reduce((s, e) => s + e.total, 0);
         const spent = obraExpenses.reduce((s, e) => s + e.total, 0);
         const eff = computeProjectEffectiveSummary(obra, projectAdjustments);
         const feeMetrics = computeProjectFeeMetrics(
           obra,
           eff.effectiveCostBudget,
           spent,
-          eff.effectiveContractValue
+          eff.effectiveContractValue,
+          obraFeeWithdrawals
         );
         return {
           obra,
           companyName,
           count: obraExpenses.length,
           spent,
+          obraFeeWithdrawals,
           effectiveCostBudget: eff.effectiveCostBudget,
           feeMetrics,
         };
@@ -214,18 +222,34 @@ export const CODResumenView: React.FC = () => {
       );
   }, [activeCostCenters, companies, authorizedExpenses, projectAdjustments, selectedCompanyFilter]);
 
-  // Indirect / Office expenses (no project assigned) - Montos Reales
+  // Indirect / Office expenses (no project assigned) - separated from Retiros de Honorarios/Utilidad
   const indirectExpensesSummary = useMemo(() => {
-    const rows = authorizedExpenses.filter(
-      (e) =>
-        !e.projectId &&
-        (selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter)
+    const companyScoped = authorizedExpenses.filter(
+      (e) => selectedCompanyFilter === 'ALL' || e.companyId === selectedCompanyFilter
     );
-    const spent = rows.reduce((s, e) => s + e.total, 0);
-    return { count: rows.length, spent };
+    const realOfficeRows = companyScoped.filter(
+      (e) => !e.projectId && e.expenseKind !== 'retiro_honorarios'
+    );
+    const feeWithdrawalRows = companyScoped.filter((e) => e.expenseKind === 'retiro_honorarios');
+    const officeOnlyFeeWithdrawals = feeWithdrawalRows.filter((e) => !e.projectId);
+
+    const realOfficeSpent = realOfficeRows.reduce((s, e) => s + e.total, 0);
+    const feeWithdrawalsSpent = feeWithdrawalRows.reduce((s, e) => s + e.total, 0);
+    const officeFeeWithdrawalsSpent = officeOnlyFeeWithdrawals.reduce((s, e) => s + e.total, 0);
+    const totalIndirectsWithFees =
+      Math.round((realOfficeSpent + feeWithdrawalsSpent) * 100) / 100;
+
+    return {
+      count: realOfficeRows.length,
+      spent: realOfficeSpent,
+      feeWithdrawalsCount: feeWithdrawalRows.length,
+      feeWithdrawalsSpent,
+      officeFeeWithdrawalsSpent,
+      totalIndirectsWithFees,
+    };
   }, [authorizedExpenses, selectedCompanyFilter]);
 
-  // Consolidated Honorarios Reconocibles vs. Gastos de Oficina (Proporcional a lo Erogado)
+  // Consolidated Honorarios Reconocibles vs. Indirectos Reales de Oficina (Fuera de Honorarios)
   const honorariosSummary = useMemo(() => {
     const totalForecast = costCenterSummary.reduce(
       (s, r) => s + r.feeMetrics.forecastFeeAmount,
@@ -244,6 +268,8 @@ export const CODResumenView: React.FC = () => {
       0
     );
     const officeExpenses = indirectExpensesSummary.spent;
+    const feeWithdrawalsSpent = indirectExpensesSummary.feeWithdrawalsSpent;
+    const totalIndirectsWithFees = indirectExpensesSummary.totalIndirectsWithFees;
     const netCoverage = Math.round((totalRecognized - officeExpenses) * 100) / 100;
     const configuredProjectsCount = costCenterSummary.filter(
       (r) => r.feeMetrics.forecastFeeAmount > 0
@@ -255,10 +281,12 @@ export const CODResumenView: React.FC = () => {
       totalWithdrawn,
       totalAvailable,
       officeExpenses,
+      feeWithdrawalsSpent,
+      totalIndirectsWithFees,
       netCoverage,
       configuredProjectsCount,
     };
-  }, [costCenterSummary, indirectExpensesSummary.spent]);
+  }, [costCenterSummary, indirectExpensesSummary]);
 
   const buildResumenExportConfig = () => {
     const columns = [
@@ -754,7 +782,7 @@ export const CODResumenView: React.FC = () => {
         </div>
 
         <div className="p-4 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Honorarios Pronosticados
@@ -780,14 +808,26 @@ export const CODResumenView: React.FC = () => {
             </div>
 
             <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                Gastos de Oficina (Sin Obra)
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                Indirectos Reales de Oficina (Sin Honorarios)
               </div>
               <div className="text-lg font-black font-mono text-amber-900 mt-1">
                 ${fmt(honorariosSummary.officeExpenses)}
               </div>
-              <div className="text-[10px] text-amber-700 mt-0.5">
-                {indirectExpensesSummary.count} gasto(s) generales de operación
+              <div className="text-[10px] text-amber-800 mt-0.5">
+                {indirectExpensesSummary.count} gasto(s) fijos de oficina · excluye retiros
+              </div>
+            </div>
+
+            <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-900">
+                Retiros de Honorarios / Utilidades
+              </div>
+              <div className="text-lg font-black font-mono text-sky-900 mt-1">
+                ${fmt(honorariosSummary.feeWithdrawalsSpent)}
+              </div>
+              <div className="text-[10px] text-sky-800 mt-0.5">
+                {indirectExpensesSummary.feeWithdrawalsCount} retiro(s) en bancos · Total con oficina: ${fmt(honorariosSummary.totalIndirectsWithFees)}
               </div>
             </div>
 
@@ -800,10 +840,10 @@ export const CODResumenView: React.FC = () => {
             >
               <div
                 className={`text-[10px] font-bold uppercase tracking-wider ${
-                  honorariosSummary.netCoverage >= 0 ? 'text-amber-300' : 'text-rose-700'
+                  honorariosSummary.netCoverage >= 0 ? 'text-[#00ABD0]' : 'text-rose-700'
                 }`}
               >
-                Cobertura Neta (Reconocible − Oficina)
+                Utilidad Neta Real (Reconocible − Oficina Real)
               </div>
               <div
                 className={`text-lg font-black font-mono mt-1 ${
@@ -819,8 +859,8 @@ export const CODResumenView: React.FC = () => {
                 }`}
               >
                 {honorariosSummary.netCoverage >= 0
-                  ? 'Los honorarios de obra cubren tu oficina'
-                  : 'Gastos de oficina exceden honorario reconocible'}
+                  ? 'Utilidad real tras cubrir indirectos fijos de oficina'
+                  : 'Indirectos reales de oficina exceden honorario reconocible'}
               </div>
             </div>
           </div>
@@ -1128,11 +1168,11 @@ export const CODResumenView: React.FC = () => {
                   className="min-w-0 text-left cursor-pointer group"
                 >
                   <div className="text-xs font-bold text-slate-900 group-hover:text-amber-800 truncate">
-                    Operación General / Oficina (Sin obra)
+                    Indirectos Reales de Oficina (Fuera de Honorarios)
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Sin proyecto asignado · {indirectExpensesSummary.count}{' '}
-                    {indirectExpensesSummary.count === 1 ? 'egreso' : 'egresos'}
+                    Sin obra asignada · {indirectExpensesSummary.count}{' '}
+                    {indirectExpensesSummary.count === 1 ? 'egreso fijo' : 'egresos fijos'}
                   </div>
                 </button>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1140,7 +1180,7 @@ export const CODResumenView: React.FC = () => {
                     <div className="text-sm font-black text-amber-800">
                       ${fmt(indirectExpensesSummary.spent)}
                     </div>
-                    <div className="text-[10px] text-slate-500">Monto real</div>
+                    <div className="text-[10px] text-slate-500">Sin honorarios</div>
                   </div>
                   <button
                     type="button"
@@ -1155,11 +1195,31 @@ export const CODResumenView: React.FC = () => {
                 </div>
               </div>
             )}
-            {costCenterSummary.length === 0 && indirectExpensesSummary.count === 0 && (
-              <div className="px-4 py-6 text-center text-xs text-slate-400">
-                No hay obras o proyectos activos registrados.
+            {indirectExpensesSummary.feeWithdrawalsCount > 0 && (
+              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-sky-50/40 hover:bg-sky-50/70">
+                <div className="min-w-0 text-left">
+                  <div className="text-xs font-bold text-sky-950 truncate">
+                    Retiros de Honorarios / Utilidades (Separados de Oficina)
+                  </div>
+                  <div className="text-[11px] text-sky-700 mt-0.5">
+                    {indirectExpensesSummary.feeWithdrawalsCount} retiro(s) bancarios · No inflan costo de obra ni gastos de oficina
+                  </div>
+                </div>
+                <div className="text-right font-mono tabular-nums shrink-0">
+                  <div className="text-sm font-black text-sky-800">
+                    ${fmt(indirectExpensesSummary.feeWithdrawalsSpent)}
+                  </div>
+                  <div className="text-[10px] text-sky-600">Honorarios / Utilidad</div>
+                </div>
               </div>
             )}
+            {costCenterSummary.length === 0 &&
+              indirectExpensesSummary.count === 0 &&
+              indirectExpensesSummary.feeWithdrawalsCount === 0 && (
+                <div className="px-4 py-6 text-center text-xs text-slate-400">
+                  No hay obras o proyectos activos registrados.
+                </div>
+              )}
           </div>
         </div>
       </div>

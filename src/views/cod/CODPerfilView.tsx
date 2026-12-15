@@ -76,6 +76,7 @@ export const CODPerfilView: React.FC = () => {
   const [teamProfileLabel, setTeamProfileLabel] = useState('');
   const [teamAccessLevel, setTeamAccessLevel] = useState<'captura' | 'consulta'>('captura');
   const [teamOnlyExpensesView, setTeamOnlyExpensesView] = useState(false);
+  const [teamAutoApproveExpenses, setTeamAutoApproveExpenses] = useState(false);
   const [teamAllowedModules, setTeamAllowedModules] = useState<string[]>([]);
   const [teamAllowedCompanyIds, setTeamAllowedCompanyIds] = useState<string[]>([]);
   const [teamAllowedProjectIds, setTeamAllowedProjectIds] = useState<string[]>([]);
@@ -188,6 +189,7 @@ export const CODPerfilView: React.FC = () => {
       profileLabel: teamProfileLabel.trim() || undefined,
       accessLevel: isAdminTarget ? 'captura' : teamAccessLevel,
       onlyExpensesView: isAdminTarget ? false : teamOnlyExpensesView,
+      autoApproveExpenses: isAdminTarget ? true : teamAutoApproveExpenses,
       allowedModules:
         isAdminTarget || teamAllowedModules.length === 0 ? undefined : teamAllowedModules,
       allowedCompanyIds:
@@ -212,9 +214,40 @@ export const CODPerfilView: React.FC = () => {
       setTeamProfileLabel('');
       setTeamAccessLevel('captura');
       setTeamOnlyExpensesView(false);
+      setTeamAutoApproveExpenses(false);
       setTeamAllowedModules([]);
       setTeamAllowedCompanyIds([]);
       setTeamAllowedProjectIds([]);
+    } else {
+      setTeamFeedback({ type: 'error', text: res.error });
+    }
+  };
+
+  const handleQuickToggleAutoApprove = async (u: CDOUser) => {
+    if (u.role === 'admin') return;
+    setTeamFeedback(null);
+    const nextVal = !Boolean(u.autoApproveExpenses);
+    const res = await upsertTeamUser({
+      id: u.id,
+      fullName: u.fullName,
+      username: u.username,
+      role: u.role,
+      position: u.position,
+      profileLabel: u.profileLabel,
+      accessLevel: u.accessLevel,
+      onlyExpensesView: u.onlyExpensesView,
+      autoApproveExpenses: nextVal,
+      allowedModules: u.allowedModules,
+      allowedCompanyIds: u.allowedCompanyIds,
+      allowedProjectIds: u.allowedProjectIds,
+    });
+    if (res.ok) {
+      setTeamFeedback({
+        type: 'ok',
+        text: nextVal
+          ? `@${u.username} ahora opera en Modo Solo Notificar (sus movimientos se aplican directo y solo te avisan).`
+          : `@${u.username} ahora requiere tu Autorización previa antes de aplicar egresos o préstamos.`,
+      });
     } else {
       setTeamFeedback({ type: 'error', text: res.error });
     }
@@ -258,6 +291,7 @@ export const CODPerfilView: React.FC = () => {
     setTeamProfileLabel(u.profileLabel || '');
     setTeamAccessLevel(u.accessLevel === 'consulta' ? 'consulta' : 'captura');
     setTeamOnlyExpensesView(Boolean(u.onlyExpensesView));
+    setTeamAutoApproveExpenses(Boolean(u.autoApproveExpenses));
     setTeamAllowedModules(Array.isArray(u.allowedModules) ? [...u.allowedModules] : []);
     setTeamAllowedCompanyIds(Array.isArray(u.allowedCompanyIds) ? [...u.allowedCompanyIds] : []);
     setTeamAllowedProjectIds(Array.isArray(u.allowedProjectIds) ? [...u.allowedProjectIds] : []);
@@ -274,6 +308,7 @@ export const CODPerfilView: React.FC = () => {
     setTeamProfileLabel('');
     setTeamAccessLevel('captura');
     setTeamOnlyExpensesView(false);
+    setTeamAutoApproveExpenses(false);
     setTeamAllowedModules([]);
     setTeamAllowedCompanyIds([]);
     setTeamAllowedProjectIds([]);
@@ -301,7 +336,13 @@ export const CODPerfilView: React.FC = () => {
     if (u.role === 'admin') return 'Acceso total (Admin)';
     const parts: string[] = [];
     if (u.onlyExpensesView) parts.push('Solo Egresos de Obra');
-    parts.push(u.accessLevel === 'consulta' ? 'Solo Consulta' : 'Captura y Solicitudes');
+    parts.push(
+      u.accessLevel === 'consulta'
+        ? 'Solo Consulta'
+        : u.autoApproveExpenses
+        ? 'Auto-aplica (Solo notifica)'
+        : 'Requiere autorización'
+    );
     if (u.allowedModules && u.allowedModules.length > 0) {
       parts.push(`${u.allowedModules.length} módulo(s)`);
     } else {
@@ -852,32 +893,52 @@ export const CODPerfilView: React.FC = () => {
                   </div>
 
                   {/* Highlighted Supervisor Mode toggle */}
-                  <label className="flex items-start gap-2.5 bg-amber-50 border border-amber-300 rounded-xl p-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={teamOnlyExpensesView}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setTeamOnlyExpensesView(checked);
-                        if (checked) {
-                          setTeamAllowedModules((prev) =>
-                            prev.length === 0
-                              ? ['cdo_proyectos', 'cdo_egresos']
-                              : prev.filter((m) => m !== 'cdo_ingresos' && m !== 'cdo_resumen')
-                          );
-                        }
-                      }}
-                      className="mt-0.5 rounded border-amber-500 text-slate-900 focus:ring-amber-500"
-                    />
-                    <div className="text-xs text-amber-950 leading-snug">
-                      <span className="font-black">
-                        Modo Solo Egresos de Obra (Ideal para Supervisor / Residente)
-                      </span>
-                      <div className="text-[11px] text-amber-900/90 mt-0.5">
-                        Oculta automáticamente Ingresos, Cobros del Cliente, Presupuesto de Cobro, Utilidad/Flujo y Honorarios dentro de Proyectos y bloquea el módulo de Ingresos. El usuario solo verá Presupuesto de Costo, Egresos y Contratistas de sus proyectos permitidos.
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <label className="flex items-start gap-2.5 bg-amber-50 border border-amber-300 rounded-xl p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={teamOnlyExpensesView}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setTeamOnlyExpensesView(checked);
+                          if (checked) {
+                            setTeamAllowedModules((prev) =>
+                              prev.length === 0
+                                ? ['cdo_proyectos', 'cdo_egresos']
+                                : prev.filter((m) => m !== 'cdo_ingresos' && m !== 'cdo_resumen')
+                            );
+                          }
+                        }}
+                        className="mt-0.5 rounded border-amber-500 text-slate-900 focus:ring-amber-500"
+                      />
+                      <div className="text-xs text-amber-950 leading-snug">
+                        <span className="font-black">
+                          Modo Solo Egresos de Obra (Ideal para Supervisor / Residente)
+                        </span>
+                        <div className="text-[11px] text-amber-900/90 mt-0.5">
+                          Oculta Ingresos, Cobros del Cliente, Utilidad, Honorarios y saldos bancarios. El usuario solo captura y consulta egresos en formato simplificado de sus proyectos asignados.
+                        </div>
                       </div>
-                    </div>
-                  </label>
+                    </label>
+
+                    {/* Point 13: Notify-Only / Auto-Approve toggle */}
+                    <label className="flex items-start gap-2.5 bg-sky-50 border border-sky-300 rounded-xl p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={teamAutoApproveExpenses}
+                        onChange={(e) => setTeamAutoApproveExpenses(e.target.checked)}
+                        className="mt-0.5 rounded border-sky-500 text-[#0166FE] focus:ring-[#0166FE]"
+                      />
+                      <div className="text-xs text-[#08264A] leading-snug">
+                        <span className="font-black">
+                          Solo Notificar al Admin (Auto-aplicar sin exigir autorización)
+                        </span>
+                        <div className="text-[11px] text-slate-700 mt-0.5">
+                          Desactívalo para exigir tu autorización previa en cada egreso/préstamo. Actívalo si en el futuro deseas que los movimientos de este usuario se apliquen al instante y solo te llegue un aviso informativo.
+                        </div>
+                      </div>
+                    </label>
+                  </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-3">
                     {/* Nivel de Acceso */}
@@ -1085,6 +1146,20 @@ export const CODPerfilView: React.FC = () => {
                               <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
                                 {u.allowedProjectIds.length} Obra(s)
                               </span>
+                            )}
+                            {u.role !== 'admin' && u.accessLevel !== 'consulta' && (
+                              <button
+                                type="button"
+                                onClick={() => void handleQuickToggleAutoApprove(u)}
+                                title="Haz clic para alternar entre exigir autorización previa o solo notificar"
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition-colors ${
+                                  u.autoApproveExpenses
+                                    ? 'bg-sky-50 hover:bg-sky-100 text-[#08264A] border-sky-300'
+                                    : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                                }`}
+                              >
+                                {u.autoApproveExpenses ? 'Solo Notificar (Auto)' : 'Exige Autorización'}
+                              </button>
                             )}
                           </div>
                           {u.role !== 'admin' && (

@@ -181,8 +181,13 @@ export const CODCatalogosView: React.FC = () => {
     [visibleCompanies]
   );
   const activeClients = useMemo(
-    () => clients.filter((c) => c.isActive !== false),
-    [clients]
+    () =>
+      clients.filter(
+        (c) =>
+          c.isActive !== false &&
+          (selectedCompanyFilter === 'ALL' || !c.companyId || c.companyId === selectedCompanyFilter)
+      ),
+    [clients, selectedCompanyFilter]
   );
 
   const [activeTab, setActiveTabState] = useState<CatalogTab>(() => {
@@ -239,8 +244,16 @@ export const CODCatalogosView: React.FC = () => {
   const [clientName, setClientName] = useState('');
   const [clientRfc, setClientRfc] = useState('');
   const [clientContact, setClientContact] = useState('');
+  const [clientCompanyId, setClientCompanyId] = useState(
+    selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : ''
+  );
   const [editingClientId, setEditingClientId] = useState<string | null>(null);
-  const [editClientData, setEditClientData] = useState({ name: '', rfc: '', contact: '' });
+  const [editClientData, setEditClientData] = useState({
+    name: '',
+    rfc: '',
+    contact: '',
+    companyId: '',
+  });
 
   // Contractor / Supplier form state
   const [contractorName, setContractorName] = useState('');
@@ -313,6 +326,7 @@ export const CODCatalogosView: React.FC = () => {
   // Sync defaults and lock active Empresa when selectedCompanyFilter is active
   useEffect(() => {
     if (selectedCompanyFilter !== 'ALL') {
+      setClientCompanyId(selectedCompanyFilter);
       setProjCompanyId(selectedCompanyFilter);
       setAccCompanyId(selectedCompanyFilter);
       setConceptCompanyId(selectedCompanyFilter);
@@ -345,8 +359,15 @@ export const CODCatalogosView: React.FC = () => {
   );
 
   const filteredClients = useMemo(
-    () => clients.filter((c) => matchesStatus(c.isActive)),
-    [clients, activeFilter]
+    () =>
+      clients.filter((c) => {
+        if (!matchesStatus(c.isActive)) return false;
+        if (selectedCompanyFilter !== 'ALL' && c.companyId && c.companyId !== selectedCompanyFilter) {
+          return false;
+        }
+        return true;
+      }),
+    [clients, activeFilter, selectedCompanyFilter]
   );
   const filteredContractors = useMemo(
     () =>
@@ -402,7 +423,7 @@ export const CODCatalogosView: React.FC = () => {
     [concepts, activeFilter, selectedCompanyFilter, conceptScopeFilter]
   );
 
-  // Global Multi-Obra summary per contractor (Feature C + Real vs Theoretical Retentions v3.2)
+  // Global Multi-Obra summary per contractor (respects active Empresa filter vs Consolidado - Point 2)
   const contractorGlobalStats = useMemo(() => {
     const map = new Map<
       string,
@@ -421,6 +442,7 @@ export const CODCatalogosView: React.FC = () => {
         byProject: {
           projectId: string;
           projectName: string;
+          companyName?: string;
           contractsCount: number;
           contracted: number;
           retained: number; // Held real
@@ -440,11 +462,24 @@ export const CODCatalogosView: React.FC = () => {
     >();
 
     contractors.forEach((ctr) => {
-      const ctrContracts = projectContracts.filter(
-        (pc) => pc.contractorId === ctr.id && pc.isActive !== false
-      );
+      const ctrContracts = projectContracts.filter((pc) => {
+        if (pc.contractorId !== ctr.id || pc.isActive === false) return false;
+        if (selectedCompanyFilter !== 'ALL') {
+          const p = costCenters.find((cc) => cc.id === pc.projectId);
+          if (p?.companyId && p.companyId !== selectedCompanyFilter) return false;
+        }
+        return true;
+      });
       const ctrExpenses = expenses
-        .filter((e) => e.contractorId === ctr.id && e.isActive !== false)
+        .filter((e) => {
+          if (e.contractorId !== ctr.id || e.isActive === false) return false;
+          if (selectedCompanyFilter !== 'ALL') {
+            const p = e.projectId ? costCenters.find((cc) => cc.id === e.projectId) : undefined;
+            const expCoId = e.companyId || p?.companyId;
+            if (expCoId && expCoId !== selectedCompanyFilter) return false;
+          }
+          return true;
+        })
         .sort((a, b) => (a.date < b.date ? 1 : -1));
 
       const projectIds = new Set<string>();
@@ -454,6 +489,7 @@ export const CODCatalogosView: React.FC = () => {
       const byProject: {
         projectId: string;
         projectName: string;
+        companyName?: string;
         contractsCount: number;
         contracted: number;
         retained: number;
@@ -496,12 +532,17 @@ export const CODCatalogosView: React.FC = () => {
         totalPaid += ledger.totalPaidNet;
         totalPendingExigible += ledger.pendingBalance;
 
+        const projCompanyName = proj?.companyId
+          ? companies.find((co) => co.id === proj.companyId)?.name
+          : pExps[0]?.companyName;
+
         byProject.push({
           projectId: pid,
           projectName:
             pid === 'NONE'
               ? 'Gastos Generales / Oficina (Sin Proyecto)'
               : proj?.name || pExps[0]?.projectName || 'Proyecto',
+          companyName: projCompanyName,
           contractsCount: pContracts.length,
           contracted: ledger.totalContracted,
           retained: ledger.actualRetainedHeld,
@@ -542,7 +583,7 @@ export const CODCatalogosView: React.FC = () => {
     });
 
     return map;
-  }, [contractors, projectContracts, contractAdjustments, expenses, costCenters]);
+  }, [contractors, projectContracts, contractAdjustments, expenses, costCenters, companies, selectedCompanyFilter]);
 
   const statementContractor = useMemo(
     () => (statementContractorId ? contractors.find((c) => c.id === statementContractorId) || null : null),
@@ -556,15 +597,19 @@ export const CODCatalogosView: React.FC = () => {
   const handleExportContractorStatement = (format: 'excel' | 'pdf') => {
     if (!statementContractor || !statementStats) return;
     const fn = format === 'excel' ? exportTableToExcel : exportTableToPDF;
+    const scopeLabel = activeCompanyObj
+      ? `Empresa: ${activeCompanyObj.name}`
+      : 'Consolidado (Todas las Empresas)';
     fn({
       ...getCompanyReportBranding(activeCompanyObj),
       filename: `CDO_EstadoCuenta_Contratista_${statementContractor.name.replace(/\s+/g, '_')}`,
       sheetName: 'Estado Contratista',
-      title: `Estado de Cuenta Global · ${statementContractor.name}`,
+      title: `Estado de Cuenta · ${statementContractor.name} (${scopeLabel})`,
       subtitle: `${statementStats.projectsCount} obra(s) · Contratado $${fmt(statementStats.totalContracted)} · Retenido Real $${fmt(statementStats.totalRetainedReal)} (Teórica $${fmt(statementStats.totalRetainedTheoretical)}) · Pagado $${fmt(statementStats.totalPaid)} · Por Pagar $${fmt(statementStats.totalPendingExigible)}`,
       orientation: 'landscape',
       columns: [
         { header: 'Proyecto / Obra', key: 'projectName', width: 28 },
+        { header: 'Empresa', key: 'companyName', width: 18 },
         { header: 'Contratos', key: 'contractsCount', width: 10 },
         { header: 'Contratado', key: 'contracted', format: 'currency', width: 15 },
         { header: 'Retenido Real', key: 'retainedReal', format: 'currency', width: 15 },
@@ -575,6 +620,7 @@ export const CODCatalogosView: React.FC = () => {
       ],
       rows: statementStats.byProject.map((row) => ({
         projectName: row.projectName,
+        companyName: row.companyName || activeCompanyObj?.name || 'General',
         contractsCount: row.contractsCount,
         contracted: row.contracted,
         retainedReal: row.retainedReal,
@@ -584,7 +630,7 @@ export const CODCatalogosView: React.FC = () => {
         pendingExigible: row.pendingExigible,
       })),
       summaryRow: {
-        projectName: 'TOTAL GLOBAL CONTRATISTA',
+        projectName: activeCompanyObj ? `TOTAL (${activeCompanyObj.name})` : 'TOTAL CONSOLIDADO',
         contractsCount: statementStats.byProject.reduce((s, r) => s + r.contractsCount, 0),
         contracted: statementStats.totalContracted,
         retainedReal: statementStats.totalRetainedReal,
@@ -623,7 +669,9 @@ export const CODCatalogosView: React.FC = () => {
   const handleAddClient = (e: React.FormEvent) => {
     e.preventDefault();
     if (isReadOnlyUser || !clientName.trim()) return;
-    addClient(clientName, clientRfc, clientContact);
+    const targetCompanyId =
+      selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : clientCompanyId || undefined;
+    addClient(clientName, clientRfc, clientContact, targetCompanyId);
     setClientName('');
     setClientRfc('');
     setClientContact('');
@@ -901,6 +949,9 @@ export const CODCatalogosView: React.FC = () => {
 
   // Detail modal helpers
   const openClientDetail = (cli: CODClient) => {
+    const cliCompanyName = cli.companyId
+      ? companies.find((co) => co.id === cli.companyId)?.name || 'Empresa asignada'
+      : 'Sin empresa fija (Compartido)';
     setDetailModal({
       title: 'Ficha de Cliente',
       subtitle: cli.name,
@@ -908,6 +959,7 @@ export const CODCatalogosView: React.FC = () => {
       isActive: cli.isActive !== false,
       fields: [
         { label: 'Nombre / Razón Social', value: cli.name, highlight: true },
+        { label: 'Empresa', value: cliCompanyName },
         { label: 'RFC', value: cli.rfc || '—' },
         { label: 'Contacto', value: cli.contact || '—' },
         { label: 'Estado', value: cli.isActive !== false ? 'Activo' : 'Inactivo' },
@@ -919,6 +971,7 @@ export const CODCatalogosView: React.FC = () => {
           name: cli.name,
           rfc: cli.rfc || '',
           contact: cli.contact || '',
+          companyId: cli.companyId || '',
         });
       },
       onToggleActive: () => {
@@ -1119,16 +1172,20 @@ export const CODCatalogosView: React.FC = () => {
         ...brand,
         filename: 'CDO_Catalogo_Clientes',
         sheetName: 'Clientes',
-        title: 'Catálogo de Clientes',
+        title: activeCompanyObj ? `Catálogo de Clientes · ${activeCompanyObj.name}` : 'Catálogo de Clientes',
         subtitle: `${filteredClients.length} registro(s)`,
         columns: [
-          { header: 'Cliente', key: 'name', width: 32 },
+          { header: 'Cliente', key: 'name', width: 30 },
+          { header: 'Empresa', key: 'company', width: 22 },
           { header: 'RFC', key: 'rfc', width: 18 },
-          { header: 'Contacto', key: 'contact', width: 26 },
+          { header: 'Contacto', key: 'contact', width: 24 },
           { header: 'Estado', key: 'status', width: 12 },
         ],
         rows: filteredClients.map((c) => ({
           name: c.name,
+          company: c.companyId
+            ? companies.find((co) => co.id === c.companyId)?.name || 'Empresa asignada'
+            : 'Sin empresa fija',
           rfc: c.rfc || '—',
           contact: c.contact || '—',
           status: c.isActive !== false ? 'Activo' : 'Inactivo',
@@ -1268,7 +1325,7 @@ export const CODCatalogosView: React.FC = () => {
     count: number;
     icon: React.FC<{ className?: string }>;
   }[] = [
-    { id: 'clientes', label: 'Clientes', count: clients.length, icon: Users },
+    { id: 'clientes', label: 'Clientes', count: filteredClients.length, icon: Users },
     {
       id: 'contratistas',
       label: 'Contratistas y Proveedores',
@@ -1278,7 +1335,7 @@ export const CODCatalogosView: React.FC = () => {
     { id: 'proyectos', label: 'Proyectos / Obras', count: filteredProjects.length, icon: FolderKanban },
     { id: 'bancos', label: 'Cuentas (Bancos y Efectivo)', count: visibleAccounts.length, icon: Landmark },
     { id: 'empresas', label: 'Empresas', count: visibleCompanies.length, icon: Building2 },
-    { id: 'conceptos', label: 'Conceptos', count: concepts.length, icon: Tags },
+    { id: 'conceptos', label: 'Conceptos', count: filteredConcepts.length, icon: Tags },
   ];
 
   return (
@@ -1403,15 +1460,15 @@ export const CODCatalogosView: React.FC = () => {
         </div>
       </div>
 
-      {/* TAB 1: CLIENTES */}
+      {/* TAB 1: CLIENTES (Independiente por Empresa - Point 2) */}
       {activeTab === 'clientes' && (
         <div className="space-y-4">
           {!isReadOnlyUser && (
           <form
             onSubmit={handleAddClient}
-            className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+            className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
           >
-            <div className="sm:col-span-2">
+            <div className="lg:col-span-2">
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Nombre o Razón Social del Cliente *
               </label>
@@ -1425,6 +1482,28 @@ export const CODCatalogosView: React.FC = () => {
               />
             </div>
             <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Empresa *</label>
+              {selectedCompanyFilter !== 'ALL' && activeCompanyObj ? (
+                <div className="w-full px-3 py-2 text-xs font-bold bg-slate-100 border border-slate-300 text-slate-800 rounded-xl flex items-center justify-between gap-1.5">
+                  <span className="truncate">{activeCompanyObj.name}</span>
+                  <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                </div>
+              ) : (
+                <select
+                  value={clientCompanyId}
+                  onChange={(e) => setClientCompanyId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] cursor-pointer"
+                >
+                  <option value="">-- Sin empresa fija (Compartido) --</option>
+                  {activeCompanies.map((co) => (
+                    <option key={co.id} value={co.id}>
+                      {co.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">RFC (Opcional)</label>
               <input
                 type="text"
@@ -1435,7 +1514,7 @@ export const CODCatalogosView: React.FC = () => {
               />
             </div>
             <div className="flex gap-2">
-              <div className="flex-1">
+              <div className="flex-1 min-w-0">
                 <label className="block text-xs font-bold text-slate-700 mb-1">Contacto</label>
                 <input
                   type="text"
@@ -1462,6 +1541,7 @@ export const CODCatalogosView: React.FC = () => {
                 <thead>
                   <tr className="bg-[#08264A] text-white">
                     <th className="py-3 px-4 text-left font-bold">Cliente</th>
+                    <th className="py-3 px-4 text-left font-bold">Empresa</th>
                     <th className="py-3 px-4 text-left font-bold">RFC</th>
                     <th className="py-3 px-4 text-left font-bold">Contacto</th>
                     <th className="py-3 px-4 text-center font-bold">Estado</th>
@@ -1472,6 +1552,9 @@ export const CODCatalogosView: React.FC = () => {
                   {filteredClients.map((cli) => {
                     const isEditing = editingClientId === cli.id;
                     const isAct = cli.isActive !== false;
+                    const cliCoName = cli.companyId
+                      ? companies.find((co) => co.id === cli.companyId)?.name || 'Empresa asignada'
+                      : 'Sin empresa fija';
                     return (
                       <tr
                         key={cli.id}
@@ -1489,6 +1572,34 @@ export const CODCatalogosView: React.FC = () => {
                             />
                           ) : (
                             <span className={!isAct ? 'line-through' : ''}>{cli.name}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">
+                          {isEditing ? (
+                            <select
+                              value={editClientData.companyId}
+                              onChange={(e) =>
+                                setEditClientData({ ...editClientData, companyId: e.target.value })
+                              }
+                              className="w-full px-2 py-1 border border-amber-400 rounded-lg text-xs bg-white cursor-pointer"
+                            >
+                              <option value="">-- Sin empresa fija --</option>
+                              {companies.map((co) => (
+                                <option key={co.id} value={co.id}>
+                                  {co.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                                cli.companyId
+                                  ? 'bg-sky-50 text-[#08264A] border border-sky-200'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {cliCoName}
+                            </span>
                           )}
                         </td>
                         <td className="py-3 px-4 font-mono text-slate-600">
@@ -1538,7 +1649,12 @@ export const CODCatalogosView: React.FC = () => {
                                   type="button"
                                   onClick={() => {
                                     if (editClientData.name.trim()) {
-                                      updateClient(cli.id, editClientData);
+                                      updateClient(cli.id, {
+                                        name: editClientData.name,
+                                        rfc: editClientData.rfc,
+                                        contact: editClientData.contact,
+                                        companyId: editClientData.companyId || undefined,
+                                      });
                                     }
                                     setEditingClientId(null);
                                   }}
@@ -1576,6 +1692,7 @@ export const CODCatalogosView: React.FC = () => {
                                           name: cli.name,
                                           rfc: cli.rfc || '',
                                           contact: cli.contact || '',
+                                          companyId: cli.companyId || '',
                                         });
                                       }}
                                       title="Editar"
@@ -1614,8 +1731,8 @@ export const CODCatalogosView: React.FC = () => {
                   })}
                   {filteredClients.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
-                        No hay clientes registrados con este filtro. Agrega el primero arriba.
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        No hay clientes registrados para {activeCompanyObj ? activeCompanyObj.name : 'este filtro'}. Agrega el primero arriba.
                       </td>
                     </tr>
                   )}
@@ -3292,11 +3409,13 @@ export const CODCatalogosView: React.FC = () => {
             <div className="bg-[#08264A] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  Estado de Cuenta Global Multi-Obra
+                  {activeCompanyObj
+                    ? `Estado de Cuenta · Solo Empresa: ${activeCompanyObj.name}`
+                    : 'Estado de Cuenta Consolidado (Todas las Empresas)'}
                 </div>
                 <h2 className="text-base md:text-lg font-black">{statementContractor.name}</h2>
                 <p className="text-[11px] text-slate-300">
-                  {statementContractor.specialty || 'Contratista / Beneficiario'}
+                  {statementContractor.specialty || 'Contratista / Proveedor'}
                   {statementContractor.rfc ? ` · RFC: ${statementContractor.rfc}` : ''}
                   {statementContractor.contact ? ` · ${statementContractor.contact}` : ''}
                 </p>
@@ -3429,7 +3548,14 @@ export const CODCatalogosView: React.FC = () => {
                     <tbody className="divide-y divide-slate-200">
                       {statementStats.byProject.map((row) => (
                         <tr key={row.projectId} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-3 font-bold text-slate-900">{row.projectName}</td>
+                          <td className="py-2.5 px-3 font-bold text-slate-900">
+                            <div>{row.projectName}</div>
+                            {selectedCompanyFilter === 'ALL' && row.companyName && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-sky-50 border border-sky-200 text-[9px] font-bold text-[#08264A]">
+                                {row.companyName}
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2.5 px-3 text-center font-mono text-slate-600">
                             {row.contractsCount}
                           </td>

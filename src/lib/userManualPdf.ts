@@ -188,7 +188,17 @@ export function buildUserManualPDFDocument(): jsPDF {
   };
 
   const drawSectionTitle = (num: string, title: string, subtitle: string, sectionLabel: string) => {
-    ensureSpace(56, sectionLabel);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13.5);
+    const titleLines = doc.splitTextToSize(title, contentWidth - 44);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.4);
+    const subLines = doc.splitTextToSize(subtitle, contentWidth - 44);
+    const titleH = titleLines.length * 15.5;
+    const subH = subLines.length * 11;
+    const headerH = Math.max(33, titleH + subH + 6);
+
+    ensureSpace(headerH + 22, sectionLabel);
 
     doc.setFillColor(...COLORS.navy);
     doc.roundedRect(marginX, y, 30, 26, 5, 5, 'F');
@@ -200,21 +210,21 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13.5);
     doc.setTextColor(...COLORS.navy);
-    doc.text(title, marginX + 40, y + 12.5);
+    doc.text(titleLines, marginX + 40, y + 12.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.4);
     doc.setTextColor(...COLORS.slate600);
-    doc.text(subtitle, marginX + 40, y + 24.5);
+    doc.text(subLines, marginX + 40, y + 12.5 + titleH - 3.5);
 
     doc.setDrawColor(...COLORS.amberBright);
     doc.setLineWidth(1.6);
-    doc.line(marginX, y + 33, marginX + 90, y + 33);
+    doc.line(marginX, y + headerH, marginX + 90, y + headerH);
     doc.setDrawColor(...COLORS.border);
     doc.setLineWidth(0.7);
-    doc.line(marginX + 90, y + 33, pageWidth - marginX, y + 33);
+    doc.line(marginX + 90, y + headerH, pageWidth - marginX, y + headerH);
 
-    y += 45;
+    y += headerH + 12;
   };
 
   const drawParagraph = (text: string, sectionLabel: string, spaceAfter = 10) => {
@@ -233,10 +243,16 @@ export function buildUserManualPDFDocument(): jsPDF {
     sectionLabel: string,
     tone: 'navy' | 'warning' | 'emerald' = 'navy'
   ) => {
+    const innerW = contentWidth - 28;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.1);
+    const titleLines = doc.splitTextToSize(title, innerW);
+    const titleH = titleLines.length * 12.2;
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    const lines = doc.splitTextToSize(body, contentWidth - 28);
-    const boxH = 26 + lines.length * 12.2 + 10;
+    const lines = doc.splitTextToSize(body, innerW);
+    const boxH = 14 + titleH + 4 + lines.length * 12.2 + 10;
     ensureSpace(boxH + 10, sectionLabel);
 
     const palette = {
@@ -256,12 +272,12 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.1);
     doc.setTextColor(...palette.title);
-    doc.text(title, marginX + 14, y + 16);
+    doc.text(titleLines, marginX + 14, y + 16);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(...COLORS.slate700);
-    doc.text(lines, marginX + 14, y + 30);
+    doc.text(lines, marginX + 14, y + 16 + titleH + 2);
 
     y += boxH + 12;
   };
@@ -275,16 +291,20 @@ export function buildUserManualPDFDocument(): jsPDF {
 
     for (let i = 0; i < cards.length; i += 2) {
       const pair = cards.slice(i, i + 2);
-      const heights = pair.map((c) => {
+      const measured = pair.map((c) => {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        const titleLines = doc.splitTextToSize(c.title, cardW - 22);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.2);
-        const lines = doc.splitTextToSize(c.body, cardW - 22);
-        return 36 + lines.length * 11.6 + 10;
+        const bodyLines = doc.splitTextToSize(c.body, cardW - 22);
+        const h = 24 + titleLines.length * 12 + 4 + bodyLines.length * 11.6 + 10;
+        return { card: c, titleLines, bodyLines, h };
       });
-      const rowH = Math.max(...heights, 68);
+      const rowH = Math.max(...measured.map((m) => m.h), 68);
       ensureSpace(rowH + 10, sectionLabel);
 
-      pair.forEach((card, idx) => {
+      measured.forEach(({ card, titleLines, bodyLines }, idx) => {
         const cx = marginX + idx * (cardW + gap);
         doc.setFillColor(...COLORS.white);
         doc.setDrawColor(...COLORS.border);
@@ -302,13 +322,12 @@ export function buildUserManualPDFDocument(): jsPDF {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9.5);
         doc.setTextColor(...COLORS.navy);
-        doc.text(card.title, cx + 11, y + 29);
+        doc.text(titleLines, cx + 11, y + 29);
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.2);
         doc.setTextColor(...COLORS.slate600);
-        const lines = doc.splitTextToSize(card.body, cardW - 22);
-        doc.text(lines, cx + 11, y + 42);
+        doc.text(bodyLines, cx + 11, y + 29 + titleLines.length * 12 + 2);
       });
 
       y += rowH + 10;
@@ -323,13 +342,18 @@ export function buildUserManualPDFDocument(): jsPDF {
     accent: RGB,
     sectionLabel: string
   ) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    const titleLines = doc.splitTextToSize(title, contentWidth - 56);
+    const titleH = Math.max(15, titleLines.length * 13);
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.4);
     const sumLines = doc.splitTextToSize(summary, contentWidth - 26);
     doc.setFontSize(8.2);
     const bulletLinesArr = bullets.map((b) => doc.splitTextToSize(b, contentWidth - 40));
     const bulletsH = bulletLinesArr.reduce((acc, ls) => acc + ls.length * 11.5 + 4, 0);
-    const boxH = 32 + sumLines.length * 11.8 + 7 + bulletsH + 8;
+    const boxH = 18 + titleH + 4 + sumLines.length * 11.8 + 7 + bulletsH + 8;
 
     ensureSpace(boxH + 10, sectionLabel);
 
@@ -351,9 +375,9 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(...COLORS.navy);
-    doc.text(title, marginX + 43, y + 19.5);
+    doc.text(titleLines, marginX + 43, y + 19.5);
 
-    let cy = y + 34;
+    let cy = y + 20 + titleH + 2;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.4);
     doc.setTextColor(...COLORS.slate600);
@@ -445,7 +469,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   const metaCols = [
     { label: 'SISTEMA', value: 'CDO LT - Control de proyectos' },
     { label: 'PLATAFORMA', value: 'Web & PWA Multidispositivo' },
-    { label: 'VERSIÓN VIGENTE', value: 'v3.6 · Producción Cloud' },
+    { label: 'VERSIÓN VIGENTE', value: 'v3.7 · Producción Cloud' },
     { label: 'FECHA DE EMISIÓN', value: today },
   ];
   const metaW = contentWidth / 4;
@@ -703,7 +727,7 @@ export function buildUserManualPDFDocument(): jsPDF {
       ['Campana de Notificaciones', 'Indica con un contador rojo cuántas solicitudes pendientes o respuestas nuevas tienes por revisar.'],
       ['Perfil y Etiqueta de Rol', 'Muestra tu nombre y perfil personalizado (ej. Director / Admin, Contabilidad o Supervisor de Obra); al hacer clic abre directamente "Mi Perfil".'],
       ['Botón "Sincronizar"', 'Consulta de inmediato los registros más recientes en la nube sin necesidad de recargar la página.'],
-      ['Menú "Manuales / PDF"', 'Menú desplegable compacto con Manual PDF, Reporte de Actualización v3.6 PDF, Ficha Ejecutiva e Instalación opcional de la App.'],
+      ['Menú "Manuales / PDF"', 'Menú desplegable compacto con Manual PDF, Reporte de Actualización v3.7 PDF, Ficha Ejecutiva e Instalación opcional de la App.'],
       ['Botón "Cerrar sesión"', 'Cierra tu sesión de manera segura al terminar de trabajar en una computadora o dispositivo compartido.'],
     ],
     margin: { top: 68, left: marginX, right: marginX, bottom: 52 },
@@ -881,10 +905,15 @@ export function buildUserManualPDFDocument(): jsPDF {
   ];
 
   setupSteps.forEach((st) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.6);
+    const titleLines = doc.splitTextToSize(st.title, contentWidth - 84);
+    const titleH = titleLines.length * 12.5;
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.3);
     const lines = doc.splitTextToSize(st.body, contentWidth - 84);
-    const h = Math.max(48, 22 + lines.length * 12 + 10);
+    const h = Math.max(48, 12 + titleH + 4 + lines.length * 12 + 10);
     ensureSpace(h + 10, sec4);
 
     doc.setFillColor(...COLORS.white);
@@ -902,12 +931,12 @@ export function buildUserManualPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.6);
     doc.setTextColor(...COLORS.navy);
-    doc.text(st.title, marginX + 74, y + 19);
+    doc.text(titleLines, marginX + 74, y + 19);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.3);
     doc.setTextColor(...COLORS.slate600);
-    doc.text(lines, marginX + 74, y + 32);
+    doc.text(lines, marginX + 74, y + 19 + titleH + 1);
 
     y += h + 10;
   });
@@ -966,7 +995,7 @@ export function buildUserManualPDFDocument(): jsPDF {
     'Captura anticipos, estimaciones, finiquitos o ingresos generales sin obra, con la Empresa activa fija y campos amplios de Monto e IVA.',
     [
       'Proyecto opcional ("-- Sin obra / Operación General --"): Registra tanto cobros ligados a una obra como ingresos generales de la Empresa (devoluciones, ventas generales, servicios).',
-      '3 modos fiscales exactos y fila amplia Monto + IVA: Captura en "s/IVA" (+16%), "c/IVA" o "0% Efec." viendo cifras completas sin recorte.',
+      '3 modos fiscales exactos y fila amplia Monto + IVA: Captura en "s/IVA" (+16%), "c/IVA" o "0%" viendo cifras completas sin recorte.',
       'Folio de Seguimiento Mensual (I{AA}{MM}-001) y Comprobantes: Se genera automáticamente cada mes con copiado en 1 clic para el banco, más Folio de Factura y archivo/foto adjunta.',
     ],
     COLORS.emerald,
@@ -1100,7 +1129,7 @@ export function buildUserManualPDFDocument(): jsPDF {
 
   drawCallout(
     '¿Cómo cargar una compra enviada por WhatsApp? (Extractor WhatsApp OCR)',
-    'Esta herramienta funciona dentro del módulo de Egresos copiando y pegando el texto del mensaje de WhatsApp que envían desde obra (no requiere conectar un número telefónico ni bots externos). Sigue estos 5 pasos:\n1) Entra a Egresos y pulsa el botón verde "Pegar Texto WhatsApp" (arriba a la derecha del formulario).\n2) Pega el mensaje recibido (Ej.: "Factura A-1042 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00").\n3) Haz clic en "Extraer Datos del Mensaje" para que el sistema llene automáticamente los campos reconocidos.\n4) Verifica el monto (cambia a "0% Efec." si fue pago en efectivo sin IVA), elige la Cuenta Bancaria/Caja y adjunta la foto del ticket con "Subir Foto / PDF".\n5) Guarda el egreso: quedará marcado con la etiqueta "WhatsApp OCR" y su Folio Mensual listo para copiar al banco.',
+    'Esta herramienta funciona dentro del módulo de Egresos copiando y pegando el texto del mensaje de WhatsApp que envían desde obra (no requiere conectar un número telefónico ni bots externos). Sigue estos 5 pasos:\n1) Entra a Egresos y pulsa el botón verde "Pegar Texto WhatsApp" (arriba a la derecha del formulario).\n2) Pega el mensaje recibido (Ej.: "Factura A-1042 40 bultos cemento Obra Norte Eléctrica del Norte total $18,560.00").\n3) Haz clic en "Extraer Datos del Mensaje" para que el sistema llene automáticamente los campos reconocidos.\n4) Verifica el monto (cambia a "0%" si fue pago sin IVA), elige la Cuenta Bancaria/Caja y adjunta la foto del ticket con "Subir Foto / PDF".\n5) Guarda el egreso: quedará marcado con la etiqueta "WhatsApp OCR" y su Folio Mensual listo para copiar al banco.',
     sec6,
     'emerald'
   );
@@ -1273,7 +1302,7 @@ export function buildUserManualPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(226, 232, 240);
-  doc.text(`CDO LT - Control de proyectos · Versión 3.6 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
+  doc.text(`CDO LT - Control de proyectos · Versión 3.7 · Emitido el ${today}`, pageWidth - marginX - 16, y + 37, {
     align: 'right',
   });
 

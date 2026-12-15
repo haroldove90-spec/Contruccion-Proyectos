@@ -43,6 +43,10 @@ export const CODNotificacionesView: React.FC = () => {
     currentUser,
     notifications,
     expenses,
+    loansCredits,
+    visibleCostCenters,
+    hasRestrictedProjects,
+    canAccessProject,
     unreadNotificationsCount,
     approveExpense,
     rejectExpense,
@@ -104,23 +108,101 @@ export const CODNotificacionesView: React.FC = () => {
 
   const isAdmin = currentUser?.role === 'admin';
 
+  const allowedProjectNames = useMemo(
+    () => new Set(visibleCostCenters.map((p) => p.name.trim().toLowerCase())),
+    [visibleCostCenters]
+  );
+
   const visibleNotifications = useMemo(() => {
     if (!currentUser) return [];
-    return notifications
-      .filter((n) => {
-        const isForMyRole = n.targetRole === currentUser.role;
-        const isSentByMe = n.createdByUserId === currentUser.id;
-        if (tab === 'sent') return isSentByMe;
-        if (tab === 'unread') {
-          return isForMyRole && !n.readByUserIds.includes(currentUser.id);
+
+    // 1) Filter by role & assigned projects (Point 14: s01 only sees their assigned project(s))
+    const scoped = notifications.filter((n) => {
+      const isForMyRole = n.targetRole === currentUser.role;
+      const isSentByMe = n.createdByUserId === currentUser.id;
+
+      if (hasRestrictedProjects && !isAdmin) {
+        let matchesProject = false;
+        if (n.expenseId) {
+          const exp = expenses.find((e) => e.id === n.expenseId);
+          if (exp) {
+            matchesProject = Boolean(exp.projectId && canAccessProject(exp.projectId));
+          }
+        } else if (n.loanId) {
+          const loan = loansCredits.find((l) => l.id === n.loanId);
+          if (loan) {
+            matchesProject = Boolean(loan.projectId && canAccessProject(loan.projectId));
+          }
         }
-        if (tab === 'pending') {
-          return (isForMyRole || isSentByMe) && n.actionStatus === 'pendiente';
+        if (!matchesProject && n.projectName) {
+          matchesProject = allowedProjectNames.has(n.projectName.trim().toLowerCase());
         }
-        return isForMyRole || isSentByMe;
-      })
-      .sort((a, b) => b.timestamp - a.timestamp);
-  }, [notifications, currentUser, tab]);
+        if (!matchesProject && !isSentByMe) {
+          return false;
+        }
+      }
+
+      if (tab === 'sent') return isSentByMe;
+      if (tab === 'unread') {
+        return isForMyRole && !n.readByUserIds.includes(currentUser.id);
+      }
+      if (tab === 'pending') {
+        return (isForMyRole || isSentByMe) && n.actionStatus === 'pendiente';
+      }
+      return isForMyRole || isSentByMe;
+    });
+
+    // 2) Point 12: Deduplicate paired request/response notifications sharing the same expenseId or loanId
+    // so authorization reports NEVER look duplicated (even for legacy historical pairs).
+    const sortedDesc = [...scoped].sort((a, b) => b.timestamp - a.timestamp);
+    const dedupMap = new Map<string, CDONotification>();
+    sortedDesc.forEach((n) => {
+      const key = n.expenseId
+        ? `exp::${n.expenseId}`
+        : n.loanId
+        ? `loan::${n.loanId}`
+        : `id::${n.id}`;
+      const existing = dedupMap.get(key);
+      if (!existing) {
+        dedupMap.set(key, n);
+      } else {
+        // Prefer resolved status over pending, or keep the most recent one
+        const existingScore =
+          existing.actionStatus === 'autorizado' || existing.actionStatus === 'rechazado' ? 2 : 1;
+        const candidateScore =
+          n.actionStatus === 'autorizado' || n.actionStatus === 'rechazado' ? 2 : 1;
+        if (candidateScore > existingScore) {
+          dedupMap.set(key, {
+            ...n,
+            trackingFolio: n.trackingFolio || existing.trackingFolio,
+            accountName: n.accountName || existing.accountName,
+            companyName: n.companyName || existing.companyName,
+            projectName: n.projectName || existing.projectName,
+          });
+        } else {
+          dedupMap.set(key, {
+            ...existing,
+            trackingFolio: existing.trackingFolio || n.trackingFolio,
+            accountName: existing.accountName || n.accountName,
+            companyName: existing.companyName || n.companyName,
+            projectName: existing.projectName || n.projectName,
+          });
+        }
+      }
+    });
+
+    return Array.from(dedupMap.values()).sort((a, b) => b.timestamp - a.timestamp);
+  }, [
+    notifications,
+    currentUser,
+    tab,
+    hasRestrictedProjects,
+    isAdmin,
+    expenses,
+    loansCredits,
+    canAccessProject,
+    allowedProjectNames,
+  ]);
 
   if (!currentUser) return null;
 

@@ -77,8 +77,10 @@ const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
     'allowed_project_ids',
     'only_expenses_view',
     'access_level',
+    'auto_approve_expenses',
   ],
   cdo_companies: ['logo_url'],
+  cdo_clients: ['company_id'],
   cdo_projects: [
     'contract_value',
     'estimated_cost_budget',
@@ -107,7 +109,7 @@ const OPTIONAL_NEW_COLUMNS: Record<string, string[]> = {
   ],
   cdo_project_contracts: ['includes_iva', 'retention_released', 'retention_released_at_ms'],
   cdo_bank_transfers: ['transfer_kind', 'linked_transfer_id'],
-  cdo_loans_credits: ['deposit_to_account'],
+  cdo_loans_credits: ['deposit_to_account', 'is_universal'],
   cdo_notifications: ['tracking_folio'],
 };
 
@@ -237,6 +239,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               allowedCompanyIds: Array.isArray(r.allowed_company_ids) ? r.allowed_company_ids : undefined,
               allowedProjectIds: Array.isArray(r.allowed_project_ids) ? r.allowed_project_ids : undefined,
               onlyExpensesView: Boolean(r.only_expenses_view),
+              autoApproveExpenses: Boolean(r.auto_approve_expenses),
               accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
               isActive: r.is_active !== false,
             })),
@@ -260,6 +263,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       clients: (cliRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
+        companyId: r.company_id || undefined,
         rfc: r.rfc || undefined,
         contact: r.contact || undefined,
         isActive: r.is_active !== false,
@@ -481,6 +485,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               accountId: r.account_id || undefined,
               accountName: r.account_name || undefined,
               depositToAccount: Boolean(r.deposit_to_account),
+              isUniversal: Boolean(r.is_universal),
               originalAmount: Number(r.original_amount) || 0,
               paidAmount: Number(r.paid_amount) || 0,
               remainingAmount: Number(r.remaining_amount) || 0,
@@ -552,6 +557,7 @@ export async function dbUpsertClient(c: CODClient) {
     {
       id: c.id,
       name: c.name,
+      company_id: c.companyId || null,
       rfc: c.rfc || null,
       contact: c.contact || null,
       is_active: c.isActive !== false,
@@ -874,6 +880,7 @@ export async function dbUpsertLoanCredit(l: CDOLoanCredit) {
       account_id: l.accountId || null,
       account_name: l.accountName || null,
       deposit_to_account: Boolean(l.depositToAccount),
+      is_universal: Boolean(l.isUniversal),
       original_amount: l.originalAmount,
       paid_amount: l.paidAmount,
       remaining_amount: l.remainingAmount,
@@ -945,6 +952,7 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
     allowed_project_ids:
       u.allowedProjectIds && u.allowedProjectIds.length > 0 ? u.allowedProjectIds : null,
     only_expenses_view: Boolean(u.onlyExpensesView),
+    auto_approve_expenses: Boolean(u.autoApproveExpenses),
     access_level: u.accessLevel || 'captura',
     is_active: u.isActive !== false,
   };
@@ -1005,6 +1013,10 @@ export async function dbUpsertUser(u: CDOUser): Promise<CDOUser> {
       : u.allowedProjectIds,
     onlyExpensesView:
       row.only_expenses_view !== undefined ? Boolean(row.only_expenses_view) : Boolean(u.onlyExpensesView),
+    autoApproveExpenses:
+      row.auto_approve_expenses !== undefined
+        ? Boolean(row.auto_approve_expenses)
+        : Boolean(u.autoApproveExpenses),
     accessLevel: row.access_level === 'consulta' ? 'consulta' : u.accessLevel || 'captura',
     isActive: row.is_active !== false,
   };
@@ -1087,6 +1099,7 @@ export async function fetchCDOUsersFromSupabase(): Promise<CDOUser[] | null> {
       allowedCompanyIds: Array.isArray(r.allowed_company_ids) ? r.allowed_company_ids : undefined,
       allowedProjectIds: Array.isArray(r.allowed_project_ids) ? r.allowed_project_ids : undefined,
       onlyExpensesView: Boolean(r.only_expenses_view),
+      autoApproveExpenses: Boolean(r.auto_approve_expenses),
       accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
       isActive: r.is_active !== false,
     }));

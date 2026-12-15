@@ -33,8 +33,13 @@ export function matchesAdvancedFilter(
   },
   filter: AdvancedFilterState
 ): boolean {
-  const q = filter.search.trim().toLowerCase();
-  if (q && !item.searchableText.toLowerCase().includes(q)) {
+  const normalizeSearch = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  const q = normalizeSearch(filter.search.trim());
+  if (q && !normalizeSearch(item.searchableText).includes(q)) {
     return false;
   }
 
