@@ -20,6 +20,7 @@ import { CODPrestamosView } from './views/cod/CODPrestamosView';
 import { CODNotificacionesView } from './views/cod/CODNotificacionesView';
 import { CODCatalogosView } from './views/cod/CODCatalogosView';
 import { CODPerfilView } from './views/cod/CODPerfilView';
+import { CODSupabaseView } from './views/cod/CODSupabaseView';
 
 const CDO_TABS = [
   { id: 'cdo_resumen', label: 'RESUMEN' },
@@ -31,6 +32,7 @@ const CDO_TABS = [
   { id: 'cdo_notificaciones', label: 'NOTIFICACIONES' },
   { id: 'cdo_catalogos', label: 'CATÁLOGOS Y CLIENTES' },
   { id: 'cdo_perfil', label: 'MI PERFIL' },
+  { id: 'cdo_supabase', label: 'SUPABASE' },
 ];
 
 const DashboardContent: React.FC = () => {
@@ -102,6 +104,8 @@ const DashboardContent: React.FC = () => {
         return <CODCatalogosView />;
       case 'cdo_perfil':
         return <CODPerfilView />;
+      case 'cdo_supabase':
+        return currentUser.role === 'admin' ? <CODSupabaseView /> : <CODProyectosView />;
       case 'cdo_resumen':
       default:
         return currentUser.role === 'admin' ? <CODResumenView /> : <CODProyectosView />;

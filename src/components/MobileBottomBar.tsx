@@ -10,6 +10,7 @@ import {
   Bell,
   FolderCog,
   UserCircle2,
+  Database,
 } from 'lucide-react';
 
 const CDO_MOBILE_TABS = [
@@ -22,6 +23,7 @@ const CDO_MOBILE_TABS = [
   { id: 'cdo_notificaciones', label: 'Alertas', icon: Bell },
   { id: 'cdo_catalogos', label: 'Catálogos', icon: FolderCog },
   { id: 'cdo_perfil', label: 'Perfil', icon: UserCircle2 },
+  { id: 'cdo_supabase', label: 'Supabase', icon: Database },
 ];
 
 export const MobileBottomBar: React.FC = () => {

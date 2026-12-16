@@ -10,6 +10,7 @@ import {
   Bell,
   FolderCog,
   UserCircle2,
+  Database,
   ChevronLeft,
   ChevronRight,
   Zap,
@@ -86,6 +87,13 @@ const CDO_MODULES: CDOModuleItem[] = [
     sublabel: 'Datos personales y contraseña',
     icon: UserCircle2,
     badge: 'Cuenta',
+  },
+  {
+    id: 'cdo_supabase',
+    label: 'Supabase',
+    sublabel: 'Nube, credenciales y plan Pro',
+    icon: Database,
+    badge: 'Admin',
   },
 ];
 

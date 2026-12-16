@@ -1028,6 +1028,7 @@ const VALID_CDO_MODULES = new Set([
   'cdo_notificaciones',
   'cdo_catalogos',
   'cdo_perfil',
+  'cdo_supabase',
 ]);
 
 function readInitialCdoModule(): string {
@@ -1857,8 +1858,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const canAccessModule = useCallback(
     (moduleId: string): boolean => {
       if (moduleId === 'cdo_perfil') return true;
-      // Resumen Financiero Consolidado es exclusivo del rol Admin
-      if (moduleId === 'cdo_resumen') return currentUser?.role === 'admin';
+      // Resumen Financiero Consolidado y Supabase son exclusivos del rol Admin
+      if (moduleId === 'cdo_resumen' || moduleId === 'cdo_supabase') {
+        return currentUser?.role === 'admin';
+      }
       if (!currentUser || currentUser.role === 'admin') return true;
       if (currentUser.onlyExpensesView && moduleId === 'cdo_ingresos') return false;
       if (!currentUser.allowedModules || currentUser.allowedModules.length === 0) return true;
@@ -2068,7 +2071,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (matched.role !== 'admin') {
       const firstAllowed =
         matched.allowedModules?.find(
-          (m) => m !== 'cdo_resumen' && VALID_CDO_MODULES.has(m)
+          (m) => m !== 'cdo_resumen' && m !== 'cdo_supabase' && VALID_CDO_MODULES.has(m)
         ) || 'cdo_proyectos';
       setActiveModule(firstAllowed);
     }
