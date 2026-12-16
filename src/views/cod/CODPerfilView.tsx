@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useCOD, CDOUser } from '../../context/CODContext';
+import { useCOD, CDOUser, CDOProfilePreset } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
@@ -22,6 +22,9 @@ import {
   Power,
   FileSpreadsheet,
   FileText,
+  SlidersHorizontal,
+  Plus,
+  RotateCcw,
 } from 'lucide-react';
 
 const PERMISSION_MODULES = [
@@ -40,11 +43,15 @@ export const CODPerfilView: React.FC = () => {
     users,
     companies,
     costCenters,
+    profilePresets,
     updateCurrentUserProfile,
     changeCurrentUserPassword,
     upsertTeamUser,
     toggleTeamUserActive,
     deleteTeamUser,
+    upsertProfilePreset,
+    deleteProfilePreset,
+    resetProfilePresetsToDefault,
   } = useCOD();
 
   const [fullName, setFullName] = useState(currentUser?.fullName || '');
@@ -98,9 +105,110 @@ export const CODPerfilView: React.FC = () => {
   const [viewingUser, setViewingUser] = useState<CDOUser | null>(null);
   const [deletingUser, setDeletingUser] = useState<CDOUser | null>(null);
 
+  // Quick Profile Presets editor state (Admin-only)
+  const [showPresetManager, setShowPresetManager] = useState(false);
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [isCreatingPreset, setIsCreatingPreset] = useState(false);
+  const [presetName, setPresetName] = useState('');
+  const [presetLabel, setPresetLabel] = useState('');
+  const [presetDefaultPosition, setPresetDefaultPosition] = useState('');
+  const [presetRole, setPresetRole] = useState<'admin' | 'administracion'>('administracion');
+  const [presetAccessLevel, setPresetAccessLevel] = useState<'captura' | 'consulta'>('captura');
+  const [presetOnlyExpenses, setPresetOnlyExpenses] = useState(false);
+  const [presetAutoApprove, setPresetAutoApprove] = useState(false);
+  const [presetAllowedModules, setPresetAllowedModules] = useState<string[]>([]);
+  const [presetFeedback, setPresetFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(
+    null
+  );
+
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [savingTeam, setSavingTeam] = useState(false);
+
+  const applyQuickPreset = (preset: CDOProfilePreset) => {
+    setTeamRole(preset.role);
+    setTeamProfileLabel(preset.profileLabel || preset.name);
+    if (preset.defaultPosition) {
+      setTeamPosition((prev) => prev || preset.defaultPosition || '');
+    }
+    setTeamAccessLevel(preset.role === 'admin' ? 'captura' : preset.accessLevel);
+    setTeamOnlyExpensesView(preset.role === 'admin' ? false : preset.onlyExpensesView);
+    setTeamAutoApproveExpenses(preset.role === 'admin' ? true : preset.autoApproveExpenses);
+    setTeamAllowedModules(
+      preset.role === 'admin'
+        ? []
+        : preset.allowedModules.filter((m) => m !== 'cdo_resumen')
+    );
+    if (preset.role === 'admin') {
+      setTeamAllowedProjectIds([]);
+    }
+  };
+
+  const openEditPreset = (preset: CDOProfilePreset) => {
+    setIsCreatingPreset(false);
+    setEditingPresetId(preset.id);
+    setPresetName(preset.name);
+    setPresetLabel(preset.profileLabel);
+    setPresetDefaultPosition(preset.defaultPosition || '');
+    setPresetRole(preset.role);
+    setPresetAccessLevel(preset.accessLevel);
+    setPresetOnlyExpenses(preset.onlyExpensesView);
+    setPresetAutoApprove(preset.autoApproveExpenses);
+    setPresetAllowedModules(preset.allowedModules || []);
+    setPresetFeedback(null);
+  };
+
+  const openNewPreset = () => {
+    setIsCreatingPreset(true);
+    setEditingPresetId(null);
+    setPresetName('');
+    setPresetLabel('');
+    setPresetDefaultPosition('');
+    setPresetRole('administracion');
+    setPresetAccessLevel('captura');
+    setPresetOnlyExpenses(false);
+    setPresetAutoApprove(false);
+    setPresetAllowedModules([]);
+    setPresetFeedback(null);
+  };
+
+  const cancelPresetEdit = () => {
+    setIsCreatingPreset(false);
+    setEditingPresetId(null);
+    setPresetFeedback(null);
+  };
+
+  const handleSavePreset = () => {
+    if (!presetName.trim()) {
+      setPresetFeedback({ type: 'error', text: 'Escribe un nombre para el perfil rápido.' });
+      return;
+    }
+    const saved = upsertProfilePreset({
+      id: editingPresetId || undefined,
+      name: presetName.trim(),
+      profileLabel: (presetLabel.trim() || presetName.trim()),
+      defaultPosition: presetDefaultPosition.trim() || undefined,
+      role: presetRole,
+      accessLevel: presetRole === 'admin' ? 'captura' : presetAccessLevel,
+      onlyExpensesView: presetRole === 'admin' ? false : presetOnlyExpenses,
+      autoApproveExpenses: presetRole === 'admin' ? true : presetAutoApprove,
+      allowedModules: presetRole === 'admin' ? [] : presetAllowedModules,
+    });
+    if (saved) {
+      setPresetFeedback({
+        type: 'ok',
+        text: `Perfil rápido "${saved.name}" guardado correctamente.`,
+      });
+      setIsCreatingPreset(false);
+      setEditingPresetId(null);
+    }
+  };
+
+  const togglePresetModule = (modId: string) => {
+    setPresetAllowedModules((prev) =>
+      prev.includes(modId) ? prev.filter((id) => id !== modId) : [...prev, modId]
+    );
+  };
 
   useEffect(() => {
     if (currentUser) {
@@ -717,72 +825,351 @@ export const CODPerfilView: React.FC = () => {
             {/* Helper note for Contadora / password resets */}
             <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-3.5 py-2.5 text-[11px] text-blue-950 flex flex-wrap items-center justify-between gap-2">
               <span>
-                <strong>Tip de Accesos y Contraseñas:</strong> Puedes crear cualquier perfil personalizado (<strong>Supervisor de Obra</strong>, Residente, Contadora, Socio). Si un usuario olvida su contraseña o no puede entrar (ej. cuenta inicial <span className="font-mono font-bold">@contadora</span> / clave inicial <span className="font-mono font-bold">Contadora_123</span>), haz clic en el ícono de lápiz <strong>Editar</strong> en la tabla de abajo y escribe una <em>Nueva Clave</em> para restablecerla al instante.
+                <strong>Tip de Accesos y Contraseñas:</strong> Puedes crear cualquier perfil personalizado (<strong>Supervisor de Obra</strong>, Residente, Contadora, Socio) y también renombrar o crear tus propios botones en <strong>Editar perfiles rápidos</strong>. Si un usuario olvida su contraseña o no puede entrar (ej. cuenta inicial <span className="font-mono font-bold">@contadora</span> / clave inicial <span className="font-mono font-bold">Contadora_123</span>), haz clic en el ícono de lápiz <strong>Editar</strong> en la tabla de abajo y escribe una <em>Nueva Clave</em> para restablecerla al instante.
               </span>
             </div>
+
+            {/* Admin-only Quick Profile Presets Manager Panel */}
+            {showPresetManager && (
+              <div className="bg-white border-2 border-[#0166FE]/40 rounded-xl p-4 space-y-3 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-[#0166FE]" />
+                    <div>
+                      <h4 className="text-xs font-black text-[#08264A] uppercase tracking-wide">
+                        Personalizar Perfiles Rápidos ({profilePresets.length})
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Cambia el nombre, la etiqueta o los permisos predeterminados de cualquier botón rápido, o agrega nuevos perfiles para tu equipo.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={openNewPreset}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0166FE] hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Nuevo Perfil</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetProfilePresetsToDefault();
+                        cancelPresetEdit();
+                        setPresetFeedback({
+                          type: 'ok',
+                          text: 'Se restauraron los 4 perfiles rápidos predeterminados.',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[11px] font-bold rounded-lg cursor-pointer"
+                      title="Restaurar los 4 perfiles rápidos originales"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Restaurar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPresetManager(false);
+                        cancelPresetEdit();
+                      }}
+                      className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer"
+                      title="Cerrar editor de perfiles rápidos"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {presetFeedback && (
+                  <div
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold ${
+                      presetFeedback.type === 'ok'
+                        ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    {presetFeedback.type === 'ok' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{presetFeedback.text}</span>
+                  </div>
+                )}
+
+                {/* Existing presets list */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {profilePresets.map((preset) => {
+                    const isBeingEdited = editingPresetId === preset.id;
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
+                          isBeingEdited
+                            ? 'bg-blue-50 border-[#0166FE]'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#08264A] truncate">{preset.name}</p>
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] text-slate-500">
+                            <span className="font-semibold text-slate-700">
+                              Etiqueta: {preset.profileLabel}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {preset.role === 'admin'
+                                ? 'Admin Total'
+                                : preset.accessLevel === 'consulta'
+                                  ? 'Solo Consulta'
+                                  : preset.onlyExpensesView
+                                    ? 'Solo Egresos'
+                                    : 'Captura'}
+                            </span>
+                            {preset.role !== 'admin' && preset.autoApproveExpenses && (
+                              <>
+                                <span>·</span>
+                                <span className="text-emerald-700 font-bold">Solo Notificar</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditPreset(preset)}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-[#0166FE] bg-white hover:bg-blue-50 border border-blue-200 rounded-lg cursor-pointer"
+                            title="Cambiar nombre o permisos de este perfil rápido"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={profilePresets.length <= 1}
+                            onClick={() => {
+                              const ok = deleteProfilePreset(preset.id);
+                              if (ok) {
+                                if (editingPresetId === preset.id) cancelPresetEdit();
+                                setPresetFeedback({
+                                  type: 'ok',
+                                  text: `Perfil rápido "${preset.name}" eliminado.`,
+                                });
+                              }
+                            }}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-30 rounded-lg cursor-pointer"
+                            title="Eliminar este perfil rápido"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Inline form to edit or create a preset */}
+                {(isCreatingPreset || editingPresetId) && (
+                  <div className="bg-sky-50/60 border border-[#00ABD0]/40 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-[#08264A] uppercase tracking-wide">
+                        {editingPresetId
+                          ? 'Editando Perfil Rápido'
+                          : 'Nuevo Perfil Rápido Personalizado'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={cancelPresetEdit}
+                        className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Nombre del Botón (Perfil rápido) *
+                        </label>
+                        <input
+                          type="text"
+                          value={presetName}
+                          onChange={(e) => setPresetName(e.target.value)}
+                          placeholder="Ej. Residente de Obra"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Etiqueta / Puesto que asigna
+                        </label>
+                        <input
+                          type="text"
+                          value={presetLabel}
+                          onChange={(e) => setPresetLabel(e.target.value)}
+                          placeholder="Ej. Residente de Obra"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:border-[#0166FE]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Rol Base
+                        </label>
+                        <select
+                          value={presetRole}
+                          onChange={(e) =>
+                            setPresetRole(e.target.value as 'admin' | 'administracion')
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+                        >
+                          <option value="administracion">Perfil con Permisos</option>
+                          <option value="admin">Admin (Control Total)</option>
+                        </select>
+                      </div>
+
+                      {presetRole !== 'admin' && (
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Nivel de Acceso
+                          </label>
+                          <select
+                            value={presetAccessLevel}
+                            onChange={(e) =>
+                              setPresetAccessLevel(e.target.value as 'captura' | 'consulta')
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg cursor-pointer"
+                          >
+                            <option value="captura">Captura y Edición</option>
+                            <option value="consulta">Solo Consulta (Lectura)</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    {presetRole !== 'admin' && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-4 text-xs">
+                          <label className="inline-flex items-center gap-1.5 font-bold text-amber-950 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={presetOnlyExpenses}
+                              onChange={(e) => setPresetOnlyExpenses(e.target.checked)}
+                              className="rounded border-amber-400 text-amber-600"
+                            />
+                            <span>Solo Egresos en Obras (Modo Supervisor)</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 font-bold text-emerald-900 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={presetAutoApprove}
+                              onChange={(e) => setPresetAutoApprove(e.target.checked)}
+                              className="rounded border-emerald-400 text-emerald-600"
+                            />
+                            <span>Solo Notificar (Autorización automática de gastos)</span>
+                          </label>
+                        </div>
+
+                        <div>
+                          <span className="block text-[10px] font-black text-slate-600 uppercase tracking-wide mb-1">
+                            Módulos incluidos (sin marcar ninguno = todos excepto Resumen):
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {PERMISSION_MODULES.map((m) => {
+                              const checked = presetAllowedModules.includes(m.id);
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => togglePresetModule(m.id)}
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'bg-[#08264A] text-white border-[#08264A]'
+                                      : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {checked ? '✓ ' : ''}
+                                  {m.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={cancelPresetEdit}
+                        className="px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSavePreset}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#08264A] hover:bg-black rounded-lg cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5 text-[#00ABD0]" />
+                        <span>Guardar Perfil Rápido</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <form
               onSubmit={handleSaveTeamUser}
               className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4"
             >
-              {/* Quick Profile Presets */}
-              <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200 text-[11px]">
-                <span className="font-black text-slate-600 uppercase tracking-wide text-[10px] mr-1">
-                  Perfiles rápidos:
-                </span>
+              {/* Dynamic Quick Profile Presets */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-black text-slate-600 uppercase tracking-wide text-[10px] mr-1">
+                    Perfiles rápidos:
+                  </span>
+                  {profilePresets.map((preset) => {
+                    const btnStyle =
+                      preset.role === 'admin'
+                        ? 'bg-[#08264A] text-amber-300 font-bold hover:bg-black'
+                        : preset.onlyExpensesView
+                          ? 'bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black'
+                          : preset.accessLevel === 'consulta'
+                            ? 'bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-800 font-bold'
+                            : 'bg-white hover:bg-blue-50 border border-blue-300 text-[#08264A] font-bold';
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyQuickPreset(preset)}
+                        className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${btnStyle}`}
+                        title={`Aplicar plantilla "${preset.name}"`}
+                      >
+                        {preset.name}
+                      </button>
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
-                    setTeamRole('admin');
-                    setTeamProfileLabel('Director / Admin');
-                    setTeamAccessLevel('captura');
-                    setTeamOnlyExpensesView(false);
-                    setTeamAllowedModules([]);
-                    setTeamAllowedProjectIds([]);
+                    setShowPresetManager((prev) => !prev);
+                    setPresetFeedback(null);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 font-bold cursor-pointer hover:bg-black"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                    showPresetManager
+                      ? 'bg-[#0166FE] text-white border-[#0166FE]'
+                      : 'bg-white hover:bg-sky-50 text-[#0166FE] border-[#0166FE]/40'
+                  }`}
                 >
-                  Admin (Dirección)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTeamRole('administracion');
-                    setTeamProfileLabel('Administración / Contabilidad');
-                    setTeamAccessLevel('captura');
-                    setTeamOnlyExpensesView(false);
-                    setTeamAllowedModules([]);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-blue-300 text-blue-900 font-bold cursor-pointer"
-                >
-                  Administración / Contabilidad
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTeamRole('administracion');
-                    setTeamProfileLabel('Supervisor de Obra');
-                    setTeamPosition((prev) => prev || 'Supervisor de Obra');
-                    setTeamAccessLevel('captura');
-                    setTeamOnlyExpensesView(true);
-                    setTeamAllowedModules(['cdo_proyectos', 'cdo_egresos']);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 font-black cursor-pointer"
-                >
-                  Supervisor de Obra (Solo Egresos)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTeamRole('administracion');
-                    setTeamProfileLabel('Socio / Consulta');
-                    setTeamAccessLevel('consulta');
-                    setTeamOnlyExpensesView(false);
-                    setTeamAllowedModules(['cdo_proyectos', 'cdo_bancos']);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-800 font-bold cursor-pointer"
-                >
-                  Solo Consulta (Socio / Auditor)
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>{showPresetManager ? 'Ocultar editor' : 'Editar perfiles rápidos'}</span>
                 </button>
               </div>
 

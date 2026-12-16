@@ -34,6 +34,8 @@ import {
   dbDeleteNotification,
   dbUpsertFeeCutoff,
   dbDeleteFeeCutoff,
+  dbUpsertProfilePreset,
+  dbDeleteProfilePreset,
   dbUpsertUser,
   dbDeleteUser,
   dbClearMovementsToZero,
@@ -64,6 +66,67 @@ export interface CDOUser {
   accessLevel?: 'captura' | 'consulta';
   isActive?: boolean;
 }
+
+export interface CDOProfilePreset {
+  id: string;
+  name: string;
+  profileLabel: string;
+  defaultPosition?: string;
+  role: 'admin' | 'administracion';
+  accessLevel: 'captura' | 'consulta';
+  onlyExpensesView: boolean;
+  autoApproveExpenses: boolean;
+  allowedModules: string[];
+  sortOrder: number;
+}
+
+export const DEFAULT_PROFILE_PRESETS: CDOProfilePreset[] = [
+  {
+    id: 'preset-admin',
+    name: 'Admin (Dirección)',
+    profileLabel: 'Director / Admin',
+    role: 'admin',
+    accessLevel: 'captura',
+    onlyExpensesView: false,
+    autoApproveExpenses: true,
+    allowedModules: [],
+    sortOrder: 0,
+  },
+  {
+    id: 'preset-admin-cont',
+    name: 'Administración / Contabilidad',
+    profileLabel: 'Administración / Contabilidad',
+    role: 'administracion',
+    accessLevel: 'captura',
+    onlyExpensesView: false,
+    autoApproveExpenses: false,
+    allowedModules: [],
+    sortOrder: 1,
+  },
+  {
+    id: 'preset-supervisor',
+    name: 'Supervisor de Obra (Solo Egresos)',
+    profileLabel: 'Supervisor de Obra',
+    defaultPosition: 'Supervisor de Obra',
+    role: 'administracion',
+    accessLevel: 'captura',
+    onlyExpensesView: true,
+    autoApproveExpenses: false,
+    allowedModules: ['cdo_proyectos', 'cdo_egresos'],
+    sortOrder: 2,
+  },
+  {
+    id: 'preset-consulta',
+    name: 'Solo Consulta (Socio / Auditor)',
+    profileLabel: 'Socio / Consulta',
+    role: 'administracion',
+    accessLevel: 'consulta',
+    onlyExpensesView: false,
+    autoApproveExpenses: false,
+    allowedModules: ['cdo_proyectos', 'cdo_bancos'],
+    sortOrder: 3,
+  },
+];
 
 export interface CODCompany {
   id: string;
@@ -754,6 +817,7 @@ interface CODContextType {
   projectLoanExposuresByProjectId: Record<string, CDOProjectLoanExposure[]>;
   notifications: CDONotification[];
   feeCutoffs: CDOFeeCutoff[];
+  profilePresets: CDOProfilePreset[];
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
   overdueLoansCount: number;
@@ -886,6 +950,13 @@ interface CODContextType {
   addFeeCutoff: (input: AddCDOFeeCutoffInput) => CDOFeeCutoff | null;
   deleteFeeCutoff: (id: string) => void;
 
+  // Editable Quick Profile Presets (Perfiles rápidos en Mi Perfil — Solo Admin)
+  upsertProfilePreset: (
+    input: Omit<CDOProfilePreset, 'id' | 'sortOrder'> & { id?: string; sortOrder?: number }
+  ) => CDOProfilePreset | null;
+  deleteProfilePreset: (id: string) => boolean;
+  resetProfilePresetsToDefault: () => void;
+
   // Client Data Reset / Start from Zero (Supabase + Browser Cache)
   clearMovementsToZero: () => Promise<{ ok: true } | { ok: false; error: string }>;
   clearAllToZero: () => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -912,6 +983,7 @@ const STORAGE_KEYS = {
   loans: 'pc_cdo_v3_loans',
   notifications: 'pc_cdo_v3_notifications',
   feeCutoffs: 'pc_cdo_v3_fee_cutoffs',
+  profilePresets: 'pc_cdo_v3_profile_presets',
 };
 
 const LEGACY_STORAGE_KEYS = [
@@ -1559,6 +1631,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [feeCutoffs, setFeeCutoffs] = useState<CDOFeeCutoff[]>(() =>
     loadCODStored(STORAGE_KEYS.feeCutoffs, [])
   );
+  const [profilePresets, setProfilePresets] = useState<CDOProfilePreset[]>(() => {
+    const stored = loadCODStored<CDOProfilePreset[]>(STORAGE_KEYS.profilePresets, []);
+    return Array.isArray(stored) && stored.length > 0 ? stored : DEFAULT_PROFILE_PRESETS;
+  });
   const [lastSync, setLastSync] = useState<CODSyncBanner | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastRemoteSyncAt, setLastRemoteSyncAt] = useState<number | null>(null);
@@ -1620,6 +1696,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (remote.feeCutoffsLoaded) {
       setFeeCutoffs(remote.feeCutoffs);
+    }
+    if (remote.profilePresetsLoaded && remote.profilePresets.length > 0) {
+      setProfilePresets(remote.profilePresets);
     }
     setLastRemoteSyncAt(Date.now());
   }, []);
@@ -1939,6 +2018,10 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.feeCutoffs, JSON.stringify(feeCutoffs));
   }, [feeCutoffs]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.profilePresets, JSON.stringify(profilePresets));
+  }, [profilePresets]);
 
   const login = async (
     username: string,
@@ -5734,6 +5817,122 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  // Editable Quick Profile Presets (Perfiles rápidos — Solo Admin)
+  const upsertProfilePreset = (
+    input: Omit<CDOProfilePreset, 'id' | 'sortOrder'> & { id?: string; sortOrder?: number }
+  ): CDOProfilePreset | null => {
+    if (currentUser?.role !== 'admin') return null;
+    const cleanName = input.name.trim();
+    if (!cleanName) return null;
+
+    const existing = input.id ? profilePresets.find((p) => p.id === input.id) : undefined;
+    const record: CDOProfilePreset = {
+      id: existing ? existing.id : input.id || makeId('preset'),
+      name: cleanName,
+      profileLabel: (input.profileLabel || cleanName).trim(),
+      defaultPosition: input.defaultPosition?.trim() || undefined,
+      role: input.role === 'admin' ? 'admin' : 'administracion',
+      accessLevel: input.role === 'admin' ? 'captura' : input.accessLevel === 'consulta' ? 'consulta' : 'captura',
+      onlyExpensesView: input.role === 'admin' ? false : Boolean(input.onlyExpensesView),
+      autoApproveExpenses: input.role === 'admin' ? true : Boolean(input.autoApproveExpenses),
+      allowedModules:
+        input.role === 'admin'
+          ? []
+          : Array.isArray(input.allowedModules)
+            ? input.allowedModules.filter((m) => m !== 'cdo_resumen')
+            : [],
+      sortOrder:
+        input.sortOrder !== undefined
+          ? input.sortOrder
+          : existing
+            ? existing.sortOrder
+            : profilePresets.length,
+    };
+
+    setProfilePresets((prev) => {
+      const existsIdx = prev.findIndex((p) => p.id === record.id);
+      const next =
+        existsIdx >= 0
+          ? prev.map((p) => (p.id === record.id ? record : p))
+          : [...prev, record];
+      const sorted = [...next].sort((a, b) => a.sortOrder - b.sortOrder);
+      writeCacheSync(STORAGE_KEYS.profilePresets, sorted);
+      return sorted;
+    });
+
+    persistToSupabase(
+      dbUpsertProfilePreset(record),
+      'Perfil rápido guardado localmente (ejecuta el SQL de actualización en Supabase para sincronizar entre dispositivos)'
+    );
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'perfil',
+      title: `Perfil rápido "${record.name}" guardado`,
+      detail: 'Ya puedes aplicarlo al crear o editar cualquier usuario.',
+      timestamp: Date.now(),
+    });
+
+    return record;
+  };
+
+  const deleteProfilePreset = (id: string): boolean => {
+    if (currentUser?.role !== 'admin') return false;
+    if (profilePresets.length <= 1) return false;
+    const existing = profilePresets.find((p) => p.id === id);
+    if (!existing) return false;
+
+    setProfilePresets((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      writeCacheSync(STORAGE_KEYS.profilePresets, next);
+      return next;
+    });
+
+    persistToSupabase(
+      dbDeleteProfilePreset(id),
+      'Error al eliminar perfil rápido en Supabase'
+    );
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'perfil',
+      title: `Perfil rápido "${existing.name}" eliminado`,
+      detail: 'Los usuarios existentes conservan sus permisos actuales.',
+      timestamp: Date.now(),
+    });
+
+    return true;
+  };
+
+  const resetProfilePresetsToDefault = () => {
+    if (currentUser?.role !== 'admin') return;
+    const currentIds = new Set(profilePresets.map((p) => p.id));
+    const defaultIds = new Set(DEFAULT_PROFILE_PRESETS.map((p) => p.id));
+
+    setProfilePresets(DEFAULT_PROFILE_PRESETS);
+    writeCacheSync(STORAGE_KEYS.profilePresets, DEFAULT_PROFILE_PRESETS);
+
+    const tasks: Promise<void>[] = DEFAULT_PROFILE_PRESETS.map((p) => dbUpsertProfilePreset(p));
+    currentIds.forEach((id) => {
+      if (!defaultIds.has(id)) {
+        tasks.push(dbDeleteProfilePreset(id));
+      }
+    });
+
+    persistToSupabase(
+      Promise.all(tasks),
+      'Perfiles rápidos restaurados localmente (ejecuta el SQL de actualización en Supabase para sincronizar)'
+    );
+
+    setLastSync({
+      id: makeId('sync'),
+      kind: 'perfil',
+      title: 'Perfiles rápidos restaurados',
+      detail: 'Se restablecieron los 4 perfiles rápidos predeterminados.',
+      timestamp: Date.now(),
+    });
+  };
+
   // RESET / START FROM ZERO (Admin-only, awaits Supabase + purges localStorage data keys synchronously)
   const clearMovementsToZero = async (): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (currentUser?.role !== 'admin') {
@@ -5890,6 +6089,7 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         projectLoanExposuresByProjectId,
         notifications,
         feeCutoffs,
+        profilePresets,
         unreadNotificationsCount,
         pendingApprovalsCount,
         overdueLoansCount,
@@ -5973,6 +6173,9 @@ export const CODProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteContractAdjustment,
         addFeeCutoff,
         deleteFeeCutoff,
+        upsertProfilePreset,
+        deleteProfilePreset,
+        resetProfilePresetsToDefault,
         clearMovementsToZero,
         clearAllToZero,
       }}

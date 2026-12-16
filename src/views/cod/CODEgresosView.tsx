@@ -316,14 +316,14 @@ export const CODEgresosView: React.FC = () => {
   const selectableClients = useMemo(
     () =>
       clients.filter((c) => {
-        if (c.id === clientId) return true;
+        if (Boolean(editingId) && c.id === clientId) return true;
         if (c.isActive === false) return false;
-        if (effectiveFilterCompanyId && c.companyId && c.companyId !== effectiveFilterCompanyId) {
-          return false;
+        if (effectiveFilterCompanyId) {
+          return c.companyId === effectiveFilterCompanyId;
         }
         return true;
       }),
-    [clients, clientId, effectiveFilterCompanyId]
+    [clients, clientId, effectiveFilterCompanyId, editingId]
   );
   const selectableContractors = useMemo(
     () => contractors.filter((c) => c.isActive !== false || c.id === contractorId),
@@ -343,15 +343,31 @@ export const CODEgresosView: React.FC = () => {
   const selectableProjects = useMemo(
     () =>
       visibleCostCenters.filter((p) => {
-        if (p.id === projectId) return true;
+        if (Boolean(editingId) && p.id === projectId) return true;
         if (p.isActive === false) return false;
-        // Point 5: Always scope projects to active Empresa (even while editing!)
+        // Always scope projects to active Empresa
         if (effectiveFilterCompanyId && p.companyId && p.companyId !== effectiveFilterCompanyId) {
           return false;
         }
         return true;
       }),
-    [visibleCostCenters, projectId, effectiveFilterCompanyId]
+    [visibleCostCenters, projectId, effectiveFilterCompanyId, editingId]
+  );
+
+  // Scoped arrays for the centralized search bar (strictly isolated per Empresa when selected)
+  const filterBarClients = useMemo(
+    () =>
+      selectedCompanyFilter === 'ALL'
+        ? clients
+        : clients.filter((c) => c.companyId === selectedCompanyFilter),
+    [clients, selectedCompanyFilter]
+  );
+  const filterBarProjects = useMemo(
+    () =>
+      selectedCompanyFilter === 'ALL'
+        ? visibleCostCenters
+        : visibleCostCenters.filter((p) => !p.companyId || p.companyId === selectedCompanyFilter),
+    [visibleCostCenters, selectedCompanyFilter]
   );
 
   const editingExpense = useMemo(
@@ -402,19 +418,36 @@ export const CODEgresosView: React.FC = () => {
   }, [accountId, accounts, companyId, editingId, paymentSourceMode, expenseKind]);
 
   useEffect(() => {
-    if (projectId && !visibleCostCenters.some((p) => p.id === projectId)) {
+    if (projectId && !selectableProjects.some((p) => p.id === projectId)) {
       setProjectId('');
     }
     if (hasRestrictedProjects && !projectId && selectableProjects.length > 0) {
       setProjectId(selectableProjects[0].id);
     }
-  }, [projectId, visibleCostCenters, hasRestrictedProjects, selectableProjects]);
+  }, [projectId, hasRestrictedProjects, selectableProjects]);
 
   useEffect(() => {
-    if (clientId && !clients.some((c) => c.id === clientId)) {
+    if (clientId && !selectableClients.some((c) => c.id === clientId)) {
       setClientId('');
     }
-  }, [clientId, clients]);
+  }, [clientId, selectableClients]);
+
+  // Clear stale search filter client/project when switching top Empresa
+  useEffect(() => {
+    if (selectedCompanyFilter === 'ALL') return;
+    setFilter((prev) => {
+      const nextClientId =
+        prev.clientId && !filterBarClients.some((c) => c.id === prev.clientId) ? '' : prev.clientId;
+      const nextProjectId =
+        prev.projectId &&
+        prev.projectId !== '__NONE__' &&
+        !filterBarProjects.some((p) => p.id === prev.projectId)
+          ? ''
+          : prev.projectId;
+      if (nextClientId === prev.clientId && nextProjectId === prev.projectId) return prev;
+      return { ...prev, clientId: nextClientId, projectId: nextProjectId };
+    });
+  }, [selectedCompanyFilter, filterBarClients, filterBarProjects]);
 
   useEffect(() => {
     if (contractorId && !contractors.some((c) => c.id === contractorId)) {
@@ -2476,8 +2509,8 @@ export const CODEgresosView: React.FC = () => {
         <AdvancedFilterBar
           filter={filter}
           onChange={setFilter}
-          projects={visibleCostCenters}
-          clients={isSupervisorMode ? [] : selectableClients}
+          projects={filterBarProjects}
+          clients={isSupervisorMode ? [] : filterBarClients}
           includeUnassignedProject={!hasRestrictedProjects && !isSupervisorMode}
           unassignedProjectLabel="Sin obra / Operación General (Oficina)"
           placeholder={

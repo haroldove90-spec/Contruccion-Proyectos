@@ -17,6 +17,7 @@ import type {
   CDONotification,
   CDOFeeCutoff,
   CDOFeeCutoffProjectSnapshot,
+  CDOProfilePreset,
   CDOUser,
   ExpenseKind,
   ExpenseCategory,
@@ -35,6 +36,7 @@ export interface CDOHydratedData {
   projectAdjustmentsLoaded: boolean;
   contractAdjustmentsLoaded: boolean;
   feeCutoffsLoaded: boolean;
+  profilePresetsLoaded: boolean;
   companies: CODCompany[];
   clients: CODClient[];
   contractors: CODContractor[];
@@ -50,6 +52,7 @@ export interface CDOHydratedData {
   loansCredits: CDOLoanCredit[];
   notifications: CDONotification[];
   feeCutoffs: CDOFeeCutoff[];
+  profilePresets: CDOProfilePreset[];
 }
 
 let lastSupabaseSyncError: string | null = null;
@@ -190,6 +193,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       projAdjRes,
       contractAdjRes,
       feeCutoffRes,
+      profilePresetRes,
     ] = await Promise.all([
       supabase.from('cdo_users').select('*').order('created_at', { ascending: true }),
       supabase.from('cdo_companies').select('*').order('created_at', { ascending: true }),
@@ -207,6 +211,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       supabase.from('cdo_project_adjustments').select('*').order('timestamp_ms', { ascending: false }),
       supabase.from('cdo_contract_adjustments').select('*').order('timestamp_ms', { ascending: false }),
       supabase.from('cdo_fee_cutoffs').select('*').order('cutoff_date', { ascending: false }),
+      supabase.from('cdo_profile_presets').select('*').order('sort_order', { ascending: true }),
     ]);
 
     const coreErrors = [
@@ -259,6 +264,7 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
       projectAdjustmentsLoaded: !projAdjRes.error,
       contractAdjustmentsLoaded: !contractAdjRes.error,
       feeCutoffsLoaded: !feeCutoffRes.error,
+      profilePresetsLoaded: !profilePresetRes.error,
       companies: (coRes.data || []).map((r) => ({
         id: r.id,
         name: r.name,
@@ -553,6 +559,23 @@ export async function fetchAllCDOFromSupabase(): Promise<CDOHydratedData | null>
               createdByUserId: r.created_by_user_id || undefined,
               createdByName: r.created_by_name || undefined,
               timestamp: Number(r.timestamp_ms) || Date.now(),
+            })),
+      profilePresets:
+        profilePresetRes.error || !profilePresetRes.data
+          ? []
+          : profilePresetRes.data.map((r, idx) => ({
+              id: r.id,
+              name: r.name,
+              profileLabel: r.profile_label || r.name,
+              defaultPosition: r.default_position || undefined,
+              role: r.role === 'admin' ? 'admin' : 'administracion',
+              accessLevel: r.access_level === 'consulta' ? 'consulta' : 'captura',
+              onlyExpensesView: Boolean(r.only_expenses_view),
+              autoApproveExpenses: Boolean(r.auto_approve_expenses),
+              allowedModules: Array.isArray(r.allowed_modules)
+                ? r.allowed_modules.filter((m: unknown) => typeof m === 'string' && m !== 'cdo_resumen')
+                : [],
+              sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : idx,
             })),
     };
   } catch (err) {
@@ -1091,6 +1114,32 @@ export async function dbDeleteFeeCutoff(id: string) {
   assertOk(res, 'Eliminar Corte de Honorarios');
 }
 
+export async function dbUpsertProfilePreset(p: CDOProfilePreset) {
+  await upsertRow(
+    'cdo_profile_presets',
+    {
+      id: p.id,
+      name: p.name,
+      profile_label: p.profileLabel,
+      default_position: p.defaultPosition || null,
+      role: p.role,
+      access_level: p.accessLevel,
+      only_expenses_view: Boolean(p.onlyExpensesView),
+      auto_approve_expenses: Boolean(p.autoApproveExpenses),
+      allowed_modules: Array.isArray(p.allowedModules)
+        ? p.allowedModules.filter((m) => m !== 'cdo_resumen')
+        : [],
+      sort_order: p.sortOrder ?? 0,
+    },
+    'Guardar Perfil Rápido'
+  );
+}
+
+export async function dbDeleteProfilePreset(id: string) {
+  const res = await supabase.from('cdo_profile_presets').delete().eq('id', id);
+  assertOk(res, 'Eliminar Perfil Rápido');
+}
+
 export async function dbClearMovementsToZero() {
   const results = await Promise.all([
     supabase.from('cdo_notifications').delete().neq('id', ''),
@@ -1250,6 +1299,7 @@ const REALTIME_TABLES = [
   'cdo_loans_credits',
   'cdo_notifications',
   'cdo_fee_cutoffs',
+  'cdo_profile_presets',
 ] as const;
 
 export function subscribeToCDORealtime(onRemoteChange: () => void): () => void {

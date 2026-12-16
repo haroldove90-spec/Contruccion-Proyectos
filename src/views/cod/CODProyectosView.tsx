@@ -304,17 +304,26 @@ export const CODProyectosView: React.FC = () => {
     () => visibleCompanies.filter((c) => c.isActive !== false),
     [visibleCompanies]
   );
+  const effectiveNewProjCompanyId =
+    selectedCompanyFilter !== 'ALL' ? selectedCompanyFilter : newProjCompanyId;
+
   const activeClients = useMemo(
     () =>
       clients.filter((c) => {
         if (c.isActive === false) return false;
-        if (selectedCompanyFilter !== 'ALL' && c.companyId && c.companyId !== selectedCompanyFilter) {
-          return false;
+        if (effectiveNewProjCompanyId) {
+          return c.companyId === effectiveNewProjCompanyId;
         }
         return true;
       }),
-    [clients, selectedCompanyFilter]
+    [clients, effectiveNewProjCompanyId]
   );
+
+  useEffect(() => {
+    if (newProjClientId && !activeClients.some((c) => c.id === newProjClientId)) {
+      setNewProjClientId('');
+    }
+  }, [newProjClientId, activeClients]);
   const activeContractors = useMemo(
     () => contractors.filter((c) => c.isActive !== false),
     [contractors]
@@ -2022,11 +2031,22 @@ export const CODProyectosView: React.FC = () => {
                   className="w-full px-3 py-2 text-xs bg-white text-slate-900 rounded-xl"
                 >
                   <option value="">-- Sin cliente --</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                  {clients
+                    .filter((c) => {
+                      if (c.id === editForm.clientId) return true;
+                      if (c.isActive === false) return false;
+                      const editCoId =
+                        selectedCompanyFilter !== 'ALL'
+                          ? selectedCompanyFilter
+                          : editForm.companyId;
+                      if (editCoId) return c.companyId === editCoId;
+                      return true;
+                    })
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
                 </select>
               </div>
               <div>

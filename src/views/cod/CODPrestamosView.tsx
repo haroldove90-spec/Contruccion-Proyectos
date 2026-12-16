@@ -244,7 +244,7 @@ export const CODPrestamosView: React.FC = () => {
         : activeClients.some(
             (c) =>
               c.id === clientId &&
-              (isUniversal || !companyId || !c.companyId || c.companyId === companyId)
+              (isUniversal || !companyId || c.companyId === companyId)
           );
       if (!valid) setClientId('');
     }
@@ -683,12 +683,12 @@ export const CODPrestamosView: React.FC = () => {
   const clientOptions = useMemo(() => {
     const scoped =
       effectiveScopeCompanyId && effectiveScopeCompanyId !== 'ALL'
-        ? activeClients.filter((c) => !c.companyId || c.companyId === effectiveScopeCompanyId)
+        ? activeClients.filter((c) => c.companyId === effectiveScopeCompanyId)
         : activeClients;
     if (!clientId || scoped.some((c) => c.id === clientId)) return scoped;
-    const extra = clients.find((c) => c.id === clientId);
+    const extra = editingId ? clients.find((c) => c.id === clientId) : undefined;
     return extra ? [extra, ...scoped] : scoped;
-  }, [activeClients, clients, clientId, effectiveScopeCompanyId]);
+  }, [activeClients, clients, clientId, effectiveScopeCompanyId, editingId]);
 
   const projectOptions = useMemo(() => {
     const scoped =

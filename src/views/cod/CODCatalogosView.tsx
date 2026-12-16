@@ -38,6 +38,7 @@ import {
   FileText,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   FolderOpen,
   Briefcase,
   Wallet,
@@ -185,9 +186,14 @@ export const CODCatalogosView: React.FC = () => {
       clients.filter(
         (c) =>
           c.isActive !== false &&
-          (selectedCompanyFilter === 'ALL' || !c.companyId || c.companyId === selectedCompanyFilter)
+          (selectedCompanyFilter === 'ALL' || c.companyId === selectedCompanyFilter)
       ),
     [clients, selectedCompanyFilter]
+  );
+
+  const unassignedClients = useMemo(
+    () => clients.filter((c) => !c.companyId),
+    [clients]
   );
 
   const [activeTab, setActiveTabState] = useState<CatalogTab>(() => {
@@ -362,8 +368,8 @@ export const CODCatalogosView: React.FC = () => {
     () =>
       clients.filter((c) => {
         if (!matchesStatus(c.isActive)) return false;
-        if (selectedCompanyFilter !== 'ALL' && c.companyId && c.companyId !== selectedCompanyFilter) {
-          return false;
+        if (selectedCompanyFilter !== 'ALL') {
+          return c.companyId === selectedCompanyFilter;
         }
         return true;
       }),
@@ -1535,6 +1541,23 @@ export const CODCatalogosView: React.FC = () => {
           </form>
           )}
 
+          {/* Legacy unassigned clients helper banner */}
+          {unassignedClients.length > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">
+                    {unassignedClients.length} cliente(s) sin Empresa asignada.
+                  </span>{' '}
+                  {selectedCompanyFilter === 'ALL'
+                    ? 'Para que aparezcan en Ingresos, Egresos y Proyectos de su empresa correspondiente (sin compartirse), asígnales su Empresa directamente en la tabla de abajo.'
+                    : 'Por seguridad e independencia por Empresa, los clientes sin Empresa fija no se muestran aquí. Cambia el filtro superior a "Todas (Consolidado)" para asignarles su Empresa en 1 clic.'}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
@@ -1590,15 +1613,30 @@ export const CODCatalogosView: React.FC = () => {
                                 </option>
                               ))}
                             </select>
-                          ) : (
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                                cli.companyId
-                                  ? 'bg-sky-50 text-[#08264A] border border-sky-200'
-                                  : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
+                          ) : cli.companyId ? (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-[#08264A] border border-sky-200">
                               {cliCoName}
+                            </span>
+                          ) : !isReadOnlyUser ? (
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                updateClient(cli.id, { companyId: e.target.value });
+                              }}
+                              className="px-2 py-1 text-[11px] font-bold bg-amber-50 border border-amber-400 text-amber-950 rounded-lg cursor-pointer"
+                              title="Asignar Empresa a este cliente"
+                            >
+                              <option value="">⚠ Asignar Empresa...</option>
+                              {activeCompanies.map((co) => (
+                                <option key={co.id} value={co.id}>
+                                  {co.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900">
+                              Sin empresa fija
                             </span>
                           )}
                         </td>

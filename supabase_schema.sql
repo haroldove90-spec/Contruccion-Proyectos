@@ -335,6 +335,21 @@ CREATE TABLE IF NOT EXISTS public.cdo_fee_cutoffs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 11. PERFILES RÁPIDOS EDITABLES (Personalizables desde Mi Perfil — Solo Admin)
+CREATE TABLE IF NOT EXISTS public.cdo_profile_presets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  profile_label TEXT NOT NULL,
+  default_position TEXT,
+  role TEXT NOT NULL DEFAULT 'administracion' CHECK (role IN ('admin', 'administracion')),
+  access_level TEXT NOT NULL DEFAULT 'captura' CHECK (access_level IN ('captura', 'consulta')),
+  only_expenses_view BOOLEAN NOT NULL DEFAULT false,
+  auto_approve_expenses BOOLEAN NOT NULL DEFAULT false,
+  allowed_modules JSONB NOT NULL DEFAULT '[]'::jsonb,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================================
 -- MIGRACIÓN IDEMPOTENTE (Agrega columnas nuevas a tablas existentes sin borrar datos)
 -- ============================================================================
@@ -420,6 +435,29 @@ ALTER TABLE public.cdo_expenses ADD CONSTRAINT cdo_expenses_expense_kind_check
   CHECK (expense_kind IN ('gasto', 'prestamo', 'credito_bancario', 'abono_prestamo', 'retiro_honorarios'));
 
 CREATE INDEX IF NOT EXISTS idx_cdo_clients_company ON public.cdo_clients(company_id);
+
+-- Migraciones v3.9 (Auto-asignación inteligente de company_id a clientes antiguos sin Empresa fija)
+UPDATE public.cdo_clients cli
+SET company_id = inferred.company_id
+FROM (
+  SELECT DISTINCT ON (client_id) client_id, company_id
+  FROM (
+    SELECT client_id, company_id, 1 AS priority
+    FROM public.cdo_projects
+    WHERE client_id IS NOT NULL AND company_id IS NOT NULL
+    UNION ALL
+    SELECT client_id, company_id, 2 AS priority
+    FROM public.cdo_incomes
+    WHERE client_id IS NOT NULL AND company_id IS NOT NULL
+    UNION ALL
+    SELECT client_id, company_id, 3 AS priority
+    FROM public.cdo_expenses
+    WHERE client_id IS NOT NULL AND company_id IS NOT NULL
+  ) src
+  ORDER BY client_id, priority
+) inferred
+WHERE cli.id = inferred.client_id
+  AND cli.company_id IS NULL;
 
 -- ============================================================================
 -- ÍNDICES PARA CONSULTAS Y BÚSQUEDA AVANZADA RÁPIDA
@@ -581,6 +619,7 @@ ALTER TABLE public.cdo_contract_adjustments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_loans_credits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cdo_fee_cutoffs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cdo_profile_presets ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "cdo_users_all" ON public.cdo_users;
 CREATE POLICY "cdo_users_all" ON public.cdo_users FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
@@ -630,6 +669,9 @@ CREATE POLICY "cdo_notifications_all" ON public.cdo_notifications FOR ALL TO ano
 DROP POLICY IF EXISTS "cdo_fee_cutoffs_all" ON public.cdo_fee_cutoffs;
 CREATE POLICY "cdo_fee_cutoffs_all" ON public.cdo_fee_cutoffs FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "cdo_profile_presets_all" ON public.cdo_profile_presets;
+CREATE POLICY "cdo_profile_presets_all" ON public.cdo_profile_presets FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
 -- ============================================================================
 -- USUARIOS BASE (Mantiene tus credenciales sin sobrescribir datos actualizados)
 -- ============================================================================
@@ -663,7 +705,8 @@ BEGIN
     'cdo_contract_adjustments',
     'cdo_loans_credits',
     'cdo_notifications',
-    'cdo_fee_cutoffs'
+    'cdo_fee_cutoffs',
+    'cdo_profile_presets'
   ] LOOP
     IF NOT EXISTS (
       SELECT 1

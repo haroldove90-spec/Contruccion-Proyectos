@@ -177,27 +177,43 @@ export const CODIngresosView: React.FC = () => {
   const selectableClients = useMemo(
     () =>
       clients.filter((c) => {
-        if (c.id === clientId) return true;
+        if (Boolean(editingId) && c.id === clientId) return true;
         if (c.isActive === false) return false;
-        if (effectiveFilterCompanyId && c.companyId && c.companyId !== effectiveFilterCompanyId) {
-          return false;
+        if (effectiveFilterCompanyId) {
+          return c.companyId === effectiveFilterCompanyId;
         }
         return true;
       }),
-    [clients, clientId, effectiveFilterCompanyId]
+    [clients, clientId, effectiveFilterCompanyId, editingId]
   );
   const selectableProjects = useMemo(
     () =>
       costCenters.filter((p) => {
-        if (p.id === projectId) return true;
+        if (Boolean(editingId) && p.id === projectId) return true;
         if (p.isActive === false) return false;
-        // Point 5: Always scope projects to the active form Empresa (even while editing!)
+        // Always scope projects to the active form Empresa
         if (effectiveFilterCompanyId && p.companyId && p.companyId !== effectiveFilterCompanyId) {
           return false;
         }
         return true;
       }),
-    [costCenters, projectId, effectiveFilterCompanyId]
+    [costCenters, projectId, effectiveFilterCompanyId, editingId]
+  );
+
+  // Scoped arrays for the centralized search bar (strictly isolated per Empresa when selected)
+  const filterBarClients = useMemo(
+    () =>
+      selectedCompanyFilter === 'ALL'
+        ? clients
+        : clients.filter((c) => c.companyId === selectedCompanyFilter),
+    [clients, selectedCompanyFilter]
+  );
+  const filterBarProjects = useMemo(
+    () =>
+      selectedCompanyFilter === 'ALL'
+        ? costCenters
+        : costCenters.filter((p) => !p.companyId || p.companyId === selectedCompanyFilter),
+    [costCenters, selectedCompanyFilter]
   );
 
   // Sync form company with global top S.A. filter when not editing
@@ -239,16 +255,33 @@ export const CODIngresosView: React.FC = () => {
   }, [accountId, accounts, companyId, editingId]);
 
   useEffect(() => {
-    if (projectId && !costCenters.some((p) => p.id === projectId)) {
+    if (projectId && !selectableProjects.some((p) => p.id === projectId)) {
       setProjectId('');
     }
-  }, [projectId, costCenters]);
+  }, [projectId, selectableProjects]);
 
   useEffect(() => {
-    if (clientId && !clients.some((c) => c.id === clientId)) {
+    if (clientId && !selectableClients.some((c) => c.id === clientId)) {
       setClientId('');
     }
-  }, [clientId, clients]);
+  }, [clientId, selectableClients]);
+
+  // Clear stale search filter client/project when switching top Empresa
+  useEffect(() => {
+    if (selectedCompanyFilter === 'ALL') return;
+    setFilter((prev) => {
+      const nextClientId =
+        prev.clientId && !filterBarClients.some((c) => c.id === prev.clientId) ? '' : prev.clientId;
+      const nextProjectId =
+        prev.projectId &&
+        prev.projectId !== '__NONE__' &&
+        !filterBarProjects.some((p) => p.id === prev.projectId)
+          ? ''
+          : prev.projectId;
+      if (nextClientId === prev.clientId && nextProjectId === prev.projectId) return prev;
+      return { ...prev, clientId: nextClientId, projectId: nextProjectId };
+    });
+  }, [selectedCompanyFilter, filterBarClients, filterBarProjects]);
 
   // Quick-add inline drawers
   const [quickAdd, setQuickAdd] = useState<'client' | 'project' | 'account' | 'concept' | null>(null);
@@ -1073,8 +1106,8 @@ export const CODIngresosView: React.FC = () => {
         <AdvancedFilterBar
           filter={filter}
           onChange={setFilter}
-          projects={costCenters}
-          clients={clients}
+          projects={filterBarProjects}
+          clients={filterBarClients}
           includeUnassignedProject
           unassignedProjectLabel="Sin obra / Operación General"
           placeholder="Buscar concepto, folio/factura, cliente, proyecto, Empresa, cuenta..."
