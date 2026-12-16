@@ -209,7 +209,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
               <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-50">
                 <div className="px-3 py-1.5 border-b border-slate-100">
                   <div className="text-[10px] font-black uppercase tracking-wider text-[#08264A]/60">
-                    Documentación CDO LT · v3.6
+                    Documentación CDO LT · v3.9
                   </div>
                 </div>
                 <button
@@ -223,7 +223,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
                   <BookOpen className="w-4 h-4 text-[#0166FE] shrink-0" />
                   <div>
                     <div className="font-bold text-[#08264A]">Manual de Usuario PDF</div>
-                    <div className="text-[10px] text-slate-500">Guía genérica completa v3.6</div>
+                    <div className="text-[10px] text-slate-500">Guía completa actualizada v3.9</div>
                   </div>
                 </button>
                 <button
@@ -236,7 +236,7 @@ export const InstitutionalHeader: React.FC<{ onToggleSidebar?: () => void }> = (
                 >
                   <FileText className="w-4 h-4 text-[#00ABD0] shrink-0" />
                   <div>
-                    <div className="font-bold text-[#08264A]">Reporte de Mejoras v3.6 PDF</div>
+                    <div className="font-bold text-[#08264A]">Reporte de Mejoras v3.9 PDF</div>
                     <div className="text-[10px] text-slate-500">Resumen de novedades y guías</div>
                   </div>
                 </button>

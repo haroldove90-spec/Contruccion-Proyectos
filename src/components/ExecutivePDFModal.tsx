@@ -58,8 +58,8 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
           className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#00ABD0] hover:bg-[#08264A] text-white font-bold text-xs sm:text-sm rounded-xl shadow-lg transition-colors active:scale-95 cursor-pointer"
         >
           <FileText className="w-4 h-4" />
-          <span className="hidden sm:inline">Reporte Cambios v3.6 PDF</span>
-          <span className="sm:hidden">v3.6 PDF</span>
+          <span className="hidden sm:inline">Reporte Cambios v3.9 PDF</span>
+          <span className="sm:hidden">v3.9 PDF</span>
         </button>
 
         <button
@@ -222,21 +222,21 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
           </div>
         </section>
 
-        {/* ==================== 2. LOS 9 MÓDULOS INTEGRADOS ==================== */}
+        {/* ==================== 2. LOS 10 MÓDULOS INTEGRADOS ==================== */}
         <section className="mb-8 avoid-break-inside page-break-before">
           <h2 className="text-base font-black text-[#08264A] uppercase tracking-wider pb-2 border-b border-slate-200 flex items-center gap-2">
             <span className="text-[#00ABD0]">02.</span>
-            <span>Los 9 Módulos Sincronizados del Sistema</span>
+            <span>Los 10 Módulos Sincronizados del Sistema</span>
           </h2>
 
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
               <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
                 <Building2 className="w-4 h-4 text-[#00ABD0]" />
-                <span>1. Resumen Consolidado</span>
+                <span>1. Resumen (Solo Admin)</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Matriz en vivo en Montos Reales por Empresa y Consolidado Global, con Honorarios Reconocibles vs. Gastos de Oficina.
+                Matriz en Montos Reales por Empresa, Indirectos Reales vs. Honorarios y Cortes Mensuales/Periódicos de Honorarios.
               </p>
             </div>
 
@@ -313,10 +313,20 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
             <div className="p-3 border border-slate-200 rounded-xl bg-white">
               <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
                 <UserCircle2 className="w-4 h-4 text-[#0166FE]" />
-                <span>9. Mi Perfil y Equipo</span>
+                <span>9. Mi Perfil y Perfiles Rápidos</span>
               </h3>
               <p className="text-slate-600 mt-1">
-                Datos personales, cambio de contraseña segura (SHA-256) y administración de cuentas y perfiles del equipo.
+                Datos personales, contraseñas (SHA-256), permisos granulares y editor de Perfiles Rápidos para el equipo.
+              </p>
+            </div>
+
+            <div className="p-3 border border-slate-200 rounded-xl bg-white sm:col-span-3">
+              <h3 className="font-bold text-[#08264A] flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-[#00ABD0]" />
+                <span>10. Supabase · Nube (Solo Admin)</span>
+              </h3>
+              <p className="text-slate-600 mt-1">
+                Acceso directo a la base de datos en la nube, credenciales iniciales protegidas, guía de cambio de correo y pasos para activar el Plan Pro.
               </p>
             </div>
           </div>
@@ -336,7 +346,7 @@ export const ExecutivePDFModal: React.FC<ExecutivePDFModalProps> = ({ isOpen, on
                 Nube y Persistencia (PostgreSQL / Supabase)
               </span>
               <p className="text-slate-600">
-                • 15 tablas relacionales + 2 vistas SQL en tiempo real con integridad referencial (`ON DELETE SET NULL`).
+                • 17 tablas relacionales + 2 vistas SQL en tiempo real con integridad referencial (`ON DELETE SET NULL`).
               </p>
               <p className="text-slate-600">
                 • Sincronización automática multidispositivo con verificación de guardado y restauración ante fallos de red.

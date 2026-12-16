@@ -95,10 +95,10 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
 
   doc.setProperties({
-    title: 'Reporte de Actualizacion v3.6 y Guia Rapida - CDO LT - Control de proyectos',
-    subject: 'Resumen de mejoras implementadas v3.6 y guia sencilla paso a paso',
+    title: 'Reporte de Actualizacion v3.9 y Guia Rapida - CDO LT - Control de proyectos',
+    subject: 'Resumen de mejoras implementadas v3.9 y guia sencilla paso a paso',
     author: 'CDO LT - Control de proyectos',
-    creator: 'CDO LT - Control de proyectos v3.6',
+    creator: 'CDO LT - Control de proyectos v3.9',
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -257,18 +257,18 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...COLORS.navyDeep);
-  doc.text('ACTUALIZACION OFICIAL v3.6', pageWidth - marginX - 75, 44, { align: 'center' });
+  doc.text('ACTUALIZACION OFICIAL v3.9', pageWidth - marginX - 75, 44, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(19);
   doc.setTextColor(...COLORS.white);
-  doc.text('REPORTE DE MEJORAS v3.6 Y GUIA RAPIDA', marginX, 102);
+  doc.text('REPORTE DE MEJORAS v3.9 Y GUIA RAPIDA', marginX, 102);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.4);
   doc.setTextColor(226, 232, 240);
   const subtitleLines = doc.splitTextToSize(
-    'Actualizacion integral v3.6: Menu superior y encabezado de Proyectos sin empalmes, Resumen en Montos Reales, Honorarios Reconocibles vs. Gastos de Oficina, Importador Masivo desde Excel, Reportes PDF/Excel por pestana y por Contratista, Logotipo por Empresa, Perfiles Personalizados (Supervisor Solo Egresos) y Conceptos Rapidos por Empresa.',
+    'Actualizacion integral v3.9: Resumen exclusivo para Admin con Cortes Periodicos de Honorarios, Disponible Fuera de Honorarios e Indirectos Reales, Clientes estrictamente independientes por Empresa, Perfiles Rapidos Editables, Tarjetas Universales, opcion Solo Notificar y modulo Supabase (Solo Admin).',
     contentWidth
   );
   doc.text(subtitleLines, marginX, 122);
@@ -276,29 +276,29 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...COLORS.amberBright);
-  doc.text(`Emitido el ${today}   |   CDO LT - Control de proyectos v3.6   |   Manual PDF Incluido`, marginX, 160);
+  doc.text(`Emitido el ${today}   |   CDO LT - Control de proyectos v3.9   |   Manual PDF Incluido`, marginX, 160);
 
   y = 196;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.3);
   doc.setTextColor(...COLORS.navy);
-  doc.text('RESUMEN DE CAMBIOS IMPLEMENTADOS EN VERSION 3.6', marginX, y);
+  doc.text('RESUMEN DE CAMBIOS IMPLEMENTADOS EN VERSION 3.9', marginX, y);
   y += 10;
 
   autoTable(doc, {
     startY: y,
-    head: [['Area', 'Mejora Implementada en v3.6', 'Donde lo encuentras en la App']],
+    head: [['Area', 'Mejora Implementada en v3.9', 'Donde lo encuentras en la App']],
     body: [
-      ['Diseño', 'Menu superior compacto (sin empalmes) y nombre de Proyecto arriba de los botones', 'Barra superior ("Manuales / PDF") y encabezado de cada Proyecto.'],
-      ['Resumen', 'Resumen siempre en Montos Reales (sin frases c/IVA) + Honorarios vs. Gastos de Oficina', 'Modulo Resumen > seccion "Honorarios Reconocibles vs. Gastos de Oficina".'],
-      ['Obra', 'Rubro renombrado a "Indirectos de Obra" + Pronostico y Retiro de Honorarios por obra', 'Proyectos > Presupuesto y Adicionales (separado de Operacion General).'],
-      ['Importacion', 'Importador masivo desde Excel con Plantilla Oficial descargable de 5 hojas', 'Proyectos > abrir un proyecto > boton verde "Importar Excel".'],
-      ['Reportes', 'Reportes Excel/PDF especificos por pestana + Estado de Cuenta individual por Contratista', 'Proyectos > cada pestana y cada fila de Contratistas / Proveedores.'],
-      ['Imagen', 'Logotipo propio por Empresa para membretar automaticamente sus reportes PDF', 'Catalogos > Empresas > subir logotipo (PNG/JPG).'],
-      ['Perfiles', 'Perfiles personalizados (ej. Supervisor de Obra Solo Egresos + Proyectos Asignados)', 'Mi Perfil > Gestion de Usuarios (Solo Admin).'],
-      ['Conceptos', 'Quitar conceptos rapidos con "x" en 1 clic y asignarlos por Empresa o Universales', 'Ingresos, Egresos (botones rapidos) y Catalogos > Conceptos.'],
-      ['Manuales', 'Manuales 100% genericos (sin nombres particulares) y boton Instalar opcional', 'Menu "Manuales / PDF" arriba a la derecha.'],
+      ['Resumen', 'Vista exclusiva para Admin + Cortes Mensuales/Periodicos de Honorarios', 'Modulo Resumen (oculto para contadora y demas perfiles).'],
+      ['Honorarios', 'Indirectos Reales de Oficina vs. Honorarios y Disponible Fuera de Honorarios', 'Resumen y tarjeta de cada Proyecto (sin duplicar costos).'],
+      ['Clientes', 'Clientes estrictamente independientes por Empresa (formularios y filtros)', 'Ingresos, Egresos, Proyectos, Prestamos y Catalogos > Clientes.'],
+      ['Perfiles', 'Perfiles Rapidos 100% Editables (renombrar, crear, borrar o restaurar)', 'Mi Perfil > Gestion de Usuarios > "Editar perfiles rapidos".'],
+      ['Supabase', 'Nuevo modulo Supabase (Solo Admin) con enlace, credenciales y guia Plan Pro', 'Menu lateral / pestana superior "Supabase" (Solo Admin).'],
+      ['Tarjetas', 'Tarjetas de Credito Universales (multi-empresa) y filtro "Pagos con Tarjeta"', 'Prestamos y Tarjetas + barra de busqueda en Egresos.'],
+      ['Permisos', 'Modo "Solo Notificar" (auto-autorizacion) y notificaciones aisladas por obra', 'Mi Perfil > Gestion de Usuarios y Centro de Notificaciones.'],
+      ['Fiscal', 'Etiqueta fiscal limpia "0%" y saldo disponible visible en cada Prestamo', 'Ingresos, Egresos y tarjetas de Prestamos y Tarjetas.'],
+      ['Manuales', 'Manual de Usuario PDF v3.9 y Reporte de Mejoras v3.9 actualizados', 'Menu "Manuales / PDF" arriba a la derecha.'],
     ],
     margin: { top: 64, left: marginX, right: marginX, bottom: 52 },
     styles: {
@@ -318,67 +318,65 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   });
   y = getFinalY(y + 220) + 16;
 
-  // Bloque 1: Honorarios Reconocibles vs Oficina + Montos Reales
+  // Bloque 1: Resumen Solo Admin + Cortes Periodicos de Honorarios
   drawFeatureBlock(
     'MEJORA 1',
-    'Resumen en Montos Reales + Honorarios Reconocibles vs. Oficina',
-    'El Resumen muestra siempre Montos Reales sin etiquetas de IVA, e incorpora el analisis automatico de Honorarios Reconocibles de Obra frente a tus Gastos de Oficina.',
+    'Resumen Solo Admin + Cortes Periodicos de Honorarios',
+    'El modulo Resumen es ahora exclusivo del rol Admin y permite realizar cortes mensuales o periodicos para no arrastrar honorarios ya tomados.',
     [
-      'Abre cualquier Proyecto > "Presupuesto y Adicionales" y captura tu "Pronostico de Honorarios / Utilidad" (monto total proyectado de la obra).',
-      'Conforme registras egresos autorizados en ese proyecto, el sistema calcula automaticamente el avance real (Erogado / Presupuesto de Costo) y te indica exactamente cuanto honorario ya puedes reconocer.',
-      'Cuando retires honorarios de la obra hacia tu oficina, pulsa "+ Retirar" en la tarjeta del proyecto para llevar el control exacto de cuanto falta por retirar.',
-      'En el modulo "Resumen", el bloque "Honorarios Reconocibles vs. Gastos de Oficina" suma el honorario reconocible de todos tus proyectos y lo compara contra tus Gastos Generales de Oficina (Sin obra).',
+      'Visibilidad exclusiva: La contadora y perfiles administrativos ya no ven el modulo Resumen ni las utilidades globales.',
+      'Indirectos Reales vs. Honorarios: Separa el gasto fijo real de oficina de los Retiros de Honorarios/Utilidad para ver tu utilidad neta real.',
+      'Realizar Corte: En Resumen pulsa "Realizar Corte" (ej. cierre mensual o diciembre) para cerrar el periodo; en modo "Periodo Actual" solo se sumara lo nuevo por reconocer.',
+      'Panorama Historico: Cambia en 1 clic a "Historico Global" cuando quieras consultar el acumulado total de todas las obras.',
     ],
     COLORS.navy,
-    'Guia Rapida v3.6 · Cambios Clave'
+    'Guia Rapida v3.9 · Cambios Clave'
   );
 
-  // Bloque 2: Importacion Masiva desde Excel + Reportes Especificos
+  // Bloque 2: Clientes estrictamente independientes por Empresa
   drawFeatureBlock(
     'MEJORA 2',
-    'Importador Masivo desde Excel y Reportes Especificos por Seccion',
-    'Ya no necesitas capturar uno por uno proyectos que traes en Excel, y ahora puedes descargar solo la seccion o el contratista que necesites en lugar de todo el expediente.',
+    'Clientes Estrictamente Independientes por Empresa',
+    'Al elegir una Empresa en la barra superior, solo veras los clientes de esa Empresa tanto al capturar como al buscar movimientos.',
     [
-      'Para subir un proyecto desde Excel: abre el Proyecto y haz clic en el boton verde "Importar Excel".',
-      'Descarga la "Plantilla Oficial (.xlsx)", llena las pestanas que ocupes (Presupuesto_Rubros, Ingresos, Egresos, Contratistas_Proveedores) y sube el archivo para previsualizar e importar todo en un clic.',
-      'Para reportes especificos: entra a cualquier pestana del Proyecto (Presupuesto, Ingresos, Egresos, Contratistas o Prestamos) y usa los botones Excel/PDF propios de esa pestana.',
-      'Para un solo Contratista o Proveedor: en la tabla de "Contratistas, Proveedores y Saldos", usa los botones Excel/PDF en la fila de ese contratista para bajar unicamente su estado de cuenta.',
+      'Aislamiento total: Aplicado en Ingresos, Egresos (captura y barra de busqueda), Proyectos, Prestamos y Catalogos > Clientes.',
+      'Limpieza automatica: Al cambiar de Empresa arriba, el cliente y proyecto seleccionados previamente se limpian solos para evitar mezclas.',
+      'Clientes antiguos sin Empresa: Si alguno no tenia Empresa fija, cambia arriba a "Todas (Consolidado)", entra a Catalogos > Clientes y asignale su Empresa en 1 clic.',
     ],
     COLORS.emerald,
-    'Guia Rapida v3.6 · Cambios Clave'
+    'Guia Rapida v3.9 · Cambios Clave'
   );
 
-  // Bloque 3: Perfiles Personalizados (Supervisor Solo Egresos) y Proyectos Asignados
+  // Bloque 3: Perfiles Rapidos Editables en Mi Perfil (Solo Admin)
   drawFeatureBlock(
     'MEJORA 3',
-    'Perfiles Personalizados (Supervisor Solo Egresos) y Claves',
-    'Ahora puedes crear perfiles a la medida como "Supervisor de Obra" con acceso limitado exclusivamente a los egresos de las obras que le asignes, ocultando cobros del cliente y utilidades.',
+    'Perfiles Rapidos Editables y Modo "Solo Notificar"',
+    'Ahora el Admin puede renombrar, personalizar o crear nuevos botones de Perfiles Rapidos para dar de alta usuarios en segundos.',
     [
-      'Entra como Admin a "Mi Perfil > Gestion de Usuarios" y haz clic en el boton rapido "Supervisor de Obra (Solo Egresos)".',
-      'Escribe nombre, usuario y contrasena, y marca en "4. Proyectos Asignados" las obras exactas que podra ver ese supervisor.',
-      'Ese colaborador solo vera Presupuesto de Costo, Egresos y Contratistas de sus obras asignadas; nunca vera Ingresos, Cobros del Cliente, Honorarios, Utilidad ni Gastos de Oficina.',
-      'Para restablecer la clave de cualquier usuario (por ejemplo la cuenta de Contabilidad), haz clic en Editar (lapiz) en la tabla, escribe una Nueva Clave y guarda.',
+      'Como editarlos: Entra como Admin a "Mi Perfil > Gestion de Usuarios" y haz clic en "Editar perfiles rapidos" a la derecha de los botones.',
+      'Personalizacion total: Cambia el nombre del boton, la etiqueta/puesto, el rol base, si es Solo Egresos, Solo Notificar y los modulos permitidos.',
+      'Nuevos o Restaurar: Usa "+ Nuevo Perfil" para crear tus propias plantillas (ej. Residente de Obra) o "Restaurar" para volver a las 4 originales.',
     ],
     COLORS.amber,
-    'Guia Rapida v3.6 · Cambios Clave'
+    'Guia Rapida v3.9 · Cambios Clave'
   );
 
-  // Bloque 4: Logotipo por Empresa + Conceptos Rapidos + Menu Limpio
+  // Bloque 4: Nuevo Modulo Supabase (Solo Admin) + Tarjetas Universales
   drawFeatureBlock(
     'MEJORA 4',
-    'Logotipo por Empresa en PDFs, Conceptos Rapidos y Menu Limpio',
-    'Cada Empresa puede llevar su propio logotipo en reportes PDF, los conceptos rapidos se quitan con un clic o se separan por Empresa, y el menu superior quedo libre de empalmes.',
+    'Modulo Supabase (Solo Admin) y Tarjetas de Credito Universales',
+    'Tienes acceso directo a tu nube Supabase desde la app, junto con guias para actualizar tu correo y activar el Plan Pro cuando lo desees.',
     [
-      'Logotipo por Empresa: Entra a "Catalogos > Empresas", edita tu Empresa y sube su logotipo (PNG o JPG). Cada PDF que generes para esa Empresa saldra membretado automaticamente.',
-      'Quitar o separar Conceptos Rapidos: En Ingresos o Egresos haz clic en la "x" de cualquier boton rapido para quitarlo, o al pulsar "+ Concepto" elige si sera "Solo esta Empresa" o "Universal".',
-      'Menu superior e instalacion opcional: Manual PDF, Reporte v3.6 PDF, Ficha Ejecutiva y el boton opcional "Instalar App" ahora viven ordenados dentro del boton "Manuales / PDF" arriba a la derecha.',
+      'Acceso directo Supabase: Entra al nuevo modulo "Supabase" (solo visible para Admin) para abrir https://supabase.com/ y copiar tus credenciales iniciales en 1 clic.',
+      'Guias integradas: Incluye pasos sencillos para iniciar sesion, cambiar el correo inicial por tu correo propio y pasar de plan gratuito a Plan Pro sin perder datos.',
+      'Tarjetas Universales y Filtro Tarjeta: Activa "Tarjeta Universal" para usar una tarjeta en todas tus Empresas y filtrala directo en Egresos ("Pagos con Tarjeta de Credito").',
     ],
     COLORS.blue,
-    'Guia Rapida v3.6 · Cambios Clave'
+    'Guia Rapida v3.9 · Cambios Clave'
   );
 
   // =========================================================================
-  // CIERRE: RUTINA RAPIDA v3.6
+  // CIERRE: RUTINA RAPIDA v3.9
   // =========================================================================
   ensureSpace(155, 'Resumen Rapido para el Dia a Dia');
 
@@ -394,14 +392,14 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.4);
   doc.setTextColor(...COLORS.amberBright);
-  doc.text('TU RUTINA DIARIA v3.6 EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
+  doc.text('TU RUTINA DIARIA v3.9 EN 5 PASOS SIMPLES', marginX + 14, y + 16.5);
 
   const quickTips = [
-    '1. Sube el logotipo de cada Empresa en Catalogos > Empresas para que sus reportes PDF salgan con su marca.',
-    '2. Carga proyectos ya iniciados en minutos usando "Importar Excel" dentro del Proyecto con la plantilla oficial.',
-    '3. Define el Pronostico de Honorarios en cada obra y revisa en Resumen tu cobertura frente a Gastos de Oficina.',
-    '4. Crea perfiles de Supervisor de Obra (Solo Egresos + Proyectos Asignados) desde Mi Perfil > Gestion de Usuarios.',
-    '5. Descarga reportes PDF/Excel exactos por pestana o por Contratista/Proveedor y limpia tus Conceptos Rapidos con "x".',
+    '1. Usa Resumen (Solo Admin) para comparar Indirectos Reales vs. Honorarios y cierra cada mes con "Realizar Corte".',
+    '2. Selecciona tu Empresa arriba para trabajar con Clientes, Proyectos y Cuentas 100% independientes.',
+    '3. Personaliza tus botones de "Perfiles rapidos" desde Mi Perfil > Gestion de Usuarios > "Editar perfiles rapidos".',
+    '4. Consulta el nuevo modulo "Supabase" (Solo Admin) cuando necesites entrar a tu nube, cambiar correo o activar Plan Pro.',
+    '5. Descarga en cualquier momento este Reporte v3.9 y el Manual Completo v3.9 desde "Manuales / PDF" arriba a la derecha.',
   ];
 
   let ty = y + 42;
@@ -424,7 +422,7 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...COLORS.navy);
-    doc.text('CDO LT - CONTROL DE PROYECTOS · REPORTE DE ACTUALIZACION v3.6', marginX, pageHeight - 20);
+    doc.text('CDO LT - CONTROL DE PROYECTOS · REPORTE DE ACTUALIZACION v3.9', marginX, pageHeight - 20);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
@@ -439,5 +437,5 @@ export function buildClientUpdateReportPDFDocument(): jsPDF {
 
 export function exportClientUpdateReportPDF(): void {
   const doc = buildClientUpdateReportPDFDocument();
-  doc.save('Reporte_Actualizacion_v3.6_CDO_LT.pdf');
+  doc.save('Reporte_Actualizacion_v3.9_CDO_LT.pdf');
 }
