@@ -13,6 +13,8 @@ import {
 } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { CurrencyInput } from '../../components/CurrencyInput';
+import { AutoFitMoney } from '../../components/AutoFitMoney';
 import {
   exportTableToExcel,
   exportTableToPDF,
@@ -2528,19 +2530,18 @@ export const CODCatalogosView: React.FC = () => {
                 )}
               </div>
               <div className="flex gap-2">
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Saldo Inicial {isAdmin ? '*' : '· Solo Admin'}
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                  <CurrencyInput
+                    min={0}
                     required
                     disabled={!isAdmin}
                     value={isAdmin ? accInitial : '0'}
-                    onChange={(e) => setAccInitial(e.target.value)}
-                    className={`w-full px-3 py-2 text-xs font-mono font-bold border rounded-xl focus:outline-hidden ${
+                    onChange={(v) => setAccInitial(v)}
+                    maxTextSize="sm"
+                    className={`w-full px-3 py-2 font-bold border rounded-xl focus:outline-hidden ${
                       isAdmin
                         ? 'bg-slate-50 border-slate-300 focus:border-[#0166FE] focus:bg-white'
                         : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
@@ -2660,15 +2661,14 @@ export const CODCatalogosView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums">
                           {isEditing && isAdmin ? (
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
+                            <CurrencyInput
+                              min={0}
                               value={editAccData.initialBalance}
-                              onChange={(e) =>
-                                setEditAccData({ ...editAccData, initialBalance: e.target.value })
+                              onChange={(v) =>
+                                setEditAccData({ ...editAccData, initialBalance: v })
                               }
-                              className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
+                              maxTextSize="xs"
+                              className="w-36 min-w-[135px] px-2 py-1 border border-amber-400 rounded-lg text-right"
                             />
                           ) : (
                             `$${fmt(acc.initialBalance)}`
@@ -3489,47 +3489,55 @@ export const CODCatalogosView: React.FC = () => {
             <div className="p-5 overflow-y-auto space-y-5">
               {/* 4 Global KPI Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <div className="min-w-0 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                     Total Contratado
                   </div>
-                  <div className="text-lg font-black font-mono text-slate-900 mt-0.5">
-                    ${fmt(statementStats.totalContracted)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(statementStats.totalContracted)}`}
+                    maxSize="lg"
+                    className="font-black text-slate-900 mt-0.5"
+                  />
                   <div className="text-[10px] text-slate-500">
                     En {statementStats.projectsCount} obra(s)
                   </div>
                 </div>
-                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                <div className="min-w-0 bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800 truncate">
                     Fondo Retenido (Real)
                   </div>
-                  <div className="text-lg font-black font-mono text-amber-800 mt-0.5">
-                    ${fmt(statementStats.totalRetained)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(statementStats.totalRetained)}`}
+                    maxSize="lg"
+                    className="font-black text-amber-800 mt-0.5"
+                  />
                   <div className="text-[10px] text-amber-700">
                     Acum. real ${fmt(statementStats.totalRetainedReal)} · Teórica ${fmt(statementStats.totalRetainedTheoretical)}
                   </div>
                 </div>
-                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                <div className="min-w-0 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 truncate">
                     Total Pagado (Neto)
                   </div>
-                  <div className="text-lg font-black font-mono text-emerald-800 mt-0.5">
-                    ${fmt(statementStats.totalPaid)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(statementStats.totalPaid)}`}
+                    maxSize="lg"
+                    className="font-black text-emerald-800 mt-0.5"
+                  />
                   <div className="text-[10px] text-emerald-700">
                     {statementStats.payments.filter((e) => e.approvalStatus === 'autorizado').length}{' '}
                     pago(s) autorizado(s)
                   </div>
                 </div>
-                <div className="bg-[#08264A] text-white rounded-xl p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                <div className="min-w-0 bg-[#08264A] text-white rounded-xl p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
                     Por Pagar Exigible
                   </div>
-                  <div className="text-lg font-black font-mono text-white mt-0.5">
-                    ${fmt(statementStats.totalPendingExigible)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(statementStats.totalPendingExigible)}`}
+                    maxSize="lg"
+                    className="font-black text-white mt-0.5"
+                  />
                   <div className="text-[10px] text-slate-300">Saldo neto pendiente</div>
                 </div>
               </div>

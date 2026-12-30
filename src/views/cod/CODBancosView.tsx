@@ -22,6 +22,7 @@ import {
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import { ReceiptPreviewModal } from '../../components/ReceiptAttachmentControl';
+import { CurrencyInput } from '../../components/CurrencyInput';
 import {
   Landmark,
   Banknote,
@@ -1156,17 +1157,16 @@ export const CODBancosView: React.FC = () => {
 
           {/* Amount, Date, Concept & Reference */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">Monto (MXN) *</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
+              <CurrencyInput
+                min={0.01}
                 required
                 value={trAmount}
-                onChange={(e) => setTrAmount(e.target.value)}
-                placeholder="30000.00"
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border-2 border-indigo-300 rounded-xl focus:outline-hidden focus:border-indigo-600"
+                onChange={(v) => setTrAmount(v)}
+                placeholder="30,000.00"
+                maxTextSize="sm"
+                className="w-full px-3 py-2 font-bold bg-white border-2 border-indigo-300 rounded-xl focus:outline-hidden focus:border-indigo-600"
               />
             </div>
 
@@ -1346,20 +1346,19 @@ export const CODBancosView: React.FC = () => {
               )}
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Saldo Inicial (MXN) {isAdmin ? '*' : '· Solo Admin'}
               </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
+              <CurrencyInput
+                min={0}
                 required
                 disabled={!isAdmin}
                 value={isAdmin ? newAccInitial : '0'}
-                onChange={(e) => setNewAccInitial(e.target.value)}
+                onChange={(v) => setNewAccInitial(v)}
+                maxTextSize="sm"
                 title={!isAdmin ? 'Solo el rol Admin puede asignar saldo inicial' : undefined}
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                className="w-full px-3 py-2 font-bold bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
           </div>
@@ -1551,13 +1550,12 @@ export const CODBancosView: React.FC = () => {
                       onClick={(e) => isEditing && e.stopPropagation()}
                     >
                       {isEditing && isAdmin ? (
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
+                        <CurrencyInput
+                          min={0}
                           value={editForm.initialBalance}
-                          onChange={(e) => setEditForm({ ...editForm, initialBalance: e.target.value })}
-                          className="w-28 px-2 py-1 text-xs text-right font-mono border border-amber-500 rounded bg-white"
+                          onChange={(v) => setEditForm({ ...editForm, initialBalance: v })}
+                          maxTextSize="xs"
+                          className="w-36 min-w-[135px] px-2 py-1 text-right border border-amber-500 rounded bg-white"
                         />
                       ) : (
                         `$${fmt(acc.initialBalance)}`
@@ -1905,19 +1903,18 @@ export const CODBancosView: React.FC = () => {
                   </select>
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
                     Monto a devolver *
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
+                  <CurrencyInput
+                    min={0.01}
                     max={repayingLoan.remainingAmount}
                     required
                     value={repAmount}
-                    onChange={(e) => setRepAmount(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs font-mono font-bold bg-white border-2 border-emerald-400 rounded-xl"
+                    onChange={(v) => setRepAmount(v)}
+                    maxTextSize="sm"
+                    className="w-full px-2.5 py-2 font-bold bg-white border-2 border-emerald-400 rounded-xl"
                   />
                 </div>
 

@@ -8,6 +8,8 @@ import {
 } from '../../components/AdvancedFilterBar';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { CurrencyInput } from '../../components/CurrencyInput';
+import { AutoFitMoney } from '../../components/AutoFitMoney';
 import {
   exportTableToExcel,
   exportTableToPDF,
@@ -793,54 +795,62 @@ export const CODPrestamosView: React.FC = () => {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <div className="bg-slate-900 text-white rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
-            <span>SALDO TOTAL ADEUDADO</span>
-            <DollarSign className="w-4 h-4 text-amber-400" />
+        <div className="min-w-0 bg-slate-900 text-white rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-300">
+            <span className="truncate">SALDO TOTAL ADEUDADO</span>
+            <DollarSign className="w-4 h-4 text-amber-400 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-amber-400 font-mono tabular-nums">
-            ${fmt(summary.totalDebt)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(summary.totalDebt)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-amber-400"
+          />
           <div className="mt-1 text-[11px] text-slate-400">
             Préstamos + Créditos activos por liquidar
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>PRÉSTAMOS PENDIENTES</span>
-            <HandCoins className="w-4 h-4 text-blue-600" />
+        <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-500">
+            <span className="truncate">PRÉSTAMOS PENDIENTES</span>
+            <HandCoins className="w-4 h-4 text-blue-600 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-slate-900 font-mono tabular-nums">
-            ${fmt(summary.loansDebt)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(summary.loansDebt)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-slate-900"
+          />
           <div className="mt-1 text-[11px] text-slate-500">
             Disponible por ejercer:{' '}
             <strong className="font-mono text-[#0166FE]">${fmt(summary.loansAvailableCash)}</strong>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>TARJETAS Y CRÉDITOS BANCARIOS</span>
-            <CreditCard className="w-4 h-4 text-indigo-600" />
+        <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-500">
+            <span className="truncate">TARJETAS Y CRÉDITOS BANCARIOS</span>
+            <CreditCard className="w-4 h-4 text-indigo-600 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-indigo-700 font-mono tabular-nums">
-            ${fmt(summary.cardsDebt)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(summary.cardsDebt)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-indigo-700"
+          />
           <div className="mt-1 text-[11px] text-slate-500">
             Saldo dispuesto pendiente de pago
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>TOTAL ABONADO / PAGADO</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+        <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-500">
+            <span className="truncate">TOTAL ABONADO / PAGADO</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-700 font-mono tabular-nums">
-            ${fmt(summary.totalPaid)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(summary.totalPaid)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-emerald-700"
+          />
           <div className="mt-1 text-[11px] text-slate-500">
             {summary.pendingCount > 0
               ? `${summary.pendingCount} solicitud(es) por autorizar`
@@ -1118,26 +1128,25 @@ export const CODPrestamosView: React.FC = () => {
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-bold text-slate-700 mb-1">
               {kind === 'prestamo'
                 ? 'Monto Total del Préstamo (MXN) *'
                 : 'Saldo Inicial Adeudado (MXN · $0 si inicias en cero) *'}
             </label>
-            <input
-              type="number"
-              step="0.01"
-              min={kind === 'credito_bancario' ? '0' : '0.01'}
+            <CurrencyInput
+              min={kind === 'credito_bancario' ? 0 : 0.01}
               required={kind === 'prestamo'}
               value={originalAmount}
-              onChange={(e) => setOriginalAmount(e.target.value)}
-              placeholder={kind === 'prestamo' ? 'Ej. 50000' : '0.00 (los cargos se suman en Egresos)'}
-              className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border-2 border-amber-400 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
+              onChange={(v) => setOriginalAmount(v)}
+              placeholder={kind === 'prestamo' ? 'Ej. 50,000' : '0.00 (los cargos se suman en Egresos)'}
+              maxTextSize="sm"
+              className="w-full px-3 py-2 font-bold bg-white border-2 border-amber-400 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
             />
           </div>
 
           {editingId && (
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Monto Ya Abonado (MXN){' '}
                 {hasLinkedAbonoExpenses
@@ -1146,18 +1155,17 @@ export const CODPrestamosView: React.FC = () => {
                   ? '· Solo Admin'
                   : ''}
               </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
+              <CurrencyInput
+                min={0}
                 disabled={hasLinkedAbonoExpenses || !isAdmin}
                 value={
                   hasLinkedAbonoExpenses || !isAdmin
                     ? String(editingLoan?.paidAmount ?? 0)
                     : paidAmountInput
                 }
-                onChange={(e) => setPaidAmountInput(e.target.value)}
-                className={`w-full px-3 py-2 text-xs font-mono font-bold border rounded-xl focus:outline-hidden ${
+                onChange={(v) => setPaidAmountInput(v)}
+                maxTextSize="sm"
+                className={`w-full px-3 py-2 font-bold border rounded-xl focus:outline-hidden ${
                   hasLinkedAbonoExpenses || !isAdmin
                     ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
                     : 'bg-emerald-50 border-emerald-300 focus:border-emerald-500'
@@ -1746,13 +1754,12 @@ export const CODPrestamosView: React.FC = () => {
                               <label className="block text-[10px] font-bold text-slate-700 mb-1">
                                 Monto del Abono (Pendiente: ${fmt(row.remainingAmount)})
                               </label>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0.01"
+                              <CurrencyInput
+                                min={0.01}
                                 value={paymentAmount}
-                                onChange={(e) => setPaymentAmount(e.target.value)}
-                                className="w-36 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-amber-400 rounded-lg"
+                                onChange={(v) => setPaymentAmount(v)}
+                                maxTextSize="sm"
+                                className="w-44 min-w-[160px] px-2.5 py-1.5 font-bold bg-white border border-amber-400 rounded-lg"
                               />
                             </div>
 

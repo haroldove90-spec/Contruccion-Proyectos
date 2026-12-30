@@ -13,6 +13,7 @@ import {
   RecordDetailField,
 } from '../../lib/exportUtils';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
+import { AutoFitMoney } from '../../components/AutoFitMoney';
 import {
   TrendingUp,
   TrendingDown,
@@ -953,57 +954,63 @@ export const CODResumenView: React.FC = () => {
 
       {/* KPI Strip (Montos Reales) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>TOTAL DE INGRESOS (Cobros)</span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
+        <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-500">
+            <span className="truncate">TOTAL DE INGRESOS (Cobros)</span>
+            <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-700 font-mono tabular-nums">
-            ${fmt(consolidado.totalIngresos)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(consolidado.totalIngresos)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-emerald-700"
+          />
           <div className="mt-1 text-[11px] text-slate-500">
             {consolidado.incomeCount} cobros registrados · Montos Reales
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>TOTAL DE EGRESOS (Gastos / Compras)</span>
-            <TrendingDown className="w-4 h-4 text-rose-600" />
+        <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-500">
+            <span className="truncate">TOTAL DE EGRESOS (Gastos / Compras)</span>
+            <TrendingDown className="w-4 h-4 text-rose-600 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-rose-700 font-mono tabular-nums">
-            ${fmt(consolidado.totalEgresos)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(consolidado.totalEgresos)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-rose-700"
+          />
           <div className="mt-1 text-[11px] text-slate-500">
             {consolidado.expenseCount} egresos autorizados · obra y oficina
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>FLUJO DE CAJA NETO</span>
-            <Wallet className="w-4 h-4 text-blue-600" />
+        <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-500">
+            <span className="truncate">FLUJO DE CAJA NETO</span>
+            <Wallet className="w-4 h-4 text-blue-600 shrink-0" />
           </div>
-          <div
-            className={`mt-2 text-2xl font-black font-mono tabular-nums ${
+          <AutoFitMoney
+            text={`$${fmt(consolidado.flujoNeto)}`}
+            maxSize="2xl"
+            className={`mt-2 font-black ${
               consolidado.flujoNeto >= 0 ? 'text-slate-900' : 'text-rose-700'
             }`}
-          >
-            ${fmt(consolidado.flujoNeto)}
-          </div>
+          />
           <div className="mt-1 text-[11px] text-slate-500">
             Fórmula: Ingresos − Egresos (Flujo real)
           </div>
         </div>
 
-        <div className="bg-slate-900 text-white border border-slate-800 rounded-2xl p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
-            <span>SALDO EN BANCOS Y EFECTIVO</span>
-            <Landmark className="w-4 h-4 text-amber-400" />
+        <div className="min-w-0 bg-slate-900 text-white border border-slate-800 rounded-2xl p-4 shadow-2xs">
+          <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-300">
+            <span className="truncate">SALDO EN BANCOS Y EFECTIVO</span>
+            <Landmark className="w-4 h-4 text-amber-400 shrink-0" />
           </div>
-          <div className="mt-2 text-2xl font-black text-amber-400 font-mono tabular-nums">
-            ${fmt(consolidado.saldoBancos)}
-          </div>
+          <AutoFitMoney
+            text={`$${fmt(consolidado.saldoBancos)}`}
+            maxSize="2xl"
+            className="mt-2 font-black text-amber-400"
+          />
           <button
             onClick={() => setActiveModule('cdo_bancos')}
             className="mt-1 text-[11px] text-slate-300 hover:text-amber-300 underline cursor-pointer"
@@ -1478,48 +1485,56 @@ export const CODResumenView: React.FC = () => {
 
             return (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                <div className="min-w-0 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     {card1Label}
                   </div>
-                  <div className="text-lg font-black font-mono text-slate-900 mt-1">
-                    ${fmt(card1Value)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(card1Value)}`}
+                    maxSize="lg"
+                    className="font-black text-slate-900 mt-1"
+                  />
                   <div className="text-[10px] text-slate-500 mt-0.5">{card1Sub}</div>
                 </div>
 
-                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+                <div className="min-w-0 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
                     {card2Label}
                   </div>
-                  <div className="text-lg font-black font-mono text-emerald-800 mt-1">
-                    ${fmt(card2Value)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(card2Value)}`}
+                    maxSize="lg"
+                    className="font-black text-emerald-800 mt-1"
+                  />
                   <div className="text-[10px] text-emerald-700 mt-0.5">{card2Sub}</div>
                 </div>
 
-                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+                <div className="min-w-0 bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
                     {card3Label}
                   </div>
-                  <div className="text-lg font-black font-mono text-amber-900 mt-1">
-                    ${fmt(card3Value)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(card3Value)}`}
+                    maxSize="lg"
+                    className="font-black text-amber-900 mt-1"
+                  />
                   <div className="text-[10px] text-amber-800 mt-0.5">{card3Sub}</div>
                 </div>
 
-                <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-3.5">
+                <div className="min-w-0 bg-sky-50/70 border border-sky-200 rounded-xl p-3.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-sky-900">
                     {card4Label}
                   </div>
-                  <div className="text-lg font-black font-mono text-sky-900 mt-1">
-                    ${fmt(card4Value)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(card4Value)}`}
+                    maxSize="lg"
+                    className="font-black text-sky-900 mt-1"
+                  />
                   <div className="text-[10px] text-sky-800 mt-0.5">{card4Sub}</div>
                 </div>
 
                 <div
-                  className={`rounded-xl p-3.5 border ${
+                  className={`min-w-0 rounded-xl p-3.5 border ${
                     netVal >= 0
                       ? 'bg-[#08264A] border-slate-800 text-white'
                       : 'bg-rose-50 border-rose-300 text-rose-950'
@@ -1532,13 +1547,13 @@ export const CODResumenView: React.FC = () => {
                   >
                     {card5Label}
                   </div>
-                  <div
-                    className={`text-lg font-black font-mono mt-1 ${
+                  <AutoFitMoney
+                    text={`${netVal >= 0 ? '+' : '-'}$${fmt(Math.abs(netVal))}`}
+                    maxSize="lg"
+                    className={`font-black mt-1 ${
                       netVal >= 0 ? 'text-white' : 'text-rose-700'
                     }`}
-                  >
-                    {netVal >= 0 ? '+' : '-'}${fmt(Math.abs(netVal))}
-                  </div>
+                  />
                   <div
                     className={`text-[10px] mt-0.5 ${
                       netVal >= 0 ? 'text-slate-300' : 'text-rose-700'

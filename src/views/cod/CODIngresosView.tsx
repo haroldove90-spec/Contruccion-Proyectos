@@ -17,6 +17,7 @@ import {
   ReceiptAttachmentInput,
   ReceiptPreviewModal,
 } from '../../components/ReceiptAttachmentControl';
+import { CurrencyInput } from '../../components/CurrencyInput';
 import {
   PlusCircle,
   CheckCircle2,
@@ -712,19 +713,18 @@ export const CODIngresosView: React.FC = () => {
               </div>
             )}
             {quickAdd === 'account' && (
-              <div className="w-full sm:w-40">
+              <div className="w-full sm:w-44 min-w-0">
                 <label className="block text-[11px] font-bold text-amber-900 mb-1">
                   Saldo Inicial {isAdmin ? '' : '(Solo Admin)'}:
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   disabled={!isAdmin}
                   value={isAdmin ? quickInitialBal : '0'}
-                  onChange={(e) => setQuickInitialBal(e.target.value)}
+                  onChange={(v) => setQuickInitialBal(v)}
+                  maxTextSize="xs"
                   title={!isAdmin ? 'Solo el rol Admin puede asignar saldo inicial a una cuenta' : undefined}
-                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
+                  className="w-full px-3 py-1.5 bg-white border border-amber-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             )}
@@ -949,28 +949,27 @@ export const CODIngresosView: React.FC = () => {
                   </button>
                 </div>
               </div>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
+              <CurrencyInput
+                min={0.01}
                 required
                 value={subtotalInput}
-                onChange={(e) => setSubtotalInput(e.target.value)}
+                onChange={(v) => setSubtotalInput(v)}
                 placeholder="0.00"
-                className="w-full px-3 py-2 text-sm font-mono font-bold text-slate-900 bg-white border-2 border-emerald-400 rounded-xl focus:outline-hidden focus:border-emerald-600"
+                maxTextSize="sm"
+                className="w-full px-3 py-2 font-bold text-slate-900 bg-white border-2 border-emerald-400 rounded-xl focus:outline-hidden focus:border-emerald-600"
               />
             </div>
 
-            <div className="bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-col justify-center">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>
+            <div className="min-w-0 bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-col justify-center">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                <span className="truncate">
                   {amountInputType === 'exento'
                     ? 'IVA 0% (Sin IVA):'
                     : amountInputType === 'con_iva'
                     ? 'Subtotal s/IVA:'
                     : 'IVA (16%):'}
                 </span>
-                <span className="font-mono tabular-nums font-semibold">
+                <span className="font-mono tabular-nums font-semibold whitespace-nowrap shrink-0">
                   $
                   {fmt(
                     amountInputType === 'exento'
@@ -981,9 +980,9 @@ export const CODIngresosView: React.FC = () => {
                   )}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-sm font-black text-amber-400 mt-1">
-                <span>Total a Depositar:</span>
-                <span className="font-mono tabular-nums">${fmt(calculatedTotal)}</span>
+              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-black text-amber-400 mt-1">
+                <span className="truncate">Total a Depositar:</span>
+                <span className="font-mono tabular-nums whitespace-nowrap shrink-0">${fmt(calculatedTotal)}</span>
               </div>
             </div>
           </div>

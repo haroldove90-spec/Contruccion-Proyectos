@@ -26,6 +26,7 @@ import {
   ReceiptAttachmentInput,
   ReceiptPreviewModal,
 } from '../../components/ReceiptAttachmentControl';
+import { CurrencyInput } from '../../components/CurrencyInput';
 import {
   PlusCircle,
   MessageSquare,
@@ -1553,19 +1554,18 @@ export const CODEgresosView: React.FC = () => {
               </div>
             )}
             {quickAdd === 'account' && (
-              <div className="w-full sm:w-40">
+              <div className="w-full sm:w-44 min-w-0">
                 <label className="block text-[11px] font-bold text-amber-900 mb-1">
                   Saldo Inicial {isAdmin ? '' : '(Solo Admin)'}:
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   disabled={!isAdmin}
                   value={isAdmin ? quickInitialBal : '0'}
-                  onChange={(e) => setQuickInitialBal(e.target.value)}
+                  onChange={(v) => setQuickInitialBal(v)}
+                  maxTextSize="xs"
                   title={!isAdmin ? 'Solo el rol Admin puede asignar saldo inicial a una cuenta' : undefined}
-                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
+                  className="w-full px-3 py-1.5 bg-white border border-amber-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
             )}
@@ -2059,21 +2059,20 @@ export const CODEgresosView: React.FC = () => {
                   </button>
                 </div>
               </div>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
+              <CurrencyInput
+                min={0.01}
                 required
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(v) => setAmountInput(v)}
                 placeholder="0.00"
-                className="w-full px-3 py-2 text-sm font-mono font-bold text-slate-900 bg-white border-2 border-rose-300 rounded-xl focus:outline-hidden focus:border-rose-500"
+                maxTextSize="sm"
+                className="w-full px-3 py-2 font-bold text-slate-900 bg-white border-2 border-rose-300 rounded-xl focus:outline-hidden focus:border-rose-500"
               />
             </div>
 
-            <div className="bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-col justify-center">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>
+            <div className="min-w-0 bg-slate-900 text-white rounded-xl px-4 py-2.5 flex flex-col justify-center">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                <span className="truncate">
                   {effectiveRetentionAmount > 0
                     ? 'Importe Bruto:'
                     : amountInputType === 'exento'
@@ -2082,7 +2081,7 @@ export const CODEgresosView: React.FC = () => {
                     ? 'Subtotal s/IVA:'
                     : 'IVA (16%):'}
                 </span>
-                <span className="font-mono tabular-nums font-semibold">
+                <span className="font-mono tabular-nums font-semibold whitespace-nowrap shrink-0">
                   $
                   {fmt(
                     effectiveRetentionAmount > 0
@@ -2095,8 +2094,8 @@ export const CODEgresosView: React.FC = () => {
                   )}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-sm font-black text-amber-400 mt-1">
-                <span>
+              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-black text-amber-400 mt-1">
+                <span className="truncate">
                   {effectiveRetentionAmount > 0
                     ? isUsingDirectCard
                       ? 'Neto a Tarjeta:'
@@ -2105,7 +2104,7 @@ export const CODEgresosView: React.FC = () => {
                     ? 'Cargo a Tarjeta:'
                     : 'Total Egreso:'}
                 </span>
-                <span className="font-mono tabular-nums">${fmt(total)}</span>
+                <span className="font-mono tabular-nums whitespace-nowrap shrink-0">${fmt(total)}</span>
               </div>
             </div>
           </div>
@@ -2247,14 +2246,12 @@ export const CODEgresosView: React.FC = () => {
                 />
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] font-bold text-blue-950 mb-1">
                   Monto Retenido ($) {retentionMode === 'amount' ? '(Fijo manual)' : ''}
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={
                     retentionMode === 'amount'
                       ? retentionAmountInput
@@ -2262,8 +2259,7 @@ export const CODEgresosView: React.FC = () => {
                       ? String(effectiveRetentionAmount)
                       : '0'
                   }
-                  onChange={(e) => {
-                    const raw = e.target.value;
+                  onChange={(raw) => {
                     setRetentionTouched(true);
                     setRetentionMode('amount');
                     setRetentionAmountInput(raw);

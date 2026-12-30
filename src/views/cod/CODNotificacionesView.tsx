@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useCOD, CDONotification, getDisplayTrackingFolio } from '../../context/CODContext';
 import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
+import { AutoFitMoney } from '../../components/AutoFitMoney';
 import { exportTableToExcel, exportTableToPDF } from '../../lib/exportUtils';
 import {
   Bell,
@@ -469,11 +470,13 @@ export const CODNotificacionesView: React.FC = () => {
                 <div className="flex flex-col sm:items-end justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2">
                     {n.amount !== undefined && (
-                      <div className="text-left lg:text-right mr-2">
+                      <div className="min-w-0 max-w-[210px] text-left lg:text-right mr-2">
                         <div className="text-[10px] font-bold uppercase text-slate-400">Importe</div>
-                        <div className="text-lg font-black font-mono tabular-nums text-[#08264A]">
-                          ${fmt(n.amount)}
-                        </div>
+                        <AutoFitMoney
+                          text={`$${fmt(n.amount)}`}
+                          maxSize="lg"
+                          className="font-black text-[#08264A]"
+                        />
                       </div>
                     )}
 

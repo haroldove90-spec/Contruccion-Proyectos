@@ -1,6 +1,7 @@
 import React from 'react';
 import { Search, Calendar, HardHat, DollarSign, RotateCcw, Users } from 'lucide-react';
 import type { CODCostCenter, CODClient } from '../context/CODContext';
+import { CurrencyInput } from './CurrencyInput';
 
 export interface AdvancedFilterState {
   search: string;
@@ -213,14 +214,13 @@ export const AdvancedFilterBar: React.FC<AdvancedFilterBarProps> = ({
               <option value="min">&gt;=</option>
               <option value="max">&lt;=</option>
             </select>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
+            <CurrencyInput
+              min={0}
               value={filter.amountValue}
-              onChange={(e) => onChange({ ...filter, amountValue: e.target.value })}
+              onChange={(v) => onChange({ ...filter, amountValue: v })}
               placeholder="Total o s/IVA"
-              className="w-full min-w-0 px-2 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-r-lg focus:outline-hidden focus:border-[#0166FE]"
+              maxTextSize="xs"
+              className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded-r-lg focus:outline-hidden focus:border-[#0166FE]"
             />
           </div>
         </div>

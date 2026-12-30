@@ -18,6 +18,8 @@ import { RecordDetailModal } from '../../components/RecordDetailModal';
 import { ConfirmActionModal } from '../../components/ConfirmActionModal';
 import { ReceiptPreviewModal } from '../../components/ReceiptAttachmentControl';
 import { ProjectExcelImportModal } from '../../components/ProjectExcelImportModal';
+import { CurrencyInput } from '../../components/CurrencyInput';
+import { AutoFitMoney } from '../../components/AutoFitMoney';
 import {
   exportTableToExcel,
   exportTableToPDF,
@@ -2078,14 +2080,13 @@ export const CODProyectosView: React.FC = () => {
                   <label className="block text-[11px] font-bold text-amber-300 mb-1">
                     Valor Obra / Venta Cliente ($)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                  <CurrencyInput
+                    min={0}
                     value={editForm.contractValue}
-                    onChange={(e) => setEditForm({ ...editForm, contractValue: e.target.value })}
+                    onChange={(v) => setEditForm({ ...editForm, contractValue: v })}
                     placeholder="0.00"
-                    className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                    maxTextSize="sm"
+                    className="w-full px-3 py-2 font-bold bg-white text-slate-900 rounded-xl"
                   />
                 </div>
               )}
@@ -2093,16 +2094,15 @@ export const CODProyectosView: React.FC = () => {
                 <label className="block text-[11px] font-bold text-slate-300 mb-1">
                   Presupuesto Costo Base ($)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={editForm.estimatedCostBudget}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, estimatedCostBudget: e.target.value })
+                  onChange={(v) =>
+                    setEditForm({ ...editForm, estimatedCostBudget: v })
                   }
                   placeholder="0.00"
-                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                  maxTextSize="sm"
+                  className="w-full px-3 py-2 font-bold bg-white text-slate-900 rounded-xl"
                 />
               </div>
               {!isExpensesOnlyUser && (
@@ -2110,16 +2110,15 @@ export const CODProyectosView: React.FC = () => {
                   <label className="block text-[11px] font-bold text-emerald-300 mb-1">
                     Honorario Pronosticado ($)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                  <CurrencyInput
+                    min={0}
                     value={editForm.forecastFeeAmount}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, forecastFeeAmount: e.target.value })
+                    onChange={(v) =>
+                      setEditForm({ ...editForm, forecastFeeAmount: v })
                     }
                     placeholder="0.00"
-                    className="w-full px-3 py-2 text-xs font-mono font-bold bg-white text-slate-900 rounded-xl"
+                    maxTextSize="sm"
+                    className="w-full px-3 py-2 font-bold bg-white text-slate-900 rounded-xl"
                   />
                 </div>
               )}
@@ -2150,22 +2149,21 @@ export const CODProyectosView: React.FC = () => {
                     Sumar rubros al Presupuesto Costo Base
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
                   {ALL_EXPENSE_CATEGORIES.map((cat) => (
-                    <div key={cat}>
+                    <div key={cat} className="min-w-0">
                       <label className="block text-[10px] font-semibold text-slate-300 mb-0.5 truncate">
                         {EXPENSE_CATEGORY_LABELS[cat]}
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
+                      <CurrencyInput
+                        min={0}
                         value={editCatBudgets[cat] ?? ''}
-                        onChange={(e) =>
-                          setEditCatBudgets((prev) => ({ ...prev, [cat]: e.target.value }))
+                        onChange={(v) =>
+                          setEditCatBudgets((prev) => ({ ...prev, [cat]: v }))
                         }
                         placeholder="0.00"
-                        className="w-full px-2 py-1.5 text-xs font-mono font-bold bg-white text-slate-900 rounded-lg"
+                        maxTextSize="xs"
+                        className="w-full px-2.5 py-1.5 font-bold bg-white text-slate-900 rounded-lg"
                       />
                     </div>
                   ))}
@@ -2367,15 +2365,17 @@ export const CODProyectosView: React.FC = () => {
             <button
               type="button"
               onClick={() => setDetailTab('ingresos')}
-              className="text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
+              className="min-w-0 text-left bg-white border border-slate-200 hover:border-emerald-300 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
             >
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                <span>INGRESOS DEL PROYECTO</span>
-                <TrendingUp className="w-4 h-4 text-emerald-600" />
+              <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500">
+                <span className="truncate">INGRESOS DEL PROYECTO</span>
+                <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
               </div>
-              <div className="mt-2 text-xl font-black text-emerald-700 font-mono tabular-nums">
-                ${fmt(totalIngresos)}
-              </div>
+              <AutoFitMoney
+                text={`$${fmt(totalIngresos)}`}
+                maxSize="xl"
+                className="mt-2 font-black text-emerald-700"
+              />
               <div className="mt-1 text-[11px] text-slate-500">
                 {activeIncomesCount} ingreso(s) · {taxMode === 'con_iva' ? 'c/IVA' : 's/IVA'}
               </div>
@@ -2385,15 +2385,17 @@ export const CODProyectosView: React.FC = () => {
           <button
             type="button"
             onClick={() => setDetailTab('egresos')}
-            className="text-left bg-white border border-slate-200 hover:border-rose-300 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
+            className="min-w-0 text-left bg-white border border-slate-200 hover:border-rose-300 rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-              <span>EGRESOS DE OBRA</span>
-              <TrendingDown className="w-4 h-4 text-rose-600" />
+            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500">
+              <span className="truncate">EGRESOS DE OBRA</span>
+              <TrendingDown className="w-4 h-4 text-rose-600 shrink-0" />
             </div>
-            <div className="mt-2 text-xl font-black text-rose-700 font-mono tabular-nums">
-              ${fmt(totalEgresos)}
-            </div>
+            <AutoFitMoney
+              text={`$${fmt(totalEgresos)}`}
+              maxSize="xl"
+              className="mt-2 font-black text-rose-700"
+            />
             <div className="mt-1 text-[11px] text-slate-500">
               {authExpensesCount} egreso(s) directos
               {pendingExpensesCount > 0 ? ` · ${pendingExpensesCount} pend.` : ''}
@@ -2401,18 +2403,18 @@ export const CODProyectosView: React.FC = () => {
           </button>
 
           {!isExpensesOnlyUser && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                <span>REMANENTE / UTILIDAD</span>
-                <Wallet className="w-4 h-4 text-[#08264A]" />
+            <div className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500">
+                <span className="truncate">REMANENTE / UTILIDAD</span>
+                <Wallet className="w-4 h-4 text-[#08264A] shrink-0" />
               </div>
-              <div
-                className={`mt-2 text-xl font-black font-mono tabular-nums ${
+              <AutoFitMoney
+                text={`${flujoNeto >= 0 ? '+' : '-'}$${fmt(Math.abs(flujoNeto))}`}
+                maxSize="xl"
+                className={`mt-2 font-black ${
                   flujoNeto >= 0 ? 'text-[#08264A]' : 'text-rose-700'
                 }`}
-              >
-                {flujoNeto >= 0 ? '+' : '-'}${fmt(Math.abs(flujoNeto))}
-              </div>
+              />
               <div className="mt-1 text-[11px] text-slate-500">
                 {totalIngresos > 0
                   ? `Flujo neto obra · Margen ${marginPct.toFixed(1)}%`
@@ -2425,25 +2427,26 @@ export const CODProyectosView: React.FC = () => {
             <button
               type="button"
               onClick={() => setDetailTab('presupuesto')}
-              className={`text-left rounded-2xl p-4 shadow-2xs border transition-colors cursor-pointer ${
+              className={`min-w-0 text-left rounded-2xl p-4 shadow-2xs border transition-colors cursor-pointer ${
                 saldoDisponibleFueraHonorarios >= 0
                   ? 'bg-sky-50/70 border-sky-300 hover:border-sky-400'
                   : 'bg-rose-50/70 border-rose-300 hover:border-rose-400'
               }`}
               title="Saldo real disponible de la obra descontando los honorarios/utilidades ya reconocidos"
             >
-              <div className="flex items-center justify-between text-[11px] font-bold text-sky-900">
-                <span>DISPONIBLE FUERA DE HONORARIOS</span>
-                <Scale className="w-4 h-4 text-[#0166FE]" />
+              <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-sky-900">
+                <span className="truncate">DISPONIBLE FUERA DE HONORARIOS</span>
+                <Scale className="w-4 h-4 text-[#0166FE] shrink-0" />
               </div>
-              <div
-                className={`mt-2 text-xl font-black font-mono tabular-nums ${
+              <AutoFitMoney
+                text={`${saldoDisponibleFueraHonorarios >= 0 ? '+' : '-'}$${fmt(
+                  Math.abs(saldoDisponibleFueraHonorarios)
+                )}`}
+                maxSize="xl"
+                className={`mt-2 font-black ${
                   saldoDisponibleFueraHonorarios >= 0 ? 'text-[#08264A]' : 'text-rose-700'
                 }`}
-              >
-                {saldoDisponibleFueraHonorarios >= 0 ? '+' : '-'}$
-                {fmt(Math.abs(saldoDisponibleFueraHonorarios))}
-              </div>
+              />
               <div className="mt-1 text-[10px] text-slate-600 leading-tight">
                 Hon. reconocible: ${fmt(projectFeeMetrics.recognizedFeeAmount)} · Tras retiros: $
                 {fmt(saldoTrasRetiros)}
@@ -2454,19 +2457,21 @@ export const CODProyectosView: React.FC = () => {
           <button
             type="button"
             onClick={() => setDetailTab('contratistas')}
-            className={`text-left rounded-2xl p-4 shadow-2xs border transition-colors cursor-pointer ${
+            className={`min-w-0 text-left rounded-2xl p-4 shadow-2xs border transition-colors cursor-pointer ${
               porPagarContratistas > 0
                 ? 'bg-amber-50/70 border-amber-300 hover:border-amber-400'
                 : 'bg-white border-slate-200 hover:border-slate-300'
             }`}
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
-              <span>POR PAGAR CONTRAT. / PROV.</span>
-              <Briefcase className="w-4 h-4 text-amber-600" />
+            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-600">
+              <span className="truncate">POR PAGAR CONTRAT. / PROV.</span>
+              <Briefcase className="w-4 h-4 text-amber-600 shrink-0" />
             </div>
-            <div className="mt-2 text-xl lg:text-2xl font-black text-amber-800 font-mono tabular-nums">
-              ${fmt(porPagarContratistas)}
-            </div>
+            <AutoFitMoney
+              text={`$${fmt(porPagarContratistas)}`}
+              maxSize="xl"
+              className="mt-2 font-black text-amber-800"
+            />
             <div className="mt-1 text-[11px] text-slate-600">
               {contractorLedger.length} contratista(s)/prov. · Ver saldos
             </div>
@@ -2475,15 +2480,17 @@ export const CODProyectosView: React.FC = () => {
           <button
             type="button"
             onClick={() => setDetailTab('prestamos')}
-            className="text-left bg-slate-900 text-white hover:bg-black rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
+            className="min-w-0 text-left bg-slate-900 text-white hover:bg-black rounded-2xl p-4 shadow-2xs transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
-              <span>DEUDA PRÉSTAMOS / TARJETAS</span>
-              <CreditCard className="w-4 h-4 text-amber-400" />
+            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-300">
+              <span className="truncate">DEUDA PRÉSTAMOS / TARJETAS</span>
+              <CreditCard className="w-4 h-4 text-amber-400 shrink-0" />
             </div>
-            <div className="mt-2 text-xl lg:text-2xl font-black text-amber-400 font-mono tabular-nums">
-              ${fmt(deudaPrestamos)}
-            </div>
+            <AutoFitMoney
+              text={`$${fmt(deudaPrestamos)}`}
+              maxSize="xl"
+              className="mt-2 font-black text-amber-400"
+            />
             <div className="mt-1 text-[11px] text-slate-400">
               {activeLoansCount} crédito(s) / tarjeta(s) en obra
             </div>
@@ -2835,79 +2842,87 @@ export const CODProyectosView: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5">
-                    <div className="bg-white border border-emerald-200/80 rounded-xl p-3">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">
+                    <div className="min-w-0 bg-white border border-emerald-200/80 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500 truncate">
                         Honorario Pronosticado
                       </div>
-                      <div className="text-base font-black font-mono text-slate-900 mt-0.5">
-                        ${fmt(projectFeeMetrics.forecastFeeAmount)}
-                      </div>
+                      <AutoFitMoney
+                        text={`$${fmt(projectFeeMetrics.forecastFeeAmount)}`}
+                        maxSize="base"
+                        className="font-black text-slate-900 mt-0.5"
+                      />
                     </div>
-                    <div className="bg-white border border-emerald-200/80 rounded-xl p-3">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">
+                    <div className="min-w-0 bg-white border border-emerald-200/80 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500 truncate">
                         % Avance Erogado
                       </div>
                       <div className="text-base font-black font-mono text-[#08264A] mt-0.5">
                         {projectFeeMetrics.progressPct.toFixed(1)}%
                       </div>
                     </div>
-                    <div className="bg-emerald-600 text-white rounded-xl p-3">
-                      <div className="text-[10px] font-bold uppercase text-emerald-100">
+                    <div className="min-w-0 bg-emerald-600 text-white rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-emerald-100 truncate">
                         Reconocible Hoy
                       </div>
-                      <div className="text-base font-black font-mono mt-0.5">
-                        ${fmt(projectFeeMetrics.recognizedFeeAmount)}
-                      </div>
+                      <AutoFitMoney
+                        text={`$${fmt(projectFeeMetrics.recognizedFeeAmount)}`}
+                        maxSize="base"
+                        className="font-black mt-0.5"
+                      />
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-xl p-3">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">
+                    <div className="min-w-0 bg-white border border-slate-200 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500 truncate">
                         Ya Retirado (Banco + Man.)
                       </div>
-                      <div className="text-base font-black font-mono text-slate-700 mt-0.5">
-                        ${fmt(projectFeeMetrics.withdrawnFeeAmount)}
-                      </div>
-                      <div className="text-[9px] text-slate-500 font-mono">
+                      <AutoFitMoney
+                        text={`$${fmt(projectFeeMetrics.withdrawnFeeAmount)}`}
+                        maxSize="base"
+                        className="font-black text-slate-700 mt-0.5"
+                      />
+                      <div className="text-[9px] text-slate-500 font-mono truncate">
                         Banco: ${fmt(projectFeeMetrics.bankWithdrawnFee)} · Manual: ${fmt(projectFeeMetrics.manualWithdrawnFee)}
                       </div>
                     </div>
-                    <div className="bg-[#08264A] text-white rounded-xl p-3">
-                      <div className="text-[10px] font-bold uppercase text-[#00ABD0]">
+                    <div className="min-w-0 bg-[#08264A] text-white rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-[#00ABD0] truncate">
                         Disponible por Retirar
                       </div>
-                      <div className="text-base font-black font-mono mt-0.5">
-                        ${fmt(projectFeeMetrics.availableToWithdraw)}
-                      </div>
+                      <AutoFitMoney
+                        text={`$${fmt(projectFeeMetrics.availableToWithdraw)}`}
+                        maxSize="base"
+                        className="font-black mt-0.5"
+                      />
                     </div>
-                    <div className="bg-sky-50 border border-sky-300 rounded-xl p-3">
-                      <div className="text-[10px] font-bold uppercase text-sky-900">
+                    <div className="min-w-0 bg-sky-50 border border-sky-300 rounded-xl p-3">
+                      <div className="text-[10px] font-bold uppercase text-sky-900 truncate">
                         Saldo Obra Fuera Hon.
                       </div>
-                      <div
-                        className={`text-base font-black font-mono mt-0.5 ${
+                      <AutoFitMoney
+                        text={`${saldoDisponibleFueraHonorarios >= 0 ? '+' : '-'}$${fmt(
+                          Math.abs(saldoDisponibleFueraHonorarios)
+                        )}`}
+                        maxSize="base"
+                        className={`font-black mt-0.5 ${
                           saldoDisponibleFueraHonorarios >= 0 ? 'text-[#08264A]' : 'text-rose-700'
                         }`}
-                      >
-                        {saldoDisponibleFueraHonorarios >= 0 ? '+' : '-'}$
-                        {fmt(Math.abs(saldoDisponibleFueraHonorarios))}
-                      </div>
+                      />
                     </div>
                   </div>
 
                   {!isReadOnlyUser && (
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end pt-2 border-t border-emerald-200/80">
-                      <div className="md:col-span-4">
+                      <div className="md:col-span-4 min-w-0">
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Pronóstico de Honorario / Utilidad ($)
                         </label>
                         <div className="flex gap-1.5">
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                          <CurrencyInput
+                            min={0}
                             value={feeForecastInput !== '' ? feeForecastInput : String(proj.forecastFeeAmount || '')}
-                            onChange={(e) => setFeeForecastInput(e.target.value)}
-                            placeholder="Ej. 250000"
-                            className="flex-1 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
+                            onChange={(v) => setFeeForecastInput(v)}
+                            placeholder="Ej. 250,000"
+                            maxTextSize="xs"
+                            className="flex-1 px-2.5 py-1.5 font-bold bg-white border border-slate-300 rounded-lg"
                           />
                           <button
                             type="button"
@@ -2925,19 +2940,18 @@ export const CODProyectosView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="md:col-span-4">
+                      <div className="md:col-span-4 min-w-0">
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Registrar Retiro de Honorarios (+$)
                         </label>
                         <div className="flex gap-1.5">
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                          <CurrencyInput
+                            min={0}
                             value={feeQuickAddInput}
-                            onChange={(e) => setFeeQuickAddInput(e.target.value)}
+                            onChange={(v) => setFeeQuickAddInput(v)}
                             placeholder="Monto a retirar hoy"
-                            className="flex-1 px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
+                            maxTextSize="xs"
+                            className="flex-1 px-2.5 py-1.5 font-bold bg-white border border-slate-300 rounded-lg"
                           />
                           <button
                             type="button"
@@ -2956,19 +2970,18 @@ export const CODProyectosView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="md:col-span-4">
+                      <div className="md:col-span-4 min-w-0">
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Ajustar Total Retirado Acumulado ($)
                         </label>
                         <div className="flex gap-1.5">
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                          <CurrencyInput
+                            min={0}
                             value={feeWithdrawnInput !== '' ? feeWithdrawnInput : String(proj.feeWithdrawnAmount || '')}
-                            onChange={(e) => setFeeWithdrawnInput(e.target.value)}
+                            onChange={(v) => setFeeWithdrawnInput(v)}
                             placeholder="0.00"
-                            className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                            maxTextSize="xs"
+                            className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
                           />
                           <button
                             type="button"
@@ -3348,17 +3361,16 @@ export const CODProyectosView: React.FC = () => {
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">Importe ($) *</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                    <CurrencyInput
+                      min={0.01}
                       required
                       value={projAdjAmount}
-                      onChange={(e) => setProjAdjAmount(e.target.value)}
+                      onChange={(v) => setProjAdjAmount(v)}
                       placeholder="0.00"
-                      className="w-full px-2.5 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
+                      maxTextSize="sm"
+                      className="w-full px-2.5 py-2 font-bold bg-white border border-slate-300 rounded-xl"
                     />
                   </div>
 
@@ -4416,37 +4428,45 @@ export const CODProyectosView: React.FC = () => {
 
               {/* Summary Row inside tab */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase">Total Contratado en Obra</div>
-                  <div className="mt-1 text-lg font-black text-slate-900 font-mono tabular-nums">
-                    ${fmt(totalContratadoObra)}
-                  </div>
+                <div className="min-w-0 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase truncate">Total Contratado en Obra</div>
+                  <AutoFitMoney
+                    text={`$${fmt(totalContratadoObra)}`}
+                    maxSize="lg"
+                    className="mt-1 font-black text-slate-900"
+                  />
                 </div>
-                <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
-                  <div className="text-[11px] font-bold text-emerald-800 uppercase">
+                <div className="min-w-0 p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                  <div className="text-[11px] font-bold text-emerald-800 uppercase truncate">
                     Pagado a Contratistas (Real)
                   </div>
-                  <div className="mt-1 text-lg font-black text-emerald-700 font-mono tabular-nums">
-                    ${fmt(totalPagadoContratistas)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(totalPagadoContratistas)}`}
+                    maxSize="lg"
+                    className="mt-1 font-black text-emerald-700"
+                  />
                 </div>
-                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200">
+                <div className="min-w-0 p-3.5 rounded-xl bg-blue-50/70 border border-blue-200">
                   <div className="text-[11px] font-bold text-blue-900 uppercase flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Fondo Garantía Retenido (Real)</span>
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Fondo Garantía Retenido (Real)</span>
                   </div>
-                  <div className="mt-1 text-lg font-black text-blue-800 font-mono tabular-nums">
-                    ${fmt(totalRetenidoObra)}
-                  </div>
+                  <AutoFitMoney
+                    text={`$${fmt(totalRetenidoObra)}`}
+                    maxSize="lg"
+                    className="mt-1 font-black text-blue-800"
+                  />
                   <div className="text-[10px] text-blue-900/80 mt-0.5">
                     Teórica % base (contrato): <strong className="font-mono">${fmt(totalRetencionTeoricaObra)}</strong>
                   </div>
                 </div>
-                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-300">
-                  <div className="text-[11px] font-bold text-amber-900 uppercase">Saldo Exigible por Pagar</div>
-                  <div className="mt-1 text-lg font-black text-amber-800 font-mono tabular-nums">
-                    ${fmt(porPagarContratistas)}
-                  </div>
+                <div className="min-w-0 p-3.5 rounded-xl bg-amber-50/70 border border-amber-300">
+                  <div className="text-[11px] font-bold text-amber-900 uppercase truncate">Saldo Exigible por Pagar</div>
+                  <AutoFitMoney
+                    text={`$${fmt(porPagarContratistas)}`}
+                    maxSize="lg"
+                    className="mt-1 font-black text-amber-800"
+                  />
                   <div className="text-[10px] text-amber-900/80 mt-0.5">
                     Incluye solo pagos y retenciones reales aplicadas
                   </div>
@@ -4629,19 +4649,18 @@ export const CODProyectosView: React.FC = () => {
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Monto Contratado *
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
+                    <CurrencyInput
+                      min={0.01}
                       required
                       value={contractAmount}
-                      onChange={(e) => setContractAmount(e.target.value)}
+                      onChange={(v) => setContractAmount(v)}
                       placeholder="0.00"
-                      className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
+                      maxTextSize="sm"
+                      className="w-full px-3 py-2 font-bold bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE]"
                     />
                   </div>
 
@@ -5027,18 +5046,17 @@ export const CODProyectosView: React.FC = () => {
                                   <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold">
                                     {isEditing ? (
                                       <div className="flex flex-col items-end gap-1">
-                                        <input
-                                          type="number"
-                                          step="0.01"
-                                          min="0"
+                                        <CurrencyInput
+                                          min={0}
                                           value={editContractData.contractedAmount}
-                                          onChange={(e) =>
+                                          onChange={(v) =>
                                             setEditContractData({
                                               ...editContractData,
-                                              contractedAmount: e.target.value,
+                                              contractedAmount: v,
                                             })
                                           }
-                                          className="w-28 px-2 py-1 border border-amber-400 rounded-lg text-xs text-right font-mono"
+                                          maxTextSize="xs"
+                                          className="w-36 min-w-[135px] px-2 py-1 border border-amber-400 rounded-lg text-right"
                                         />
                                         <select
                                           value={editContractData.includesIva ? 'con_iva' : 'sin_iva'}
@@ -5326,18 +5344,17 @@ export const CODProyectosView: React.FC = () => {
                                             className="w-full px-2.5 py-1.5 text-xs bg-white border border-sky-300 rounded-lg"
                                           />
                                         </div>
-                                        <div>
+                                        <div className="min-w-0">
                                           <label className="block text-[10px] font-bold text-sky-900 mb-1">
                                             Importe ($) *
                                           </label>
-                                          <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0.01"
+                                          <CurrencyInput
+                                            min={0.01}
                                             value={ctrAdjAmount}
-                                            onChange={(e) => setCtrAdjAmount(e.target.value)}
+                                            onChange={(v) => setCtrAdjAmount(v)}
                                             placeholder="0.00"
-                                            className="w-full px-2 py-1.5 text-xs font-mono font-bold bg-white border border-sky-300 rounded-lg"
+                                            maxTextSize="xs"
+                                            className="w-full px-2 py-1.5 font-bold bg-white border border-sky-300 rounded-lg"
                                           />
                                         </div>
                                         <div className="flex gap-1.5">
@@ -5871,50 +5888,47 @@ export const CODProyectosView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end pt-3 border-t border-slate-100">
             {!isExpensesOnlyUser && (
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Valor Venta Cliente ($)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={newProjContractValue}
-                  onChange={(e) => setNewProjContractValue(e.target.value)}
+                  onChange={(v) => setNewProjContractValue(v)}
                   placeholder="0.00 (Opcional)"
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
+                  maxTextSize="sm"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
             )}
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Presupuesto Costo ($)
               </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
+              <CurrencyInput
+                min={0}
                 value={newProjCostBudget}
-                onChange={(e) => setNewProjCostBudget(e.target.value)}
+                onChange={(v) => setNewProjCostBudget(v)}
                 placeholder="0.00 (Opcional)"
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
+                maxTextSize="sm"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
               />
             </div>
 
             {!isExpensesOnlyUser && (
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-bold text-emerald-700 mb-1">
                   Honorario Pronosticado ($)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
+                  min={0}
                   value={newProjForecastFee}
-                  onChange={(e) => setNewProjForecastFee(e.target.value)}
+                  onChange={(v) => setNewProjForecastFee(v)}
                   placeholder="0.00 (Opcional)"
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
+                  maxTextSize="sm"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:outline-hidden focus:border-[#0166FE] focus:bg-white"
                 />
               </div>
             )}
@@ -5943,22 +5957,21 @@ export const CODProyectosView: React.FC = () => {
               </span>
             </button>
             {showNewCatBudgets && (
-              <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
                 {ALL_EXPENSE_CATEGORIES.map((cat) => (
-                  <div key={cat}>
+                  <div key={cat} className="min-w-0">
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5 truncate">
                       {EXPENSE_CATEGORY_LABELS[cat]}
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                    <CurrencyInput
+                      min={0}
                       value={newProjCatBudgets[cat] ?? ''}
-                      onChange={(e) =>
-                        setNewProjCatBudgets((prev) => ({ ...prev, [cat]: e.target.value }))
+                      onChange={(v) =>
+                        setNewProjCatBudgets((prev) => ({ ...prev, [cat]: v }))
                       }
                       placeholder="0.00"
-                      className="w-full px-2 py-1.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-[#0166FE]"
+                      maxTextSize="xs"
+                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-[#0166FE]"
                     />
                   </div>
                 ))}
